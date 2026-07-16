@@ -1,0 +1,15 @@
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\bin\Debug\net9.0\EnterpriseTaskManagement.Application.deps.json
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\bin\Debug\net9.0\EnterpriseTaskManagement.Application.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\bin\Debug\net9.0\EnterpriseTaskManagement.Application.pdb
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\bin\Debug\net9.0\EnterpriseTaskManagement.Domain.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\bin\Debug\net9.0\EnterpriseTaskManagement.Domain.pdb
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.csproj.AssemblyReference.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.GeneratedMSBuildEditorConfig.editorconfig
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.AssemblyInfoInputs.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.AssemblyInfo.cs
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.csproj.CoreCompileInputs.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\Enterpri.4D1B125F.Up2Date
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\refint\EnterpriseTaskManagement.Application.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\EnterpriseTaskManagement.Application.pdb
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net9.0\ref\EnterpriseTaskManagement.Application.dll

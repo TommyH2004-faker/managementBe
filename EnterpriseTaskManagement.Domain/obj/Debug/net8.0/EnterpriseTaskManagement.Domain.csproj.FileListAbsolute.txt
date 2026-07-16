@@ -1,0 +1,11 @@
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\bin\Debug\net8.0\EnterpriseTaskManagement.Domain.deps.json
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\bin\Debug\net8.0\EnterpriseTaskManagement.Domain.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\bin\Debug\net8.0\EnterpriseTaskManagement.Domain.pdb
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.GeneratedMSBuildEditorConfig.editorconfig
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.AssemblyInfoInputs.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.AssemblyInfo.cs
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.csproj.CoreCompileInputs.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\refint\EnterpriseTaskManagement.Domain.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\EnterpriseTaskManagement.Domain.pdb
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Domain\obj\Debug\net8.0\ref\EnterpriseTaskManagement.Domain.dll

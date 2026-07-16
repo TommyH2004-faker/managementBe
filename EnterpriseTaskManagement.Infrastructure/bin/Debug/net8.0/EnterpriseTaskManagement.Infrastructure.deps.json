@@ -1,0 +1,56 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "EnterpriseTaskManagement.Infrastructure/1.0.0": {
+        "dependencies": {
+          "EnterpriseTaskManagement.Application": "1.0.0",
+          "EnterpriseTaskManagement.Domain": "1.0.0"
+        },
+        "runtime": {
+          "EnterpriseTaskManagement.Infrastructure.dll": {}
+        }
+      },
+      "EnterpriseTaskManagement.Application/1.0.0": {
+        "dependencies": {
+          "EnterpriseTaskManagement.Domain": "1.0.0"
+        },
+        "runtime": {
+          "EnterpriseTaskManagement.Application.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "EnterpriseTaskManagement.Domain/1.0.0": {
+        "runtime": {
+          "EnterpriseTaskManagement.Domain.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "EnterpriseTaskManagement.Infrastructure/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "EnterpriseTaskManagement.Application/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "EnterpriseTaskManagement.Domain/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

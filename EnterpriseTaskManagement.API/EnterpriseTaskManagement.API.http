@@ -1,0 +1,6 @@
+@EnterpriseTaskManagement.API_HostAddress = http://localhost:5249
+
+GET {{EnterpriseTaskManagement.API_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
