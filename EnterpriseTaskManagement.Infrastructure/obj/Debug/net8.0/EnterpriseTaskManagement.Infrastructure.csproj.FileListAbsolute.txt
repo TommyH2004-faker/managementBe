@@ -15,3 +15,4 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\ne
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\refint\EnterpriseTaskManagement.Infrastructure.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\EnterpriseTaskManagement.Infrastructure.pdb
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\ref\EnterpriseTaskManagement.Infrastructure.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\EnterpriseTaskManagement.Infrastructure.sourcelink.json

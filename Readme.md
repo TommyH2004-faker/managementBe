@@ -168,3 +168,79 @@ Lọc theo mức ưu tiên.
 Lọc theo thời hạn.
 Sắp xếp kết quả theo nhiều tiêu chí.
 Phân trang kết quả tìm kiếm.
+
+dotnet ef migrations add UpdateCartItemFlashSale --startup-project ../EnterpriseTaskManagement.API
+dotnet ef database update --startup-project../EnterpriseTaskManagement.API
+
+
+Identity
+│
+├── User
+├── Role
+├── Permission
+├── UserRole
+├── RolePermission
+├── RefreshToken
+├── LoginHistory
+├── PasswordResetToken
+└── EmailInvitation
+
+Organization
+│
+├── Department
+├── Position
+└── EmployeeProfile
+
+ProjectManagement
+│
+├── Project
+├── ProjectMember
+├── ProjectAttachment
+└── ProjectMilestone
+
+Kanban
+│
+├── KanbanBoard
+└── KanbanColumn
+
+TaskManagement
+│
+├── TaskItem
+├── TaskAssignment
+├── TaskComment
+├── CommentMention
+├── Checklist
+├── ChecklistItem
+├── Label
+├── TaskLabel
+├── Tag
+├── TaskTag
+├── TaskAttachment
+├── TaskHistory
+└── TaskActivity
+
+Communication
+│
+├── Conversation
+├── ConversationMember
+├── Message
+├── MessageAttachment
+└── MessageRead
+
+Notification
+│
+├── Notification
+└── NotificationRecipient
+
+FileManagement
+│
+└── FileObject
+
+Audit
+│
+├── ActivityLog
+└── AuditLog
+
+Outbox
+│
+└── OutboxMessage
