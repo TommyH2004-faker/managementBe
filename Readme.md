@@ -208,7 +208,7 @@ TaskManagement
 ├── TaskItem
 ├── TaskAssignment
 ├── TaskComment
-├── CommentMention
+├── TaskDependency
 ├── Checklist
 ├── ChecklistItem
 ├── Label
@@ -218,6 +218,8 @@ TaskManagement
 ├── TaskAttachment
 ├── TaskHistory
 └── TaskActivity
+WorkLog 
+TaskWatcher
 
 Communication
 │

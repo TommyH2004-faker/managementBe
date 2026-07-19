@@ -1,0 +1,305 @@
+using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement.Enums;
+
+namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+
+/// <summary>
+/// Công việc trong dự án.
+/// </summary>
+public sealed class TaskItem : AggregateRoot
+{
+    private TaskItem()
+    {
+
+    }
+
+    private TaskItem(
+        Guid projectId,
+        Guid boardId,
+        Guid columnId,
+        string title,
+        string description,
+        TaskType type,
+        TaskPriority priority,
+        Guid reporterId)
+    {
+        ProjectId = projectId;
+
+        BoardId = boardId;
+
+        ColumnId = columnId;
+
+        Title = title.Trim();
+
+        Description = description?.Trim() ?? string.Empty;
+
+        TaskType = type;
+
+        Priority = priority;
+
+        Status = Enums.TaskStatus.Todo;
+
+        ReporterId = reporterId;
+
+        StoryPoint = 0;
+
+        EstimateHour = 0;
+
+        Progress = 0;
+
+        IsArchived = false;
+
+        IsDeleted = false;
+    }
+
+    /// <summary>
+    /// Dự án.
+    /// </summary>
+    public Guid ProjectId { get; private set; }
+
+    /// <summary>
+    /// Kanban Board.
+    /// </summary>
+    public Guid BoardId { get; private set; }
+
+    /// <summary>
+    /// Cột hiện tại.
+    /// </summary>
+    public Guid ColumnId { get; private set; }
+
+    /// <summary>
+    /// Task cha.
+    /// </summary>
+    public Guid? ParentTaskId { get; private set; }
+
+    /// <summary>
+    /// Tiêu đề.
+    /// </summary>
+    public string Title { get; private set; } = default!;
+
+    /// <summary>
+    /// Mô tả.
+    /// </summary>
+    public string Description { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Loại Task.
+    /// </summary>
+    public TaskType TaskType { get; private set; }
+
+    /// <summary>
+    /// Độ ưu tiên.
+    /// </summary>
+    public TaskPriority Priority { get; private set; }
+
+    /// <summary>
+    /// Trạng thái.
+    /// </summary>
+    public Enums.TaskStatus Status { get; private set; }
+
+    /// <summary>
+    /// Người tạo.
+    /// </summary>
+    public Guid ReporterId { get; private set; }
+
+    /// <summary>
+    /// Milestone.
+    /// </summary>
+    public Guid? MilestoneId { get; private set; }
+
+    /// <summary>
+    /// Story Point.
+    /// </summary>
+    public int StoryPoint { get; private set; }
+
+    /// <summary>
+    /// Giờ ước lượng.
+    /// </summary>
+    public decimal EstimateHour { get; private set; }
+
+    /// <summary>
+    /// Phần trăm hoàn thành.
+    /// </summary>
+    public int Progress { get; private set; }
+
+    public DateTime? StartDate { get; private set; }
+
+    public DateTime? DueDate { get; private set; }
+
+    public DateTime? CompletedDate { get; private set; }
+
+    public bool IsArchived { get; private set; }
+
+    public bool IsDeleted { get; private set; }
+
+    public static Result<TaskItem> Create(
+        Guid projectId,
+        Guid boardId,
+        Guid columnId,
+        string title,
+        string description,
+        TaskType type,
+        TaskPriority priority,
+        Guid reporterId)
+    {
+        if(projectId==Guid.Empty)
+            return Result.Failure<TaskItem>(CommonErrors.Validation);
+
+        if(boardId==Guid.Empty)
+            return Result.Failure<TaskItem>(CommonErrors.Validation);
+
+        if(columnId==Guid.Empty)
+            return Result.Failure<TaskItem>(CommonErrors.Validation);
+
+        if(reporterId==Guid.Empty)
+            return Result.Failure<TaskItem>(CommonErrors.Validation);
+
+        if(string.IsNullOrWhiteSpace(title))
+            return Result.Failure<TaskItem>(CommonErrors.Validation);
+
+        return Result.Success(
+            new TaskItem(
+                projectId,
+                boardId,
+                columnId,
+                title,
+                description,
+                type,
+                priority,
+                reporterId));
+    }
+
+    public Result Update(
+        string title,
+        string description)
+    {
+        if(string.IsNullOrWhiteSpace(title))
+            return Result.Failure(CommonErrors.Validation);
+
+        Title = title.Trim();
+
+        Description = description?.Trim() ?? string.Empty;
+
+        return Result.Success();
+    }
+
+    public Result ChangePriority(TaskPriority priority)
+    {
+        Priority = priority;
+
+        return Result.Success();
+    }
+
+    public Result ChangeStatus(Enums.TaskStatus status)
+    {
+        Status = status;
+
+        if(status == Enums.TaskStatus.Done)
+        {
+            Progress = 100;
+
+            CompletedDate = DateTime.UtcNow;
+        }
+
+        return Result.Success();
+    }
+
+    public Result MoveColumn(Guid columnId)
+    {
+        if(columnId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        ColumnId = columnId;
+
+        return Result.Success();
+    }
+
+    public Result SetParent(Guid parentTaskId)
+    {
+        if(parentTaskId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        ParentTaskId = parentTaskId;
+
+        return Result.Success();
+    }
+
+    public Result AssignMilestone(Guid milestoneId)
+    {
+        if(milestoneId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        MilestoneId = milestoneId;
+
+        return Result.Success();
+    }
+
+    public Result Estimate(decimal hour)
+    {
+        if(hour < 0)
+            return Result.Failure(CommonErrors.Validation);
+
+        EstimateHour = hour;
+
+        return Result.Success();
+    }
+
+    public Result SetStoryPoint(int point)
+    {
+        if(point < 0)
+            return Result.Failure(CommonErrors.Validation);
+
+        StoryPoint = point;
+
+        return Result.Success();
+    }
+
+    public Result UpdateProgress(int progress)
+    {
+        if(progress <0 || progress>100)
+            return Result.Failure(CommonErrors.Validation);
+
+        Progress = progress;
+
+        return Result.Success();
+    }
+
+    public Result SetSchedule(
+        DateTime? start,
+        DateTime? due)
+    {
+        if(start.HasValue &&
+           due.HasValue &&
+           due < start)
+            return Result.Failure(CommonErrors.Validation);
+
+        StartDate = start;
+
+        DueDate = due;
+
+        return Result.Success();
+    }
+
+    public Result Archive()
+    {
+        IsArchived = true;
+
+        return Result.Success();
+    }
+
+    public Result Restore()
+    {
+        IsArchived = false;
+
+        return Result.Success();
+    }
+
+    public Result Delete()
+    {
+        IsDeleted = true;
+
+        return Result.Success();
+    }
+}

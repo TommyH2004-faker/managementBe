@@ -41,11 +41,11 @@ public sealed class User : AggregateRoot
 
         EmailConfirmed = false;
 
-        IsLocked = false;
+
 
         FailedLoginCount = 0;
 
-        FirstLogin = true;
+        MustChangePassword = false;
     }
 
     #region Identity
@@ -81,9 +81,8 @@ public sealed class User : AggregateRoot
 
     public bool EmailConfirmed { get; private set; }
 
-    public bool FirstLogin { get; private set; }
+    public bool MustChangePassword { get; private set; }
 
-    public bool IsLocked { get; private set; }
 
     public DateTime? LockoutEnd { get; private set; }
 
