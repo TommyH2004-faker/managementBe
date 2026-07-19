@@ -1,7 +1,8 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Notification.Enums;
+using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.Notification;
 
@@ -63,18 +64,12 @@ public sealed class Notification : AggregateRoot
     /// </summary>
     public NotificationStatus Status { get; private set; }
 
-    /// <summary>
-    /// Người tạo.
-    /// </summary>
-    public Guid CreatedBy { get; private set; }
+ 
     /// <summary>
     ///   dùng để liên kết các thông báo cùng một transaction.
     /// </summary>
     public Guid CorrelationId { get; private set; }
-    /// <summary>
-    /// Thời điểm tạo.
-    /// </summary>
-    public DateTime CreatedAt { get; private set; }
+ 
 
     /// <summary>
     /// Thời điểm phát hành.

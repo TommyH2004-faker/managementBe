@@ -1,7 +1,9 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Kanban.Enums;
+using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
+using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.Kanban;
 
@@ -38,6 +40,18 @@ public sealed class KanbanBoard : AggregateRoot
     /// </summary>
     public Guid ProjectId { get; private set; }
 
+    /// <summary>
+    /// Dự án.
+    /// </summary>
+    public Project Project { get; private set; } = default!;
+    /// <summary>
+    /// Các cột trong Board.
+    /// </summary>
+    private readonly List<KanbanColumn> _columns = new();
+
+    public IReadOnlyCollection<KanbanColumn> Columns
+        => _columns.AsReadOnly();
+    
     /// <summary>
     /// Tên Board.
     /// </summary>

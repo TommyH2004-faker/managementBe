@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -28,7 +28,7 @@ public sealed class MessageMention : BaseEntity
     /// Tin nhắn.
     /// </summary>
     public Guid MessageId { get; private set; }
-
+    public Message Message { get; private set; } = default!;
     /// <summary>
     /// Người được mention.
     /// </summary>

@@ -22,7 +22,8 @@ public sealed class AuditLog : BaseEntity
         string? oldValues,
         string? newValues,
         string? ipAddress,
-        string? userAgent)
+        string? userAgent,
+        Guid correlationId)
     {
         UserId = userId;
 
@@ -40,6 +41,8 @@ public sealed class AuditLog : BaseEntity
 
         UserAgent = userAgent;
 
+        CorrelationId = correlationId;
+
         CreatedAt = DateTime.UtcNow;
     }
 
@@ -49,15 +52,17 @@ public sealed class AuditLog : BaseEntity
     public Guid UserId { get; private set; }
 
     /// <summary>
-    /// Loại entity.
+    /// Loại Entity.
     /// </summary>
     public AuditEntityType EntityType { get; private set; }
+
     /// <summary>
-    /// Dùng để liên kết các log cùng một transaction.
+    /// Dùng để liên kết nhiều AuditLog trong cùng một transaction.
     /// </summary>
     public Guid CorrelationId { get; private set; }
+
     /// <summary>
-    /// Id entity.
+    /// Entity bị tác động.
     /// </summary>
     public Guid EntityId { get; private set; }
 
@@ -67,12 +72,12 @@ public sealed class AuditLog : BaseEntity
     public AuditAction Action { get; private set; }
 
     /// <summary>
-    /// Giá trị trước khi thay đổi (JSON).
+    /// Giá trị cũ (JSON).
     /// </summary>
     public string? OldValues { get; private set; }
 
     /// <summary>
-    /// Giá trị sau khi thay đổi (JSON).
+    /// Giá trị mới (JSON).
     /// </summary>
     public string? NewValues { get; private set; }
 
@@ -87,7 +92,7 @@ public sealed class AuditLog : BaseEntity
     public string? UserAgent { get; private set; }
 
     /// <summary>
-    /// Thời điểm ghi log.
+    /// Thời điểm tạo log.
     /// </summary>
     public DateTime CreatedAt { get; private set; }
 
@@ -99,9 +104,14 @@ public sealed class AuditLog : BaseEntity
         string? oldValues,
         string? newValues,
         string? ipAddress,
-        string? userAgent)
+        string? userAgent,
+        Guid? correlationId = null)
     {
         if (userId == Guid.Empty)
+            return Result.Failure<AuditLog>(
+                CommonErrors.Validation);
+
+        if (entityId == Guid.Empty)
             return Result.Failure<AuditLog>(
                 CommonErrors.Validation);
 
@@ -114,6 +124,7 @@ public sealed class AuditLog : BaseEntity
                 oldValues,
                 newValues,
                 ipAddress,
-                userAgent));
+                userAgent,
+                correlationId ?? Guid.NewGuid()));
     }
 }

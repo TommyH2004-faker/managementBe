@@ -31,7 +31,6 @@ public sealed class Department : AggregateRoot
 
     public string Description { get; private set; } = string.Empty;
 
-
     /// <summary>
     /// UserId trong Identity
     /// </summary>

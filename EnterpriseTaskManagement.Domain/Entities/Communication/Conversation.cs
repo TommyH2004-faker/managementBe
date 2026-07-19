@@ -31,7 +31,7 @@ public sealed class Conversation : AggregateRoot
 
         CreatedBy = createdBy;
 
-        CreatedAt = DateTime.UtcNow;
+        LastActivityAt = DateTime.UtcNow;
 
         IsArchived = false;
     }
@@ -56,16 +56,9 @@ public sealed class Conversation : AggregateRoot
     /// </summary>
     public Guid? DepartmentId { get; private set; }
 
-    /// <summary>
-    /// Người tạo.
-    /// </summary>
-    public Guid CreatedBy { get; private set; }
-
-    /// <summary>
-    /// Thời điểm tạo.
-    /// </summary>
-    public DateTime CreatedAt { get; private set; }
-
+    public DateTime LastActivityAt { get; private set; }
+    public string? Description { get; private set; }
+    public string? AvatarUrl { get; private set; }
     /// <summary>
     /// Lưu trữ cuộc hội thoại.
     /// </summary>
@@ -73,7 +66,8 @@ public sealed class Conversation : AggregateRoot
 
     public IReadOnlyCollection<ConversationMember> Members
         => _members.AsReadOnly();
-
+    public IReadOnlyCollection<MessageDraft> Drafts
+    => _drafts.AsReadOnly();
     public IReadOnlyCollection<Message> Messages
         => _messages.AsReadOnly();
 
@@ -131,6 +125,10 @@ public sealed class Conversation : AggregateRoot
         return Result.Success();
     }
 
+        public void UpdateLastActivity()
+    {
+        LastActivityAt = DateTime.UtcNow;
+    }
     /// <summary>
     /// Liên kết với Department.
     /// </summary>
@@ -155,13 +153,4 @@ public sealed class Conversation : AggregateRoot
         return Result.Success();
     }
 
-    /// <summary>
-    /// Khôi phục cuộc hội thoại.
-    /// </summary>
-    public Result Restore()
-    {
-        IsArchived = false;
-
-        return Result.Success();
-    }
 }

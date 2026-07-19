@@ -64,7 +64,17 @@ public sealed class Message : BaseEntity
     /// Tin nhắn trả lời.
     /// </summary>
     public Guid? ReplyToMessageId { get; private set; }
+    public Conversation Conversation { get; private set; } = default!;
+    public Conversation Conversations { get; private set; } = default!;
+    public IReadOnlyCollection<MessageAttachment> Attachments
+    => _attachments.AsReadOnly();
 
+    public IReadOnlyCollection<MessageRead> Reads
+        => _reads.AsReadOnly();
+
+        public Message? ReplyToMessage { get; private set; }
+
+        public Message? ForwardFromMessage { get; private set; }
     /// <summary>
     /// Thời điểm gửi.
     /// </summary>

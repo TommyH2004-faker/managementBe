@@ -1,7 +1,10 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Communication.Enums;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.Communication;
 
@@ -46,7 +49,7 @@ public sealed class ConversationMember : BaseEntity
     /// Nhân viên tham gia.
     /// </summary>
     public Guid EmployeeId { get; private set; }
-
+    public EmployeeProfile Employee { get; private set; } = default!;
     /// <summary>
     /// Vai trò.
     /// </summary>
@@ -56,7 +59,7 @@ public sealed class ConversationMember : BaseEntity
     /// Người mời.
     /// </summary>
     public Guid InvitedBy { get; private set; }
-
+    public Conversation Conversation { get; private set; } = default!;
     /// <summary>
     /// Thời điểm tham gia.
     /// </summary>

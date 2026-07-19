@@ -1,4 +1,5 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -34,7 +35,7 @@ public sealed class NotificationRecipient : BaseEntity
     /// Thông báo.
     /// </summary>
     public Guid NotificationId { get; private set; }
-
+    public Notification Notification { get; private set; } = default!;
     /// <summary>
     /// Nhân viên nhận thông báo.
     /// </summary>

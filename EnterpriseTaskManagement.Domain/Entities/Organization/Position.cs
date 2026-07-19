@@ -53,7 +53,6 @@ public sealed class Position : AggregateRoot
     public int Level {get; private set;}
 
 
-
     public bool IsActive {get; private set;}
 
 
@@ -99,9 +98,18 @@ public sealed class Position : AggregateRoot
         string description,
         int level)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            return Result.Failure(
+                CommonErrors.Validation);
+
+        if (level <= 0)
+            return Result.Failure(
+                CommonErrors.Validation);
+
+
         Name = name.Trim();
 
-        Description = description.Trim();
+        Description = description?.Trim() ?? string.Empty;
 
         Level = level;
 
@@ -109,7 +117,12 @@ public sealed class Position : AggregateRoot
         return Result.Success();
     }
 
+        public Result Activate()
+    {
+        IsActive = true;
 
+        return Result.Success();
+    }
 
     public Result Deactivate()
     {

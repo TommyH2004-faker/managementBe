@@ -1,7 +1,10 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Kanban.Enums;
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.Kanban;
 
@@ -49,7 +52,7 @@ public sealed class KanbanColumn : BaseEntity
     /// Loại cột.
     /// </summary>
     public ColumnType ColumnType { get; private set; }
-
+    
     /// <summary>
     /// Thứ tự hiển thị.
     /// </summary>
@@ -60,7 +63,16 @@ public sealed class KanbanColumn : BaseEntity
     /// 0 = Không giới hạn.
     /// </summary>
     public int WipLimit { get; private set; }
+    private readonly List<TaskItem> _tasks = new();
 
+    public IReadOnlyCollection<TaskItem> Tasks
+        => _tasks.AsReadOnly();
+    public KanbanBoard Board { get; private set; } = default!;
+
+    // private readonly List<KanbanCard> _cards = new();
+
+    // public IReadOnlyCollection<KanbanCard> Cards
+    //     => _cards.AsReadOnly();
     /// <summary>
     /// Đây có phải cột hoàn thành.
     /// </summary>

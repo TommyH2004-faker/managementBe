@@ -1,7 +1,8 @@
 using System.Text.RegularExpressions;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Identity.Enums;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Common.ValueObjects;
 

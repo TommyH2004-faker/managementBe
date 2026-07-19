@@ -32,8 +32,10 @@ public sealed class MessageReaction : BaseEntity
     /// <summary>
     /// Tin nhắn.
     /// </summary>
+
     public Guid MessageId { get; private set; }
 
+    public Message Message { get; private set; } = default!;
     /// <summary>
     /// Người thả cảm xúc.
     /// </summary>

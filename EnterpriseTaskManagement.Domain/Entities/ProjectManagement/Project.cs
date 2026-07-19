@@ -1,7 +1,9 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Enums;
+using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 
@@ -49,7 +51,14 @@ public sealed class Project : AggregateRoot
     /// Tên dự án.
     /// </summary>
     public string Name { get; private set; } = default!;
+    private readonly List<KanbanBoard> _kanbanBoards = new();
 
+    public IReadOnlyCollection<KanbanBoard> KanbanBoards
+        => _kanbanBoards.AsReadOnly();
+    private readonly List<ProjectMilestone> _milestones = new();
+
+    public IReadOnlyCollection<ProjectMilestone> Milestones
+        => _milestones.AsReadOnly();
     /// <summary>
     /// Mô tả dự án.
     /// </summary>

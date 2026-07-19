@@ -1,4 +1,5 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -45,6 +46,7 @@ public sealed class ProjectAttachment : BaseEntity
     /// Id dự án.
     /// </summary>
     public Guid ProjectId { get; private set; }
+    public Project Project { get; private set; } = default!;
 
     /// <summary>
     /// Tên file lưu trên server.

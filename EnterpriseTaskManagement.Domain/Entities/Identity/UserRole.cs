@@ -1,4 +1,6 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+
+using EnterpriseTaskManagement.Domain.Common;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 
@@ -67,7 +69,7 @@ public sealed class UserRole : AuditableEntity
             expiredAt);
     }
 
-    public bool IsExpired()
-        => ExpiredAt.HasValue &&
-           ExpiredAt.Value <= DateTime.UtcNow;
+    public bool IsExpired =>
+        ExpiredAt.HasValue &&
+        ExpiredAt.Value <= DateTime.UtcNow;
 }

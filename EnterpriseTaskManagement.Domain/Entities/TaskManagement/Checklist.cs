@@ -1,4 +1,5 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 

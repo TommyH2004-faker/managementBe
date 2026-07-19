@@ -1,7 +1,7 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.TaskManagement.Enums;
+using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 
 namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 
@@ -39,7 +39,7 @@ public sealed class TaskItem : AggregateRoot
 
         Priority = priority;
 
-        Status = Enums.TaskStatus.Todo;
+        Status = Enums.TaskManagementEnum.TaskStatus.Todo;
 
         ReporterId = reporterId;
 
@@ -97,7 +97,7 @@ public sealed class TaskItem : AggregateRoot
     /// <summary>
     /// Trạng thái.
     /// </summary>
-    public Enums.TaskStatus Status { get; private set; }
+    public Enums.TaskManagementEnum.TaskStatus Status { get; private set; }
 
     /// <summary>
     /// Người tạo.
@@ -132,7 +132,6 @@ public sealed class TaskItem : AggregateRoot
 
     public bool IsArchived { get; private set; }
 
-    public bool IsDeleted { get; private set; }
 
     public static Result<TaskItem> Create(
         Guid projectId,
@@ -192,11 +191,11 @@ public sealed class TaskItem : AggregateRoot
         return Result.Success();
     }
 
-    public Result ChangeStatus(Enums.TaskStatus status)
+    public Result ChangeStatus(Enums.TaskManagementEnum.TaskStatus status)
     {
         Status = status;
 
-        if(status == Enums.TaskStatus.Done)
+        if(status == Enums.TaskManagementEnum.TaskStatus.Done)
         {
             Progress = 100;
 
@@ -285,13 +284,6 @@ public sealed class TaskItem : AggregateRoot
     public Result Archive()
     {
         IsArchived = true;
-
-        return Result.Success();
-    }
-
-    public Result Restore()
-    {
-        IsArchived = false;
 
         return Result.Success();
     }

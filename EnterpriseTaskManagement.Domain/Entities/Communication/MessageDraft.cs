@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -36,12 +36,14 @@ public sealed class MessageDraft : BaseEntity
     /// Người soạn.
     /// </summary>
     public Guid EmployeeId { get; private set; }
-
+    public Conversation Conversation { get; private set; } = default!;
     /// <summary>
     /// Nội dung bản nháp.
     /// </summary>
     public string Content { get; private set; } = string.Empty;
+    public Guid MessageId { get; private set; }
 
+    public Message Message { get; private set; } = default!;
     /// <summary>
     /// Thời điểm cập nhật gần nhất.
     /// </summary>

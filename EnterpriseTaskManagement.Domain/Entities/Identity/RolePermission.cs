@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 

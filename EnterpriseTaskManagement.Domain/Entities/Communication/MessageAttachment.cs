@@ -1,4 +1,5 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -45,11 +46,12 @@ public sealed class MessageAttachment : BaseEntity
     /// Tin nhắn.
     /// </summary>
     public Guid MessageId { get; private set; }
-
+        public Message Message { get; private set; } = default!;
     /// <summary>
     /// Tên file lưu trên server.
     /// </summary>
     public string FileName { get; private set; } = default!;
+
 
     /// <summary>
     /// Tên file gốc.

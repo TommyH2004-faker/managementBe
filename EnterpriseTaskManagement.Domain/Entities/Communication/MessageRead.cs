@@ -32,8 +32,10 @@ public sealed class MessageRead : BaseEntity
     /// </summary>
     public Guid MessageId { get; private set; }
 
+
+    public Message Message { get; private set; } = default!;
     /// <summary>
-    /// Nhân viên.
+    /// Tin nhắn.
     /// </summary>
     public Guid EmployeeId { get; private set; }
 

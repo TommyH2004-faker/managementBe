@@ -1,8 +1,10 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
-using EnterpriseTaskManagement.Domain.Entities.Identity.Enums;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 

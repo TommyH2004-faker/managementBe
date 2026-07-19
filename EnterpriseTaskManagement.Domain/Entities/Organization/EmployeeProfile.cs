@@ -69,7 +69,9 @@ public sealed class EmployeeProfile : AggregateRoot
 
     public DateTime? JoinedDate {get; private set;}
 
+    public Department Department { get; private set; } = default!;
 
+    public Position Position { get; private set; } = default!;
 
     public bool IsActive {get; private set;}
 
