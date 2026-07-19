@@ -1,7 +1,9 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+using EnterpriseTaskManagement.Domain.Common;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Audit.Enums;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+
 
 
 namespace EnterpriseTaskManagement.Domain.Entities.Audit;

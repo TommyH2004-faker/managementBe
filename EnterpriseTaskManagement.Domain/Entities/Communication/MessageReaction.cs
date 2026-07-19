@@ -1,7 +1,8 @@
-using EnterpriseTaskManagement.Domain.Common.Entities;
+
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Communication.Enums;
+using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Communication;
 

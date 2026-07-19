@@ -8,9 +8,9 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.AssemblyInfoInputs.cache
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.AssemblyInfo.cs
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.csproj.CoreCompileInputs.cache
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.sourcelink.json
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\Enterpri.4D1B125F.Up2Date
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\refint\EnterpriseTaskManagement.Application.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.pdb
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\ref\EnterpriseTaskManagement.Application.dll
-D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.sourcelink.json
