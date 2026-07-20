@@ -34,6 +34,7 @@ public sealed class ChecklistItem : BaseEntity
     /// Checklist sở hữu Item.
     /// </summary>
     public Guid ChecklistId { get; private set; }
+    public Checklist Checklist { get; private set; } = default!;
 
     /// <summary>
     /// Nội dung công việc.

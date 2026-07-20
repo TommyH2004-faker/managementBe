@@ -25,8 +25,7 @@ public sealed class NotificationSettingConfiguration
         builder.Property(x => x.DeletedAt)
                .HasPrecision(3);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion();
+    
 
         builder.HasIndex(x => x.UserId)
                .IsUnique();

@@ -45,7 +45,14 @@ public sealed class TaskComment : BaseEntity
     public bool IsEdited { get; private set; }
 
     public bool IsDeleted { get; private set; }
+    private readonly List<CommentMention> _mentions = new();
 
+    public IReadOnlyCollection<CommentMention> Mentions
+        => _mentions.AsReadOnly();
+    private readonly List<TaskAttachment> _attachments = new();
+
+    public IReadOnlyCollection<TaskAttachment> Attachments
+        => _attachments.AsReadOnly();
     public static Result<TaskComment> Create(
         Guid taskId,
         Guid employeeId,

@@ -2,6 +2,7 @@
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 
 
@@ -55,14 +56,12 @@ public sealed class Project : AggregateRoot
 
     public IReadOnlyCollection<KanbanBoard> KanbanBoards
         => _kanbanBoards.AsReadOnly();
-    private readonly List<ProjectMilestone> _milestones = new();
-
-    public IReadOnlyCollection<ProjectMilestone> Milestones
-        => _milestones.AsReadOnly();
+  
     /// <summary>
     /// Mô tả dự án.
     /// </summary>
     public string Description { get; private set; } = string.Empty;
+ 
 
     /// <summary>
     /// Phòng ban quản lý dự án.

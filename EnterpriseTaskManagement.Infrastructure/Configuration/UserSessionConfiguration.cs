@@ -22,9 +22,6 @@ public sealed class UserSessionConfiguration
 
         builder.Property(x => x.DeletedAt).HasPrecision(3);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion();
-
         builder.Property(x => x.SessionId)
                .HasMaxLength(200)
                .IsRequired();

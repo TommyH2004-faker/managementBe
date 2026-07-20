@@ -50,9 +50,7 @@ public sealed class RoleConfiguration
         builder.Property(x => x.Version)
                .HasDefaultValue(0);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion()
-               .IsConcurrencyToken();
+       
 
         //==================================================
         // VALUE OBJECT

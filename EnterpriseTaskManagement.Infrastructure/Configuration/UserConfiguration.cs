@@ -47,10 +47,6 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.Version)
                .HasDefaultValue(0);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion()
-               .IsConcurrencyToken();
-
         //==================================================
         // EMAIL VALUE OBJECT
         //==================================================
@@ -63,6 +59,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
                  .HasMaxLength(255)
                  .IsRequired();
 
+            // Index unique cho Email Value Object đã được khai báo ở đây!
             email.HasIndex(e => e.Value)
                  .IsUnique();
         });
@@ -134,8 +131,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // INDEXES
         //==================================================
 
-        builder.HasIndex("Email")
-               .IsUnique();
+        // 👉 ĐÃ XÓA dòng builder.HasIndex("Email") bị thừa gây lỗi ở đây
 
         builder.HasIndex(x => x.Status);
 

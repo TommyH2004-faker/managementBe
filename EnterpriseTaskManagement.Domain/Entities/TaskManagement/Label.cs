@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 
 namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 
@@ -34,7 +35,7 @@ public sealed class Label : AggregateRoot
     /// Project sở hữu Label.
     /// </summary>
     public Guid ProjectId { get; private set; }
-
+    public Project Project { get; private set; } = default!;
     /// <summary>
     /// Tên Label.
     /// </summary>
@@ -55,7 +56,10 @@ public sealed class Label : AggregateRoot
     /// Đang sử dụng.
     /// </summary>
     public bool IsActive { get; private set; }
+    private readonly List<Label> _labels = new();
 
+    public IReadOnlyCollection<Label> Labels
+        => _labels.AsReadOnly();
     public static Result<Label> Create(
         Guid projectId,
         string name,

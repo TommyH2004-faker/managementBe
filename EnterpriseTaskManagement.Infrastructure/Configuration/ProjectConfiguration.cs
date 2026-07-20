@@ -96,11 +96,6 @@ public sealed class ProjectConfiguration
             .WithOne(x => x.Project)
             .HasForeignKey(x => x.ProjectId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.HasMany(x => x.Milestones)
-            .WithOne()
-            .HasForeignKey(x => x.ProjectId)
-            .OnDelete(DeleteBehavior.Cascade);
-
 
         builder.HasIndex(x => x.DepartmentId);
 

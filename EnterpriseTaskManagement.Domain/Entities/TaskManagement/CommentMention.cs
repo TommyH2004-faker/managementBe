@@ -15,10 +15,10 @@ public sealed class CommentMention : BaseEntity
     }
 
     private CommentMention(
-        Guid commentId,
+        Guid taskCommentId,
         Guid employeeId)
     {
-        CommentId = commentId;
+        TaskCommentId = taskCommentId;
 
         EmployeeId = employeeId;
 
@@ -30,8 +30,11 @@ public sealed class CommentMention : BaseEntity
     /// <summary>
     /// Bình luận.
     /// </summary>
-    public Guid CommentId { get; private set; }
-
+    public Guid TaskCommentId { get; private set; }
+    /// <summary>
+    /// Bình luận.
+    /// </summary>
+    public TaskComment TaskComment { get; private set; } = default!;
     /// <summary>
     /// Nhân viên được mention.
     /// </summary>

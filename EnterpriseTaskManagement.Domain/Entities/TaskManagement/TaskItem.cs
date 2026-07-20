@@ -51,7 +51,6 @@ public sealed class TaskItem : AggregateRoot
 
         IsArchived = false;
 
-        IsDeleted = false;
     }
 
     /// <summary>
@@ -131,7 +130,10 @@ public sealed class TaskItem : AggregateRoot
     public DateTime? CompletedDate { get; private set; }
 
     public bool IsArchived { get; private set; }
+    private readonly List<Checklist> _checklists = new();
 
+    public IReadOnlyCollection<Checklist> Checklists
+        => _checklists.AsReadOnly();
 
     public static Result<TaskItem> Create(
         Guid projectId,
@@ -288,9 +290,9 @@ public sealed class TaskItem : AggregateRoot
         return Result.Success();
     }
 
-    public Result Delete()
+    public Result Delete(Guid? userId)
     {
-        IsDeleted = true;
+        SoftDelete(userId);
 
         return Result.Success();
     }

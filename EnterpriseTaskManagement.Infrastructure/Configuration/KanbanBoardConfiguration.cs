@@ -47,10 +47,6 @@ public sealed class KanbanBoardConfiguration
         builder.Property(x => x.IsDeleted)
                .HasDefaultValue(false);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion()
-               .IsConcurrencyToken();
-
         builder.Property(x => x.Version)
                .HasDefaultValue(0);
 

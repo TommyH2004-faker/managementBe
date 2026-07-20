@@ -44,9 +44,6 @@ public sealed class ConversationConfiguration
         builder.Property(x => x.IsDeleted)
                .HasDefaultValue(false);
 
-        builder.Property(x => x.RowVersion)
-               .IsRowVersion()
-               .IsConcurrencyToken();
 
         //====================================================
         // PROPERTIES

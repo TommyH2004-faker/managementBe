@@ -246,3 +246,7 @@ Audit
 Outbox
 │
 └── OutboxMessage
+
+
+dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API

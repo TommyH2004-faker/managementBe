@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 
 namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 
@@ -31,7 +32,7 @@ public sealed class Tag : AggregateRoot
     /// Dự án sở hữu Tag.
     /// </summary>
     public Guid ProjectId { get; private set; }
-
+    public Project Project { get; private set; } = default!;
     /// <summary>
     /// Tên Tag.
     /// </summary>

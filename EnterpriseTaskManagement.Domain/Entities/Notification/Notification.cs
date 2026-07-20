@@ -68,7 +68,7 @@ public sealed class Notification : AggregateRoot
     /// <summary>
     ///   dùng để liên kết các thông báo cùng một transaction.
     /// </summary>
-    public Guid CorrelationId { get; private set; }
+    public Guid? CorrelationId { get; private set; }
  
 
     /// <summary>

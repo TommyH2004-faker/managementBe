@@ -31,7 +31,10 @@ public sealed class Checklist : BaseEntity
     /// Task sở hữu Checklist.
     /// </summary>
     public Guid TaskId { get; private set; }
-
+    /// <summary>
+    /// Task sở hữu Checklist.
+    /// </summary>
+    public TaskItem Task { get; private set; } = default!;
     /// <summary>
     /// Tiêu đề Checklist.
     /// </summary>
@@ -46,6 +49,11 @@ public sealed class Checklist : BaseEntity
     /// Xóa mềm.
     /// </summary>
     public bool IsDeleted { get; private set; }
+    private readonly List<ChecklistItem> _items = new();
+
+    public IReadOnlyCollection<ChecklistItem> Items
+        => _items.AsReadOnly();
+
 
     public static Result<Checklist> Create(
         Guid taskId,

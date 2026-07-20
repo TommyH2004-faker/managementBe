@@ -7,7 +7,7 @@ namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 /// <summary>
 /// Nhật ký thời gian làm việc trên Task.
 /// </summary>
-public sealed class WorkLog : BaseEntity
+public sealed class WorkLog : AggregateRoot
 {
     private WorkLog()
     {
@@ -67,15 +67,8 @@ public sealed class WorkLog : BaseEntity
     /// </summary>
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// Thời điểm tạo.
-    /// </summary>
-    public DateTime CreatedAt { get; private set; }
+   
 
-    /// <summary>
-    /// Xóa mềm.
-    /// </summary>
-    public bool IsDeleted { get; private set; }
 
     public static Result<WorkLog> Create(
         Guid taskId,
@@ -158,10 +151,10 @@ public sealed class WorkLog : BaseEntity
     /// <summary>
     /// Khôi phục.
     /// </summary>
-    public Result Restore()
-    {
-        IsDeleted = false;
-
-        return Result.Success();
-    }
+    // áp dụng thằng restore trong aggregate root kế thừa 
+    public Result RestoreWorkLog()
+{
+    Restore();
+    return Result.Success();
+}
 }
