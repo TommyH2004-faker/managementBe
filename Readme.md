@@ -250,3 +250,4 @@ Outbox
 
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add AddUsernameInUser --startup-project ../EnterpriseTaskManagement.API

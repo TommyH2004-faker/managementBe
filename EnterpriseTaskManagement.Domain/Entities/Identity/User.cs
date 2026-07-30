@@ -4,6 +4,7 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+using EnterpriseTaskManagement.Domain.Events.User;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 
@@ -24,28 +25,22 @@ public sealed class User : AggregateRoot
     }
 
     private User(
+        Username username,
         Email email,
-        string passwordHash,
+        PasswordCredential passwordHash,
         string firstName,
         string lastName,
         Gender gender)
     {
         Email = email;
         PasswordHash = passwordHash;
-
+        Username = username;
         FirstName = firstName.Trim();
         LastName = lastName.Trim();
-
         Gender = gender;
-
         Status = UserStatus.PendingActivation;
-
         EmailConfirmed = false;
-
-
-
         FailedLoginCount = 0;
-
         MustChangePassword = false;
     }
 
@@ -53,12 +48,12 @@ public sealed class User : AggregateRoot
 
     public Email Email { get; private set; } = default!;
 
-    public string PasswordHash { get; private set; } = default!;
+    public PasswordCredential PasswordHash { get; private set; } = default!;
 
     #endregion
 
     #region Personal
-
+    public Username Username { get; private set; } = default!;
     public string FirstName { get; private set; } = default!;
 
     public string LastName { get; private set; } = default!;
@@ -113,4 +108,34 @@ public sealed class User : AggregateRoot
         => _emailInvitations.AsReadOnly();
 
     #endregion
+    public static Result<User> Register(
+        Username? username,
+        Email email,
+        PasswordCredential password,
+        string firstName,
+        string lastName,
+        Gender gender)
+    {
+        if (string.IsNullOrWhiteSpace(firstName))
+            return Result.Failure<User>(CommonErrors.Validation);
+
+        if (string.IsNullOrWhiteSpace(lastName))
+            return Result.Failure<User>(CommonErrors.Validation);
+
+        var user = new User(
+            username,
+            email,
+            password,
+            firstName,
+            lastName,
+            gender);
+
+        user.Raise(
+            new UserRegisterDomainEvent(
+                user.Id,
+                user.Email.Value,
+                user.FullName));
+
+        return Result.Success(user);
+    }
 }

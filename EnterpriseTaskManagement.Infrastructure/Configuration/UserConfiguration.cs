@@ -8,178 +8,188 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
     public void Configure(EntityTypeBuilder<User> builder)
     {
-        //==================================================
+        //----------------------------------------------------
         // TABLE
-        //==================================================
+        //----------------------------------------------------
         builder.ToTable("Users");
 
-        //==================================================
-        // PRIMARY KEY
-        //==================================================
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-               .ValueGeneratedNever();
+            .ValueGeneratedNever();
 
-        //==================================================
-        // BASE ENTITY
-        //==================================================
+        //----------------------------------------------------
+        // BASE
+        //----------------------------------------------------
 
         builder.Property(x => x.CreatedAt)
-               .HasPrecision(3)
-               .IsRequired();
-
-        builder.Property(x => x.CreatedBy);
+            .HasPrecision(3);
 
         builder.Property(x => x.UpdatedAt)
-               .HasPrecision(3);
-
-        builder.Property(x => x.UpdatedBy);
+            .HasPrecision(3);
 
         builder.Property(x => x.DeletedAt)
-               .HasPrecision(3);
-
-        builder.Property(x => x.DeletedBy);
-
-        builder.Property(x => x.IsDeleted)
-               .HasDefaultValue(false);
+            .HasPrecision(3);
 
         builder.Property(x => x.Version)
-               .HasDefaultValue(0);
+            .HasDefaultValue(0);
 
-        //==================================================
+        builder.Property(x => x.IsDeleted)
+            .HasDefaultValue(false);
+
+        //----------------------------------------------------
         // EMAIL VALUE OBJECT
-        //==================================================
+        //----------------------------------------------------
 
         builder.OwnsOne(x => x.Email, email =>
         {
-            email.Property(e => e.Value)
-                 .HasColumnName("Email")
-                 .HasColumnType("varchar(255)")
-                 .HasMaxLength(255)
-                 .IsRequired();
+            email.Property(x => x.Value)
+                .HasColumnName("Email")
+                .HasMaxLength(255)
+                .HasColumnType("varchar(255)")
+                .IsRequired();
 
-            // Index unique cho Email Value Object đã được khai báo ở đây!
-            email.HasIndex(e => e.Value)
+            email.HasIndex(x => x.Value)
                  .IsUnique();
         });
 
-        //==================================================
-        // IDENTITY
-        //==================================================
+        //----------------------------------------------------
+        // USERNAME VALUE OBJECT
+        //----------------------------------------------------
 
-        builder.Property(x => x.PasswordHash)
-               .HasMaxLength(500)
-               .IsRequired();
+        builder.OwnsOne(x => x.Username, username =>
+        {
+            username.Property(x => x.Value)
+                .HasColumnName("Username")
+                .HasMaxLength(30)
+                .HasColumnType("varchar(30)")
+                .IsRequired();
+        });
 
-        //==================================================
+        //----------------------------------------------------
+        // PASSWORD VALUE OBJECT
+        //----------------------------------------------------
+
+        builder.OwnsOne(x => x.PasswordHash, password =>
+       {
+       password.Property(p => p.Hash)
+              .HasColumnName("PasswordHash")
+              .HasMaxLength(500)
+              .IsRequired();
+
+       password.Property(p => p.Algorithm)
+              .HasColumnName("PasswordAlgorithm")
+              .HasMaxLength(30)
+              .IsRequired();
+
+       password.Property(p => p.ChangedAt)
+              .HasColumnName("PasswordChangedAt")
+              .HasPrecision(3)
+              .IsRequired();
+
+       password.Property(p => p.MustChangePassword)
+              .HasColumnName("PasswordMustChange")
+              .HasDefaultValue(false);
+       });
+
+        //----------------------------------------------------
         // PERSONAL
-        //==================================================
+        //----------------------------------------------------
 
         builder.Property(x => x.FirstName)
-               .HasMaxLength(100)
-               .IsRequired();
+            .HasMaxLength(100)
+            .IsRequired();
 
         builder.Property(x => x.LastName)
-               .HasMaxLength(100)
-               .IsRequired();
+            .HasMaxLength(100)
+            .IsRequired();
 
-        // Computed Property
         builder.Ignore(x => x.FullName);
 
         builder.Property(x => x.Gender)
-               .HasConversion<string>()
-               .HasMaxLength(30)
-               .IsRequired();
+            .HasConversion<string>()
+            .HasMaxLength(30);
 
         builder.Property(x => x.DateOfBirth);
 
         builder.Property(x => x.AvatarUrl)
-               .HasMaxLength(500);
+            .HasMaxLength(500);
 
         builder.Property(x => x.PhoneNumber)
-               .HasMaxLength(20);
+            .HasMaxLength(20);
 
-        //==================================================
+        //----------------------------------------------------
         // ACCOUNT
-        //==================================================
+        //----------------------------------------------------
 
         builder.Property(x => x.Status)
-               .HasConversion<string>()
-               .HasMaxLength(30)
-               .IsRequired();
+            .HasConversion<string>()
+            .HasMaxLength(30);
 
         builder.Property(x => x.EmailConfirmed)
-               .HasDefaultValue(false);
+            .HasDefaultValue(false);
 
         builder.Property(x => x.MustChangePassword)
-               .HasDefaultValue(false);
+            .HasDefaultValue(false);
 
         builder.Property(x => x.FailedLoginCount)
-               .HasDefaultValue(0);
+            .HasDefaultValue(0);
 
         builder.Property(x => x.LastLoginAt)
-               .HasPrecision(3);
+            .HasPrecision(3);
 
         builder.Property(x => x.LastPasswordChangedAt)
-               .HasPrecision(3);
+            .HasPrecision(3);
 
         builder.Property(x => x.LockoutEnd)
-               .HasPrecision(3);
+            .HasPrecision(3);
 
-        //==================================================
-        // INDEXES
-        //==================================================
-
-        // 👉 ĐÃ XÓA dòng builder.HasIndex("Email") bị thừa gây lỗi ở đây
+        //----------------------------------------------------
+        // INDEX
+        //----------------------------------------------------
 
         builder.HasIndex(x => x.Status);
 
         builder.HasIndex(x => x.PhoneNumber);
 
-        builder.HasIndex(x => x.IsDeleted);
-
         builder.HasIndex(x => x.CreatedAt);
 
-        //==================================================
-        // RELATIONSHIPS
-        //==================================================
+        builder.HasIndex(x => x.IsDeleted);
+
+        //----------------------------------------------------
+        // RELATIONSHIP
+        //----------------------------------------------------
 
         builder.HasMany(x => x.UserRoles)
-               .WithOne(x => x.User)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+            .WithOne(x => x.User)
+            .HasForeignKey(x => x.UserId);
 
         builder.HasMany(x => x.RefreshTokens)
-               .WithOne(x => x.User)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+            .WithOne(x => x.User)
+            .HasForeignKey(x => x.UserId);
 
-        // Login history nên giữ lại để audit
         builder.HasMany(x => x.LoginHistories)
-               .WithOne(x => x.User)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Restrict);
+            .WithOne(x => x.User)
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasMany(x => x.PasswordResetTokens)
-               .WithOne(x => x.User)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+            .WithOne(x => x.User)
+            .HasForeignKey(x => x.UserId);
 
         builder.HasMany(x => x.EmailInvitations)
-               .WithOne(x => x.User)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+            .WithOne(x => x.User)
+            .HasForeignKey(x => x.UserId);
 
-        //==================================================
-        // DOMAIN EVENTS
-        //==================================================
+        //----------------------------------------------------
+        // DOMAIN EVENT
+        //----------------------------------------------------
 
         builder.Ignore(x => x.DomainEvents);
 
-        //==================================================
-        // GLOBAL QUERY FILTER
-        //==================================================
+        //----------------------------------------------------
+        // QUERY FILTER
+        //----------------------------------------------------
 
         builder.HasQueryFilter(x => !x.IsDeleted);
     }

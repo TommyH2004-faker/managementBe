@@ -20,7 +20,7 @@ public sealed class Email : ValueObject
     public static Result<Email> Create(string email)
     {
         if (string.IsNullOrWhiteSpace(email))
-            return Result.Failure<Email>(new Error("Email.Empty", "Email không được để trống")); // Dòng này bạn đã làm đúng!
+            return Result.Failure<Email>(new Error("Email.Empty", "Email không được để trống"));
 
         email = email.Trim().ToLowerInvariant();
 
@@ -52,7 +52,5 @@ public sealed class Email : ValueObject
     {
         return Value;
     }
-
-    public static implicit operator string(Email email)
-        => email.Value;
+    
 }
