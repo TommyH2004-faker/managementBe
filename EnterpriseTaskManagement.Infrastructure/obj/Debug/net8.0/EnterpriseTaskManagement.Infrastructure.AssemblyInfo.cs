@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EnterpriseTaskManagement.Infrastructure")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9e7ab88c9dce07cb54e2cad867b067082c3a2f67")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5962e307d2db14742d003dd1fef53ef4c164f279")]
 [assembly: System.Reflection.AssemblyProductAttribute("EnterpriseTaskManagement.Infrastructure")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EnterpriseTaskManagement.Infrastructure")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

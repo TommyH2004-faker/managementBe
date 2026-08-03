@@ -4,5 +4,5 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Roles.GetRoles;
 
-[AuthorizePermission("ROLE.VIEW")]
+[AuthorizePermission(PermissionConstants.Role.View)]
 public record GetRolesQuery() : IRequest<Result<IEnumerable<RoleResponse>>>;
