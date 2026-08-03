@@ -16,13 +16,17 @@ public sealed class RefreshToken : AuditableEntity
 
     private RefreshToken(
         Guid userId,
-        string token,
+        Guid userSessionId,
+        string tokenHash,
         DateTime expiresAt,
         string createdByIp)
     {
         UserId = userId;
-        Token = token;
+        UserSessionId = userSessionId;
+        TokenHash = tokenHash;
+
         ExpiresAt = expiresAt;
+
         CreatedByIp = createdByIp;
 
         IsRevoked = false;
@@ -32,8 +36,7 @@ public sealed class RefreshToken : AuditableEntity
 
     public User User { get; private set; } = default!;
 
-    public string Token { get; private set; } = default!;
-
+    public  string TokenHash { get; private set; } = default!;
     public DateTime ExpiresAt { get; private set; }
 
     public bool IsRevoked { get; private set; }
@@ -42,7 +45,7 @@ public sealed class RefreshToken : AuditableEntity
 
     public string? RevokedByIp { get; private set; }
 
-    public string? ReplacedByToken { get; private set; }
+    public string? ReplacedByTokenHash { get; private set; } 
 
     public string CreatedByIp { get; private set; } = default!;
 
@@ -53,10 +56,13 @@ public sealed class RefreshToken : AuditableEntity
 
     public bool IsActive
         => !IsRevoked && !IsExpired;
+    public Guid UserSessionId { get; private set; }
 
+    public UserSession UserSession { get; private set; } = default!;
     public static Result<RefreshToken> Create(
         Guid userId,
-        string token,
+        Guid userSessionId,
+        string tokenHash,
         DateTime expiresAt,
         string createdByIp)
     {
@@ -64,7 +70,7 @@ public sealed class RefreshToken : AuditableEntity
             return Result.Failure<RefreshToken>(
                 CommonErrors.Validation);
 
-        if (string.IsNullOrWhiteSpace(token))
+        if (string.IsNullOrWhiteSpace(tokenHash))
             return Result.Failure<RefreshToken>(
                 CommonErrors.Validation);
 
@@ -74,7 +80,8 @@ public sealed class RefreshToken : AuditableEntity
 
         var refreshToken = new RefreshToken(
             userId,
-            token.Trim(),
+            userSessionId,
+            tokenHash.Trim(),
             expiresAt,
             createdByIp.Trim());
 
@@ -84,7 +91,7 @@ public sealed class RefreshToken : AuditableEntity
     public Result Revoke(
         string revokedByIp,
         string reason,
-        string? replacedByToken = null)
+        string? replacedByTokenHash = null)
     {
         if (IsRevoked)
             return Result.Success();
@@ -100,7 +107,7 @@ public sealed class RefreshToken : AuditableEntity
 
         ReasonRevoked = reason;
 
-        ReplacedByToken = replacedByToken;
+        ReplacedByTokenHash = replacedByTokenHash;
 
         return Result.Success();
     }

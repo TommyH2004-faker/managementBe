@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Infrastructure.Outbox;
+using EnterpriseTaskManagement.Domain.Entities.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -7,74 +7,135 @@ namespace EnterpriseTaskManagement.Infrastructure.Configuration.Outbox;
 public sealed class OutboxMessageConfiguration
     : IEntityTypeConfiguration<OutboxMessage>
 {
-    public void Configure(
-        EntityTypeBuilder<OutboxMessage> builder)
+    public void Configure(EntityTypeBuilder<OutboxMessage> builder)
     {
         builder.ToTable("OutboxMessages");
 
+
         builder.HasKey(x => x.Id);
+
 
         builder.Property(x => x.Id)
             .ValueGeneratedNever();
 
+
+
         builder.Property(x => x.AggregateId)
-            .IsRequired()
-            .HasMaxLength(100);
+            .IsRequired();
+
+
 
         builder.Property(x => x.EventType)
             .IsRequired()
-            .HasMaxLength(500);
+            .HasMaxLength(1000);
 
-        // PostgreSQL
+
+
         builder.Property(x => x.EventData)
             .IsRequired()
             .HasColumnType("jsonb");
 
-        // Nếu dùng SQL Server thì thay bằng:
-        // builder.Property(x => x.EventData)
-        //     .IsRequired();
 
-        builder.Property(x => x.CreatedAt)
+
+        builder.Property(x => x.OccurredOn)
             .IsRequired();
 
-        builder.Property(x => x.ProcessedAt);
+
+
+        builder.Property(x => x.ProcessedOn);
+
+
 
         builder.Property(x => x.RetryCount)
-            .HasDefaultValue(0)
-            .IsRequired();
+            .IsRequired()
+            .HasDefaultValue(0);
+
+
 
         builder.Property(x => x.NextRetryAt);
 
-        builder.Property(x => x.CorrelationId)
-            .HasMaxLength(100);
+
 
         builder.Property(x => x.Error)
             .HasMaxLength(4000);
 
-        // -------------------------
-        // Indexes
-        // -------------------------
 
-        // Lấy các event chưa xử lý
-        builder.HasIndex(x => x.ProcessedAt);
 
-        // Sắp xếp theo thời gian tạo
-        builder.HasIndex(x => x.CreatedAt);
+        // =====================================
+        // Processing lock
+        // =====================================
 
-        // Retry job
+
+        builder.Property(x => x.Status)
+            .HasMaxLength(30)
+            .IsRequired()
+            .HasDefaultValue("Pending");
+
+
+
+        builder.Property(x => x.LockedBy)
+            .HasMaxLength(100);
+
+
+
+        builder.Property(x => x.LockedUntil);
+
+
+
+        builder.Property(x => x.CorrelationId)
+            .HasMaxLength(100);
+
+
+
+        // =====================================
+        // INDEXES
+        // =====================================
+
+
+        // Quan trọng nhất cho Background Worker
+        //
+        // SELECT *
+        // FROM OutboxMessages
+        // WHERE Status='Pending'
+        // AND NextRetryAt <= NOW()
+        // AND LockedUntil IS NULL
+        //
         builder.HasIndex(x => new
         {
-            x.ProcessedAt,
+            x.Status,
+            x.NextRetryAt,
+            x.LockedUntil,
+            x.OccurredOn
+        });
+
+
+
+        // Cleanup job
+        // Xóa event cũ
+        builder.HasIndex(x => x.ProcessedOn);
+
+
+
+        // Retry
+        builder.HasIndex(x => new
+        {
+            x.RetryCount,
             x.NextRetryAt
         });
 
-        // Theo Aggregate
+
+
+        // Aggregate trace
         builder.HasIndex(x => x.AggregateId);
 
-        // Theo CorrelationId (trace request)
+
+
+        // Distributed tracing
         builder.HasIndex(x => x.CorrelationId);
 
-        // Theo loại Event
+
+
+        // Event searching
         builder.HasIndex(x => x.EventType);
     }
 }

@@ -168,11 +168,53 @@ Lọc theo mức ưu tiên.
 Lọc theo thời hạn.
 Sắp xếp kết quả theo nhiều tiêu chí.
 Phân trang kết quả tìm kiếm.
+| Module         | Permission                                                            |
+| -------------- | --------------------------------------------------------------------- |
+| AUTH           | LOGIN, LOGOUT, REFRESH_TOKEN, CHANGE_PASSWORD, RESET_PASSWORD         |
+| USER           | VIEW, CREATE, UPDATE, DELETE, LOCK, UNLOCK, CHANGE_ROLE               |
+| DEPARTMENT     | VIEW, CREATE, UPDATE, DELETE                                          |
+| PROJECT        | VIEW, CREATE, UPDATE, DELETE, ARCHIVE, RESTORE                        |
+| PROJECT_MEMBER | VIEW, ADD, REMOVE, CHANGE_ROLE                                        |
+| KANBAN         | VIEW, CREATE, UPDATE, DELETE                                          |
+| TASK           | VIEW, CREATE, UPDATE, DELETE, ASSIGN, CHANGE_STATUS, ARCHIVE, RESTORE |
+| COMMENT        | VIEW, CREATE, UPDATE, DELETE                                          |
+| ATTACHMENT     | VIEW, CREATE, DELETE, DOWNLOAD                                        |
+| CHECKLIST      | VIEW, CREATE, UPDATE, DELETE                                          |
+| LABEL          | VIEW, CREATE, UPDATE, DELETE                                          |
+| TAG            | VIEW, CREATE, UPDATE, DELETE                                          |
+| NOTIFICATION   | VIEW, CREATE, DELETE, READ                                            |
+| AUDIT_LOG      | VIEW                                                                  |
+| ACTIVITY_LOG   | VIEW                                                                  |
+| DASHBOARD      | VIEW                                                                  |
+| REPORT         | VIEW, EXPORT                                                          |
+| SEARCH         | USE      
+# Đã có 
+AUTH
+USER
+ROLE
+PERMISSION
+DEPARTMENT
+PROJECT
+PROJECT_MEMBER                                                             |
+# chưa có permission 
+KANBAN
+TASK
+COMMENT
+ATTACHMENT
+CHECKLIST
+LABEL
+TAG
+NOTIFICATION
+AUDIT_LOG
+ACTIVITY_LOG
+DASHBOARD
+REPORT
+SEARCH
 
 dotnet ef migrations add UpdateCartItemFlashSale --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project../EnterpriseTaskManagement.API
 
-
+dotnet ef migrations add fixPermisison --startup-project ../EnterpriseTaskManagement.API
 Identity
 │
 ├── User
@@ -250,4 +292,14 @@ Outbox
 
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add FixPermission --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddUsernameInUser --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add AddPasswordCredentialColumns --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add RemoveRowVersion --startup-project ../EnterpriseTaskManagement.API
+
+dotnet ef migrations add fixBackgroundService --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
+ dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
+
+ dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 

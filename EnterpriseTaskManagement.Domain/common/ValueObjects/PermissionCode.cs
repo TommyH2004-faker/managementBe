@@ -1,15 +1,25 @@
 using System.Text.RegularExpressions;
+
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
-
 
 namespace EnterpriseTaskManagement.Domain.Common.ValueObjects;
 
+/// <summary>
+/// Represents a permission code.
+/// Examples:
+/// AUTH.LOGIN
+/// AUTH.CHANGE_PASSWORD
+/// USER.CREATE
+/// USER.VIEW_DETAIL
+/// PROJECT.DELETE
+/// </summary>
 public sealed class PermissionCode : ValueObject
 {
     private static readonly Regex CodeRegex =
-        new(@"^[A-Z]+\.[A-Z]+$", RegexOptions.Compiled);
+        new(
+            @"^[A-Z][A-Z0-9_]*\.[A-Z][A-Z0-9_]*$",
+            RegexOptions.Compiled);
 
     private PermissionCode()
     {
@@ -20,15 +30,17 @@ public sealed class PermissionCode : ValueObject
         Value = value;
     }
 
+    /// <summary>
+    /// Permission code.
+    /// Example:
+    /// USER.CREATE
+    /// </summary>
     public string Value { get; } = default!;
 
     /// <summary>
-    /// Create from raw string.
-    /// Example:
-    /// USER.CREATE
-    /// PROJECT.DELETE
+    /// Creates a PermissionCode from a raw string.
     /// </summary>
-        public static Result<PermissionCode> Create(string code)
+    public static Result<PermissionCode> Create(string code)
     {
         if (string.IsNullOrWhiteSpace(code))
         {
@@ -44,22 +56,29 @@ public sealed class PermissionCode : ValueObject
                 PermissionErrors.CodeInvalid);
         }
 
-        return Result.Success(new PermissionCode(code));
+        return Result.Success(
+            new PermissionCode(code));
     }
 
     /// <summary>
-    /// Create from module + action.
+    /// Creates a PermissionCode from module and action.
     /// </summary>
     public static PermissionCode From(
-        PermissionModule module,
-        PermissionAction action)
+        string module,
+        string action)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(module);
+        ArgumentException.ThrowIfNullOrWhiteSpace(action);
+
         var result = Create(
-            $"{module.ToString().ToUpperInvariant()}." +
-            $"{action.ToString().ToUpperInvariant()}");
+            $"{module.Trim().ToUpperInvariant()}." +
+            $"{action.Trim().ToUpperInvariant()}");
 
         if (result.IsFailure)
-            throw new InvalidOperationException(result.Error.Description);
+        {
+            throw new InvalidOperationException(
+                result.Error.Description);
+        }
 
         return result.Value!;
     }

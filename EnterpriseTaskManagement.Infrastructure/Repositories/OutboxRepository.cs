@@ -1,26 +1,15 @@
-// Infrastructure/Persistence/Repositories/OutboxRepository.cs
+using System.Text.Json;
+
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.Interfaces;
+using EnterpriseTaskManagement.Domain.Entities.Outbox;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+
 using Microsoft.EntityFrameworkCore;
-using EnterpriseTaskManagement.Infrastructure.Outbox;
 
-namespace EnterpriseTaskManagement.Infrastructure.Persistence.Repositories;
+namespace EnterpriseTaskManagement.Infrastructure.Repositories;
 
-public interface IOutboxRepository
-{
-    Task<IEnumerable<OutboxMessage>> GetUnprocessedAsync(
-        int maxRetries = 3,
-        CancellationToken cancellationToken = default);
-    
-    Task MarkAsProcessedAsync(
-        Guid outboxMessageId,
-        CancellationToken cancellationToken = default);
-    
-    Task MarkAsFailedAsync(
-        Guid outboxMessageId,
-        string error,
-        CancellationToken cancellationToken = default);
-}
-
-public class OutboxRepository : IOutboxRepository
+public sealed class OutboxRepository : IOutboxRepository
 {
     private readonly ApplicationDbContext _context;
 
@@ -29,44 +18,116 @@ public class OutboxRepository : IOutboxRepository
         _context = context;
     }
 
-    public async Task<IEnumerable<OutboxMessage>> GetUnprocessedAsync(
-        int maxRetries = 3,
+    public async Task AddAsync(
+        Guid aggregateId,
+        IIntegrationEvent integrationEvent,
         CancellationToken cancellationToken = default)
     {
-        return await _context.OutboxMessages
-            .Where(x => !x.IsProcessed && x.RetryCount < maxRetries)
-            .OrderBy(x => x.CreatedAt)
-            .ToListAsync(cancellationToken);
+        var eventType = integrationEvent.GetType();
+
+        var message = new OutboxMessage(
+            aggregateId,
+            integrationEvent,
+            JsonSerializer.Serialize(integrationEvent, eventType));
+
+        await _context.OutboxMessages.AddAsync(
+            message,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Lấy một batch event và lock các record bằng
+    /// PostgreSQL FOR UPDATE SKIP LOCKED.
+    /// Toàn bộ thao tác SELECT + UPDATE phải nằm trong cùng transaction.
+    /// </summary>
+    public async Task<IReadOnlyList<OutboxMessage>> GetBatchAsync(
+        int batchSize,
+        string workerId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        var messages =
+            await _context.OutboxMessages
+                .FromSqlInterpolated($@"
+                    SELECT *
+                    FROM ""OutboxMessages""
+                    WHERE
+                        ""Status"" = 'Pending'
+                    AND
+                    (
+                        ""NextRetryAt"" IS NULL
+                        OR
+                        ""NextRetryAt"" <= NOW()
+                    )
+                    AND
+                    (
+                        ""LockedUntil"" IS NULL
+                        OR
+                        ""LockedUntil"" < NOW()
+                    )
+                    ORDER BY ""OccurredOn""
+                    LIMIT {batchSize}
+                    FOR UPDATE SKIP LOCKED
+                ")
+                .AsTracking()
+                .ToListAsync(cancellationToken);
+
+        foreach (var message in messages)
+        {
+            message.MarkProcessing(workerId);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return messages;
     }
 
     public async Task MarkAsProcessedAsync(
-        Guid outboxMessageId,
+        Guid id,
         CancellationToken cancellationToken = default)
     {
-        var message = await _context.OutboxMessages.FindAsync(
-            new object[] { outboxMessageId },
-            cancellationToken: cancellationToken);
+        var message =
+            await _context.OutboxMessages.FindAsync(
+                new object[] { id },
+                cancellationToken);
 
-        if (message != null)
+        if (message is null)
         {
-            message.MarkAsProcessed();
-            await _context.SaveChangesAsync(cancellationToken);
+            return;
         }
+
+        message.MarkProcessed();
     }
 
     public async Task MarkAsFailedAsync(
-        Guid outboxMessageId,
+        Guid id,
         string error,
         CancellationToken cancellationToken = default)
     {
-        var message = await _context.OutboxMessages.FindAsync(
-            new object[] { outboxMessageId },
-            cancellationToken: cancellationToken);
+        var message =
+            await _context.OutboxMessages.FindAsync(
+                new object[] { id },
+                cancellationToken);
 
-        if (message != null)
+        if (message is null)
         {
-            message.IncrementRetry(error);
-            await _context.SaveChangesAsync(cancellationToken);
+            return;
         }
+
+        message.MarkFailed(error);
+    }
+
+    /// <summary>
+    /// Commit tất cả thay đổi của batch.
+    /// Chỉ gọi một lần sau khi xử lý toàn bộ batch.
+    /// </summary>
+    public async Task SaveChangesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _context.SaveChangesAsync(cancellationToken);
     }
 }

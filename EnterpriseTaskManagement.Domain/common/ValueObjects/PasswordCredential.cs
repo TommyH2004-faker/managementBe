@@ -37,11 +37,17 @@ public sealed class PasswordCredential : ValueObject
 
     public bool MustChangePassword { get; private set; }
 
-    public static PasswordCredential Create(
-        string hash,
-        string algorithm,
-        bool mustChangePassword = false)
+   public static PasswordCredential Create(
+    string hash,
+    string algorithm,
+    bool mustChangePassword = false)
     {
+        if (string.IsNullOrWhiteSpace(hash))
+            throw new ArgumentException("Password hash is required.", nameof(hash));
+
+        if (string.IsNullOrWhiteSpace(algorithm))
+            throw new ArgumentException("Algorithm is required.", nameof(algorithm));
+
         return new PasswordCredential(
             hash,
             algorithm,

@@ -1,17 +1,11 @@
+using EnterpriseTaskManagement.Domain.Enums;
+
 namespace EnterpriseTaskManagement.Domain.Common.Results;
 
-/// <summary>
-/// Represents an application error.
-/// </summary>
 public sealed record Error(
     string Code,
-    string Description)
+    string Description,
+    ErrorType Type = ErrorType.Failure)
 {
-    public static readonly Error None =
-        new(string.Empty, string.Empty);
-
-    public static readonly Error NullValue =
-        new(
-            "General.Null",
-            "Null value was provided.");
+    public static readonly Error None = new(string.Empty, string.Empty);
 }

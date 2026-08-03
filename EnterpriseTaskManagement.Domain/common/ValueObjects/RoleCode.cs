@@ -13,7 +13,7 @@ public sealed class RoleCode : ValueObject
         Value = value;
     }
 
-    public string Value { get; }
+    public string Value { get; } = default!;
 
     public static Result<RoleCode> Create(string code)
     {

@@ -1,3 +1,5 @@
+using MediatR;
+
 namespace EnterpriseTaskManagement.Domain.Common.Events;
 
 

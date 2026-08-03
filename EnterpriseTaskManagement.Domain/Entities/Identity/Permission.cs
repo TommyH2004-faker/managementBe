@@ -24,8 +24,8 @@ public sealed class Permission : AuditableEntity
     }
 
     private Permission(
-        PermissionModule module,
-        PermissionAction action,
+        string module,
+        string action,
         string displayName,
         string description,
         bool isSystem)
@@ -51,12 +51,12 @@ public sealed class Permission : AuditableEntity
     /// <summary>
     /// Permission module.
     /// </summary>
-    public PermissionModule Module { get; private set; }
+    public string Module { get; private set; } = default!;
 
     /// <summary>
     /// Permission action.
     /// </summary>
-    public PermissionAction Action { get; private set; }
+    public string Action { get; private set; } = default!;
 
     /// <summary>
     /// Friendly display name.
@@ -82,8 +82,8 @@ public sealed class Permission : AuditableEntity
         => _rolePermissions.AsReadOnly();
 
     public static Result<Permission> Create(
-        PermissionModule module,
-        PermissionAction action,
+        string module,
+        string action,
         string displayName,
         string description,
         bool isSystem = true)
@@ -162,10 +162,10 @@ public sealed class Permission : AuditableEntity
         return Result.Success();
     }
 
-    public bool BelongsToModule(PermissionModule module)
+    public bool BelongsToModule(string module)
         => Module == module;
 
-    public bool IsAction(PermissionAction action)
+    public bool IsAction(string action)
         => Action == action;
 
 }

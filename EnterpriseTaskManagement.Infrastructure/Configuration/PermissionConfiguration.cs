@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Domain.Entities.Identity;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -47,8 +48,6 @@ public sealed class PermissionConfiguration
         builder.Property(x => x.IsDeleted)
                .HasDefaultValue(false);
 
-   
-
         //==================================================
         // VALUE OBJECT
         //==================================================
@@ -66,17 +65,17 @@ public sealed class PermissionConfiguration
         });
 
         //==================================================
-        // ENUMS
+        // MODULE & ACTION
         //==================================================
 
         builder.Property(x => x.Module)
-               .HasConversion<string>()
+               .HasColumnType("varchar(50)")
                .HasMaxLength(50)
                .IsRequired();
 
         builder.Property(x => x.Action)
-               .HasConversion<string>()
-               .HasMaxLength(50)
+               .HasColumnType("varchar(100)")
+               .HasMaxLength(100)
                .IsRequired();
 
         //==================================================
@@ -101,9 +100,27 @@ public sealed class PermissionConfiguration
         // INDEXES
         //==================================================
 
+        builder.OwnsOne(x => x.Code, code =>
+       {
+       code.Property(x => x.Value)
+              .HasColumnName("Code")
+              .HasColumnType("varchar(100)")
+              .HasMaxLength(100)
+              .IsRequired();
+
+       code.HasIndex(x => x.Value)
+              .IsUnique();
+       });
+
         builder.HasIndex(x => x.Module);
 
         builder.HasIndex(x => x.Action);
+
+        builder.HasIndex(x => new
+        {
+            x.Module,
+            x.Action
+        }).IsUnique();
 
         builder.HasIndex(x => x.IsSystem);
 

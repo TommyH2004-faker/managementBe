@@ -1,145 +1,291 @@
-// Infrastructure/BackgroundServices/OutboxProcessorService.cs
-using Microsoft.Extensions.DependencyInjection;
-
-using EnterpriseTaskManagement.Domain.Common.Events;
-using EnterpriseTaskManagement.Infrastructure.Persistence.Repositories;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Hosting;
-using EnterpriseTaskManagement.Infrastructure.Outbox;
+using System.Diagnostics;
 using System.Text.Json;
+
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Entities.Outbox;
+
+using MediatR;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace EnterpriseTaskManagement.Infrastructure.BackgroundServices;
 
-public class OutboxProcessorService : BackgroundService
+public sealed class OutboxProcessorService : BackgroundService
 {
     private readonly IServiceProvider _serviceProvider;
+
     private readonly ILogger<OutboxProcessorService> _logger;
-    private const int ProcessIntervalMs = 5000; // Chạy mỗi 5 giây
+
+    private readonly OutboxOptions _options;
+
+    /// <summary>
+    /// WorkerId cố định trong suốt vòng đời service.
+    /// </summary>
+    private readonly string _workerId =
+        $"{Environment.MachineName}-{Guid.NewGuid():N}";
 
     public OutboxProcessorService(
         IServiceProvider serviceProvider,
-        ILogger<OutboxProcessorService> logger)
+        ILogger<OutboxProcessorService> logger,
+        IOptions<OutboxOptions> options)
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
+        _options = options.Value;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(
+        CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Outbox Processor Service started");
+        _logger.LogInformation(
+            "Outbox Processor Started. WorkerId={WorkerId}",
+            _workerId);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await ProcessOutboxAsync(stoppingToken);
-                await Task.Delay(ProcessIntervalMs, stoppingToken);
+                await ProcessBatchAsync(stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Unexpected error while processing outbox.");
+            }
+
+            try
+            {
+                await Task.Delay(
+                    _options.PollingMilliseconds,
+                    stoppingToken);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex,
-                    "Error in Outbox Processor Service");
-            }
         }
-
-        _logger.LogInformation("Outbox Processor Service stopped");
-    }
-
-    private async Task ProcessOutboxAsync(CancellationToken cancellationToken)
-    {
-        using var scope = _serviceProvider.CreateScope();
-        var outboxRepository = scope.ServiceProvider
-            .GetRequiredService<IOutboxRepository>();
-        var eventDispatcher = scope.ServiceProvider
-            .GetRequiredService<IDomainEventDispatcher>();
-
-        // Lấy các message chưa xử lý
-        var unprocessedMessages = await outboxRepository
-            .GetUnprocessedAsync(maxRetries: 3, cancellationToken);
-
-        if (!unprocessedMessages.Any())
-            return;
 
         _logger.LogInformation(
-            "Processing {MessageCount} outbox messages",
-            unprocessedMessages.Count());
-
-        foreach (var message in unprocessedMessages)
-        {
-            try
-            {
-                // Deserialize event từ JSON
-                var domainEvent = DeserializeDomainEvent(message);
-
-                if (domainEvent == null)
-                {
-                    _logger.LogWarning(
-                        "Unable to deserialize event: {EventType}",
-                        message.EventType);
-                    continue;
-                }
-
-                // Dispatch event
-                await eventDispatcher.DispatchAsync(
-                    new[] { domainEvent },
-                    cancellationToken);
-
-                // Mark as processed
-                await outboxRepository.MarkAsProcessedAsync(
-                    message.Id,
-                    cancellationToken);
-
-                _logger.LogInformation(
-                    "Successfully processed outbox message: {MessageId}, Event: {EventType}",
-                    message.Id,
-                    message.EventType);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex,
-                    "Error processing outbox message: {MessageId}",
-                    message.Id);
-
-                await outboxRepository.MarkAsFailedAsync(
-                    message.Id,
-                    ex.Message,
-                    cancellationToken);
-            }
-        }
+            "Outbox Processor Stopped. WorkerId={WorkerId}",
+            _workerId);
     }
 
-    private IDomainEvent? DeserializeDomainEvent(OutboxMessage message)
+    private async Task ProcessBatchAsync(
+        CancellationToken cancellationToken)
+    {
+        using var scope =
+            _serviceProvider.CreateScope();
+
+        var repository =
+            scope.ServiceProvider
+                .GetRequiredService<IOutboxRepository>();
+
+        var publisher =
+            scope.ServiceProvider
+                .GetRequiredService<IPublisher>();
+
+        var stopwatch = Stopwatch.StartNew();
+
+        var messages =
+            await repository.GetBatchAsync(
+                _options.BatchSize,
+                _workerId,
+                cancellationToken);
+
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        _logger.LogInformation(
+            "Worker {WorkerId} picked {Count} message(s).",
+            _workerId,
+            messages.Count);
+                    await Parallel.ForEachAsync(
+            messages,
+
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = _options.WorkerCount,
+                CancellationToken = cancellationToken
+            },
+
+            async (message, token) =>
+            {
+                await ProcessMessageAsync(
+                    message,
+                    publisher,
+                    token);
+            });
+
+        await repository.SaveChangesAsync(
+            cancellationToken);
+
+        stopwatch.Stop();
+
+        _logger.LogInformation(
+            "Worker {WorkerId} processed {Count} message(s) in {Elapsed} ms.",
+            _workerId,
+            messages.Count,
+            stopwatch.ElapsedMilliseconds);
+    }
+
+    private async Task ProcessMessageAsync(
+        OutboxMessage message,
+        IPublisher publisher,
+        CancellationToken cancellationToken)
     {
         try
         {
-            // Lấy type từ EventType string (fully qualified name)
-            var eventType = Type.GetType(message.EventType);
-            if (eventType == null)
+            var integrationEvent =
+                Deserialize(message);
+
+            if (integrationEvent == null)
             {
-                _logger.LogWarning(
-                    "Event type not found: {EventType}",
-                    message.EventType);
-                return null;
+                message.MarkFailed(
+                    "Cannot deserialize integration event.",
+                    _options.MaxRetry);
+
+                if (message.IsDeadLetter)
+                {
+                    _logger.LogWarning(
+                        "Outbox message {MessageId} moved to dead-letter because event deserialization failed.",
+                        message.Id);
+                }
+
+                return;
             }
 
-            var eventData = JsonSerializer.Deserialize(
-                message.EventData,
-                eventType);
+            using var timeout =
+                CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken);
 
-            return (IDomainEvent?)eventData;
+            timeout.CancelAfter(
+                TimeSpan.FromSeconds(30));
+
+            await publisher.Publish(
+                integrationEvent,
+                timeout.Token);
+
+            message.MarkProcessed();
+
+            _logger.LogDebug(
+                "Outbox message {MessageId} processed successfully.",
+                message.Id);
+        }
+        catch (OperationCanceledException)
+        {
+            message.MarkFailed(
+                "Publishing timeout.",
+                _options.MaxRetry);
+
+            _logger.LogWarning(
+                "Outbox message {MessageId} timed out.",
+                message.Id);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "Error deserializing domain event: {EventType}",
-                message.EventType);
+                "Failed to process outbox message {MessageId}.",
+                message.Id);
+
+            message.MarkFailed(
+                ex.Message,
+                _options.MaxRetry);
+
+            if (message.IsDeadLetter)
+            {
+                _logger.LogWarning(
+                    "Outbox message {MessageId} moved to dead-letter after reaching retry limit.",
+                    message.Id);
+            }
+        }
+    }
+            /// <summary>
+    /// Deserialize integration event từ OutboxMessage.
+    /// EventType nên lưu AssemblyQualifiedName để Type.GetType()
+    /// luôn tìm thấy đúng kiểu dữ liệu.
+    /// </summary>
+    private static readonly JsonSerializerOptions JsonOptions =
+        new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+    private INotification? Deserialize(
+        OutboxMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(message.EventType))
+        {
+            _logger.LogWarning(
+                "Outbox message {MessageId} has empty EventType.",
+                message.Id);
+
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(message.EventData))
+        {
+            _logger.LogWarning(
+                "Outbox message {MessageId} has empty EventData.",
+                message.Id);
+
+            return null;
+        }
+
+        try
+        {
+            var eventType = Type.GetType(
+                message.EventType,
+                throwOnError: false);
+
+            if (eventType is null)
+            {
+                _logger.LogError(
+                    "Cannot resolve CLR type: {EventType}",
+                    message.EventType);
+
+                return null;
+            }
+
+            var integrationEvent =
+                JsonSerializer.Deserialize(
+                    message.EventData,
+                    eventType,
+                    JsonOptions);
+
+            if (integrationEvent is not INotification notification)
+            {
+                _logger.LogError(
+                    "Event {EventType} does not implement INotification.",
+                    message.EventType);
+
+                return null;
+            }
+
+            return notification;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogError(
+                ex,
+                "Invalid JSON for Outbox message {MessageId}.",
+                message.Id);
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Unexpected error while deserializing Outbox message {MessageId}.",
+                message.Id);
+
             return null;
         }
     }

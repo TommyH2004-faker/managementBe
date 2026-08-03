@@ -14,51 +14,95 @@ public sealed class UserSessionConfiguration
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
-               .ValueGeneratedNever();
+            .ValueGeneratedNever();
 
-        builder.Property(x => x.CreatedAt).HasPrecision(3);
+        builder.Property(x => x.CreatedAt)
+            .HasPrecision(3);
 
-        builder.Property(x => x.UpdatedAt).HasPrecision(3);
+        builder.Property(x => x.UpdatedAt)
+            .HasPrecision(3);
 
-        builder.Property(x => x.DeletedAt).HasPrecision(3);
+        builder.Property(x => x.DeletedAt)
+            .HasPrecision(3);
 
-        builder.Property(x => x.SessionId)
-               .HasMaxLength(200)
-               .IsRequired();
+        builder.Property(x => x.SessionToken)
+            .HasMaxLength(200)
+            .IsRequired();
 
         builder.Property(x => x.IpAddress)
-               .HasMaxLength(45);
+            .HasMaxLength(45)
+            .IsRequired();
 
         builder.Property(x => x.Device)
-               .HasMaxLength(200);
+            .HasMaxLength(200)
+            .IsRequired();
 
         builder.Property(x => x.Browser)
-               .HasMaxLength(100);
+            .HasMaxLength(100)
+            .IsRequired();
 
         builder.Property(x => x.OperatingSystem)
-               .HasMaxLength(100);
+            .HasMaxLength(100)
+            .IsRequired();
+
+        builder.Property(x => x.UserAgent)
+            .HasMaxLength(1000)
+            .IsRequired();
+
+        builder.Property(x => x.Fingerprint)
+            .HasMaxLength(500);
+
+        builder.Property(x => x.RevokedReason)
+            .HasMaxLength(500);
 
         builder.Property(x => x.StartedAt)
-               .HasPrecision(3);
+            .HasPrecision(3);
+
+        builder.Property(x => x.LastActivityAt)
+            .HasPrecision(3);
 
         builder.Property(x => x.ExpiredAt)
-               .HasPrecision(3);
+            .HasPrecision(3);
 
         builder.Property(x => x.RevokedAt)
-               .HasPrecision(3);
+            .HasPrecision(3);
 
         builder.Ignore(x => x.IsActive);
 
-        builder.HasIndex(x => x.SessionId).IsUnique();
+        builder.Ignore(x => x.IsExpired);
+
+        // =============================
+        // Indexes
+        // =============================
+
+        builder.HasIndex(x => x.SessionToken)
+            .IsUnique();
 
         builder.HasIndex(x => x.UserId);
 
-        builder.HasIndex(x => x.IsRevoked);
+        builder.HasIndex(x => new
+        {
+            x.UserId,
+            x.IsRevoked
+        });
+
+        builder.HasIndex(x => x.ExpiredAt);
+
+        builder.HasIndex(x => x.LastActivityAt);
+
+        // =============================
+        // Relationships
+        // =============================
 
         builder.HasOne(x => x.User)
-               .WithMany()
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+            .WithMany(x => x.UserSessions)
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(x => x.RefreshTokens)
+            .WithOne(x => x.UserSession)
+            .HasForeignKey(x => x.UserSessionId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasQueryFilter(x => !x.IsDeleted);
     }

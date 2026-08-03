@@ -22,7 +22,7 @@ public abstract class AuditableEntity
     public Guid? DeletedBy { get; protected set; }
 
     
-    public byte[] RowVersion { get; protected set; } = [];
+
 
     public virtual void MarkCreated(Guid? userId)
     {

@@ -5,7 +5,9 @@ namespace EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 /// </summary>
 public enum RoleType
 {
-    SuperAdmin = 1, // super admin
+    Business = 0,
+
+    SuperAdmin = 1,
 
     Administrator = 2, // administrator
 
@@ -18,4 +20,6 @@ public enum RoleType
     Employee = 6, // nhân viên
 
     Guest = 7  // khách 
+    ,
+    System = 100
 }

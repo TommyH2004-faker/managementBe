@@ -53,7 +53,7 @@ public sealed class RefreshTokenConfiguration
         // PROPERTIES
         //==================================================
 
-        builder.Property(x => x.Token)
+        builder.Property(x => x.TokenHash)
                .HasColumnType("varchar(512)")
                .HasMaxLength(512)
                .IsRequired();
@@ -77,7 +77,7 @@ public sealed class RefreshTokenConfiguration
                .HasColumnType("varchar(45)")
                .HasMaxLength(45);
 
-        builder.Property(x => x.ReplacedByToken)
+        builder.Property(x => x.ReplacedByTokenHash)
                .HasColumnType("varchar(512)")
                .HasMaxLength(512);
 
@@ -98,7 +98,7 @@ public sealed class RefreshTokenConfiguration
 
         builder.HasIndex(x => x.UserId);
 
-        builder.HasIndex(x => x.Token)
+        builder.HasIndex(x => x.TokenHash)
                .IsUnique();
 
         builder.HasIndex(x => x.ExpiresAt);
@@ -113,10 +113,7 @@ public sealed class RefreshTokenConfiguration
         // RELATIONSHIPS
         //==================================================
 
-        builder.HasOne(x => x.User)
-               .WithMany(x => x.RefreshTokens)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+
 
         //==================================================
         // QUERY FILTER
