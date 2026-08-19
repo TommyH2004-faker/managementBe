@@ -19,7 +19,7 @@ public interface IOutboxRepository
     /// Lấy batch event và lock cho worker hiện tại.
     /// Tránh nhiều worker xử lý trùng.
     /// </summary>
-    Task<IReadOnlyList<OutboxMessage>> GetBatchAsync(
+    Task<IReadOnlyList<OutboxMessage>> ClaimBatchAsync(
         int batchSize,
         string workerId,
         CancellationToken cancellationToken = default);

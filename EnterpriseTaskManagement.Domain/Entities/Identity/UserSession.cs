@@ -14,32 +14,15 @@ public sealed class UserSession : AuditableEntity
         Guid userId,
         string sessionToken,
         string ipAddress,
-        string device,
-        string browser,
-        string operatingSystem,
         string userAgent,
         DateTime expiredAt)
     {
         UserId = userId;
-
         SessionToken = sessionToken.Trim();
-
         IpAddress = ipAddress.Trim();
-
-        Device = device.Trim();
-
-        Browser = browser.Trim();
-
-        OperatingSystem = operatingSystem.Trim();
-
         UserAgent = userAgent.Trim();
-
-        StartedAt = DateTime.UtcNow;
-
         LastActivityAt = DateTime.UtcNow;
-
         ExpiredAt = expiredAt;
-
         IsRevoked = false;
     }
 
@@ -54,20 +37,9 @@ public sealed class UserSession : AuditableEntity
 
     public string IpAddress { get; private set; } = default!;
 
-    public string Device { get; private set; } = default!;
-
-    public string Browser { get; private set; } = default!;
-
-    public string OperatingSystem { get; private set; } = default!;
 
     public string UserAgent { get; private set; } = default!;
 
-    /// <summary>
-    /// Browser fingerprint (nếu frontend gửi).
-    /// </summary>
-    public string? Fingerprint { get; private set; }
-
-    public DateTime StartedAt { get; private set; }
 
     public DateTime LastActivityAt { get; private set; }
 
@@ -94,12 +66,8 @@ public sealed class UserSession : AuditableEntity
         Guid userId,
         string sessionToken,
         string ipAddress,
-        string device,
-        string browser,
-        string operatingSystem,
         string userAgent,
-        DateTime expiredAt,
-        string? fingerprint = null)
+        DateTime expiredAt)
     {
         if (userId == Guid.Empty)
             return Result.Failure<UserSession>(
@@ -117,13 +85,8 @@ public sealed class UserSession : AuditableEntity
             userId,
             sessionToken,
             ipAddress,
-            device,
-            browser,
-            operatingSystem,
             userAgent,
             expiredAt);
-
-        session.Fingerprint = fingerprint;
 
         return Result.Success(session);
     }
@@ -183,4 +146,5 @@ public sealed class UserSession : AuditableEntity
 
         return Result.Success();
     }
+    
 }

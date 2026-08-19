@@ -91,7 +91,7 @@ public sealed class OutboxProcessorService : BackgroundService
         var stopwatch = Stopwatch.StartNew();
 
         var messages =
-            await repository.GetBatchAsync(
+            await repository.ClaimBatchAsync(
                 _options.BatchSize,
                 _workerId,
                 cancellationToken);

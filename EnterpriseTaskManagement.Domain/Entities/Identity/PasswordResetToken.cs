@@ -20,15 +20,16 @@ public sealed class PasswordResetToken : AuditableEntity
         DateTime expiresAt)
     {
         UserId = userId;
-        Token = token.Trim();
+        TokenHash = token.Trim();
         ExpiresAt = expiresAt;
     }
 
     public Guid UserId { get; private set; }
 
-    public User User { get; private set; } = default!;
 
-    public string Token { get; private set; } = default!;
+
+
+    public string TokenHash { get; private set; } = default!;
 
     public DateTime ExpiresAt { get; private set; }
 

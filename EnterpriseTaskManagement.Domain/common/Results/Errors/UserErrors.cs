@@ -5,68 +5,145 @@ namespace EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
 public static class UserErrors
 {
+    // =========================================================
+    // GENERAL
+    // =========================================================
+
     public static readonly Error NotFound =
         new(
             "User.NotFound",
-            "User was not found.", ErrorType.NotFound);
+            "User was not found.",
+            ErrorType.NotFound);
+
+    // =========================================================
+    // VALIDATION
+    // =========================================================
 
     public static readonly Error UsernameRequired =
         new(
             "User.Username.Required",
-            "Username is required.", ErrorType.Validation);
+            "Username is required.",
+            ErrorType.Validation);
 
-    public static readonly Error EmailRequired =
+    public static readonly Error UsernameTooLong =
         new(
-            "User.Email.Required",
-            "Email is required.", ErrorType.Validation);
+            "User.Username.TooLong",
+            "Username is too long.",
+            ErrorType.Validation);
 
     public static readonly Error PasswordRequired =
         new(
             "User.Password.Required",
-            "Password is required.", ErrorType.Validation);
+            "Password is required.",
+            ErrorType.Validation);
+
+    public static readonly Error PasswordTooShort =
+        new(
+            "User.Password.TooShort",
+            "Password is too short.",
+            ErrorType.Validation);
+
+    public static readonly Error EmailRequired =
+        new(
+            "User.Email.Required",
+            "Email is required.",
+            ErrorType.Validation);
 
     public static readonly Error InvalidEmail =
         new(
             "User.Email.Invalid",
-            "Email is invalid.", ErrorType.Validation);
+            "Email is invalid.",
+            ErrorType.Validation);
 
-    public static readonly Error EmailAlreadyExists =
-        new(
-            "User.Email.AlreadyExists",
-            "Email already exists.", ErrorType.Conflict );
+    // =========================================================
+    // AUTHENTICATION
+    // =========================================================
 
-    public static readonly Error UsernameAlreadyExists =
+    public static readonly Error InvalidCredentials =
         new(
-            "User.Username.AlreadyExists",
-            "Username already exists.", ErrorType.Conflict);
+            "User.InvalidCredentials",
+            "Invalid username or password.",
+            ErrorType.Authentication);
 
-    public static readonly Error AlreadyLocked =
-        new(
-            "User.AlreadyLocked",
-            "User account is already locked.", ErrorType.Validation);
-
-    public static readonly Error AlreadyUnlocked =
-        new(
-            "User.AlreadyUnlocked",
-            "User account is already unlocked.", ErrorType.Validation);
+    // =========================================================
+    // ACCOUNT STATUS
+    // =========================================================
 
     public static readonly Error UserInactive =
         new(
             "User.Inactive",
-            "User account is inactive.", ErrorType.Validation);
+            "User account is inactive.",
+            ErrorType.Validation);
+
+    public static readonly Error UserDeleted =
+        new(
+            "User.Deleted",
+            "User account was deleted.",
+            ErrorType.NotFound);
+
+    public static readonly Error EmailUnverified =
+        new(
+            "User.Email.Unverified",
+            "Email has not been verified.",
+            ErrorType.Validation);
+
+    public static readonly Error AccountLocked =
+        new(
+            "User.AccountLocked",
+            "User account is temporarily locked.",
+            ErrorType.Validation);
+
+    public static readonly Error AlreadyLocked =
+        new(
+            "User.AlreadyLocked",
+            "User account is already locked.",
+            ErrorType.Validation);
+
+    public static readonly Error AlreadyUnlocked =
+        new(
+            "User.AlreadyUnlocked",
+            "User account is already unlocked.",
+            ErrorType.Validation);
+
+    // =========================================================
+    // CONFLICT
+    // =========================================================
+
+    public static readonly Error EmailAlreadyExists =
+        new(
+            "User.Email.AlreadyExists",
+            "Email already exists.",
+            ErrorType.Conflict);
+
+    public static readonly Error UsernameAlreadyExists =
+        new(
+            "User.Username.AlreadyExists",
+            "Username already exists.",
+            ErrorType.Conflict);
+
+    // =========================================================
+    // EMAIL
+    // =========================================================
 
     public static readonly Error EmailNotConfirmed =
         new(
             "User.Email.NotConfirmed",
-            "Email has not been confirmed.", ErrorType.Validation);
+            "Email has not been confirmed.",
+            ErrorType.Validation);
+
+    // =========================================================
+    // ROLE
+    // =========================================================
 
     public static readonly Error RoleAlreadyAssigned =
         new(
             "User.Role.AlreadyAssigned",
-            "Role has already been assigned.", ErrorType.Validation);
+            "Role has already been assigned.",
+            ErrorType.Validation);
 
     public static readonly Error RoleNotAssigned =
         new(
             "User.Role.NotAssigned",
-            "Role is not assigned to this user.", ErrorType.Validation);
+            "Role is not assigned to this user.",
+            ErrorType.Validation);
 }

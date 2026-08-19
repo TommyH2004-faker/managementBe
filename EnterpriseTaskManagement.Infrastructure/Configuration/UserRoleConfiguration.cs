@@ -62,11 +62,6 @@ public sealed class UserRoleConfiguration
                .HasPrecision(3)
                .IsRequired();
 
-        builder.Property(x => x.ExpiredAt)
-               .HasPrecision(3);
-
-        builder.Ignore(x => x.IsExpired);
-
         //==================================================
         // INDEXES
         //==================================================
@@ -77,7 +72,6 @@ public sealed class UserRoleConfiguration
 
         builder.HasIndex(x => x.IsPrimary);
 
-        builder.HasIndex(x => x.ExpiredAt);
 
         builder.HasIndex(x => x.IsDeleted);
 
@@ -91,10 +85,7 @@ public sealed class UserRoleConfiguration
         // RELATIONSHIPS
         //==================================================
 
-        builder.HasOne(x => x.User)
-               .WithMany(x => x.UserRoles)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
+  
 
         builder.HasOne(x => x.Role)
                .WithMany(x => x.UserRoles)

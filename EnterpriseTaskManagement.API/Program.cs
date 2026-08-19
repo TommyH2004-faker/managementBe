@@ -1,88 +1,203 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Email;
+using EnterpriseTaskManagement.Application.Abstractions.Http;
+using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
+
 using EnterpriseTaskManagement.Infrastructure.Authentication;
 using EnterpriseTaskManagement.Infrastructure.BackgroundServices;
 using EnterpriseTaskManagement.Infrastructure.Email;
+using EnterpriseTaskManagement.Infrastructure.Http;
+using EnterpriseTaskManagement.Infrastructure.Logging;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using EnterpriseTaskManagement.Infrastructure.Repositories;
-using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Infrastructure.Security;
+
+using EnterpriseTaskManagement.API.Filters;
+
+using Demo_Application.Behaviors;
+
+using FluentValidation;
 using MediatR;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
-// builder.Services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+
+
+// ============================================================
+// HTTP CONTEXT
+// ============================================================
+
+builder.Services.AddHttpContextAccessor();
+
+
+// ============================================================
+// MEDIATR + PIPELINE BEHAVIORS + FLUENT VALIDATION
+// ============================================================
 
 builder.Services.AddMediatR(cfg =>
 {
-    cfg.RegisterServicesFromAssembly(typeof(EnterpriseTaskManagement.Application.AssemblyReference).Assembly);
+    cfg.RegisterServicesFromAssembly(
+        typeof(EnterpriseTaskManagement.Application.AssemblyReference)
+            .Assembly);
+
+    // 1. Input validation
+    cfg.AddOpenBehavior(
+        typeof(ValidationBehavior<,>));
+
+    // 2. Authorization
+    cfg.AddOpenBehavior(
+        typeof(
+            EnterpriseTaskManagement.API.Common.Authorization
+                .AuthorizationBehavior<,>));
 });
 
-// Authorization pipeline + permission checker
-builder.Services.AddHttpContextAccessor();
+builder.Services.AddValidatorsFromAssembly(
+    typeof(EnterpriseTaskManagement.Application.AssemblyReference)
+        .Assembly);
+
+
+// ============================================================
+// AUTHORIZATION
+// ============================================================
+
 builder.Services.AddMemoryCache();
-builder.Services.AddScoped<IPermissionChecker, PermissionChecker>();
-builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(EnterpriseTaskManagement.API.Common.Authorization.AuthorizationBehavior<,>));
 
-// fluent validation
-// builder.Services.AddValidatorsFromAssemblyContaining<EnterpriseTaskManagement.Application.AssemblyReference>();
+builder.Services.AddScoped<
+    IPermissionChecker,
+    PermissionChecker>();
 
-// JWT Authentication configuration
-var jwtOptions = builder.Configuration.GetSection("JwtOptions");
+
+// ============================================================
+// JWT AUTHENTICATION
+// ============================================================
+
+var jwtOptions = builder.Configuration
+    .GetSection("JwtOptions");
+
 builder.Services.AddAuthentication(options =>
 {
-    options.DefaultAuthenticateScheme = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme =
+        Microsoft.AspNetCore.Authentication.JwtBearer
+            .JwtBearerDefaults.AuthenticationScheme;
+
+    options.DefaultChallengeScheme =
+        Microsoft.AspNetCore.Authentication.JwtBearer
+            .JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(options =>
 {
-    options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
-    {
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidateLifetime = true,
-        ValidateIssuerSigningKey = true,
-        ValidIssuer = jwtOptions["Issuer"],
-        ValidAudience = jwtOptions["Audience"],
-        IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
-            System.Text.Encoding.UTF8.GetBytes(jwtOptions["SecretKey"]!))
-    };
+    options.TokenValidationParameters =
+        new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+
+            ValidIssuer = jwtOptions["Issuer"],
+            ValidAudience = jwtOptions["Audience"],
+
+            IssuerSigningKey =
+                new Microsoft.IdentityModel.Tokens
+                    .SymmetricSecurityKey(
+                        System.Text.Encoding.UTF8.GetBytes(
+                            jwtOptions["SecretKey"]!))
+        };
 });
 
 builder.Services.AddAuthorization();
 
-builder.Services.Configure<OutboxOptions>(
-    builder.Configuration.GetSection("Outbox"));
-builder.Services.AddHostedService<OutboxProcessorService>();
-builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+
+// ============================================================
+// APPLICATION SERVICES
+// ============================================================
 
 builder.Services.AddScoped<IJwtProvider, JwtProvider>();
 builder.Services.AddScoped<ITokenFactory, TokenFactory>();
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 
+builder.Services.AddScoped<IAuditLogger, AuditLogger>();
 builder.Services.AddScoped<IEmailService, EmailService>();
-builder.Services.AddScoped<IUnitOfWork,UnitOfWork>();
-// Repositories
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+
+// ============================================================
+// CURRENT REQUEST CONTEXT
+// ============================================================
+
+builder.Services.AddScoped<
+    ICurrentRequestContext,
+    CurrentRequestContext>();
+
+
+// ============================================================
+// REPOSITORIES
+// ============================================================
+
 builder.Services.AddScoped<IUserRepository, UserRepository>();
-builder.Services.AddScoped<IRoleRepository,RoleRepository>();
+builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IPermissionRepository, PermissionRepository>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+builder.Services.AddScoped<IProjectInvitationRepository, ProjectInvitationRepository>();
+builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+
+
+// ============================================================
+// OUTBOX
+// ============================================================
+
+builder.Services.Configure<OutboxOptions>(
+    builder.Configuration.GetSection("Outbox"));
+
+builder.Services.AddHostedService<OutboxProcessorService>();
+
+
+// ============================================================
+// EMAIL
+// ============================================================
+
 builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection("EmailSettings"));
-// Add services to the container.
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddControllers();
+
+// ============================================================
+// DATABASE
+// ============================================================
+
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseNpgsql(
+        builder.Configuration
+            .GetConnectionString("DefaultConnection")));
+
+
+// ============================================================
+// MVC + GLOBAL EXCEPTION FILTER
+// ============================================================
+
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<GlobalExceptionFilter>();
+});
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+
+// ============================================================
+// BUILD
+// ============================================================
+
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+
+// ============================================================
+// HTTP PIPELINE
+// ============================================================
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

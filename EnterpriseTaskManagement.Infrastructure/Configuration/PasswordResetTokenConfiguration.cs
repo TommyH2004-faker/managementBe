@@ -53,7 +53,7 @@ public sealed class PasswordResetTokenConfiguration
         // PROPERTIES
         //==================================================
 
-        builder.Property(x => x.Token)
+        builder.Property(x => x.TokenHash)
                .HasMaxLength(512)
                .IsRequired();
 
@@ -78,7 +78,7 @@ public sealed class PasswordResetTokenConfiguration
 
         builder.HasIndex(x => x.UserId);
 
-        builder.HasIndex(x => x.Token)
+        builder.HasIndex(x => x.TokenHash)
                .IsUnique();
 
         builder.HasIndex(x => x.ExpiresAt);
@@ -90,11 +90,6 @@ public sealed class PasswordResetTokenConfiguration
         //==================================================
         // RELATIONSHIP
         //==================================================
-
-        builder.HasOne(x => x.User)
-               .WithMany(x => x.PasswordResetTokens)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
 
         //==================================================
         // QUERY FILTER

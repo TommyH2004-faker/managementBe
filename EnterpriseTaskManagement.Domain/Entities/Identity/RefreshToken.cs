@@ -66,6 +66,9 @@ public sealed class RefreshToken : AuditableEntity
         DateTime expiresAt,
         string createdByIp)
     {
+        if (userSessionId == Guid.Empty)
+            return Result.Failure<RefreshToken>(
+                CommonErrors.Validation);
         if (userId == Guid.Empty)
             return Result.Failure<RefreshToken>(
                 CommonErrors.Validation);
@@ -77,14 +80,15 @@ public sealed class RefreshToken : AuditableEntity
         if (string.IsNullOrWhiteSpace(createdByIp))
             return Result.Failure<RefreshToken>(
                 CommonErrors.Validation);
-
+        if (expiresAt <= DateTime.UtcNow)
+        return Result.Failure<RefreshToken>(
+            CommonErrors.Validation);
         var refreshToken = new RefreshToken(
             userId,
             userSessionId,
             tokenHash.Trim(),
             expiresAt,
             createdByIp.Trim());
-
         return Result.Success(refreshToken);
     }
 

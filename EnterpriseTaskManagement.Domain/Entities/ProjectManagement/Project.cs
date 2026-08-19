@@ -56,7 +56,11 @@ public sealed class Project : AggregateRoot
 
     public IReadOnlyCollection<KanbanBoard> KanbanBoards
         => _kanbanBoards.AsReadOnly();
-  
+    public ICollection<ProjectInvitation> ProjectInvitations
+    {
+        get;
+        private set;
+    } = new List<ProjectInvitation>();
     /// <summary>
     /// Mô tả dự án.
     /// </summary>

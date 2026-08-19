@@ -7,6 +7,8 @@ using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using Microsoft.Extensions.Configuration;
+using EnterpriseTaskManagement.Application.Features.Auth.Logout;
+using EnterpriseTaskManagement.Application.Features.Auth.LogoutAll;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
@@ -140,7 +142,7 @@ public sealed class AuthController : ApiController
         var rawToken = Request.Cookies["refresh_token"];
         var ip = Request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 
-        var command = new EnterpriseTaskManagement.Application.Features.Auth.Logout.LogoutCommand(rawToken ?? string.Empty, ip);
+        var command = new LogoutCommand(rawToken ?? string.Empty, ip);
         var result = await _mediator.Send(command);
 
         if (!result.IsSuccess)
@@ -162,7 +164,7 @@ public sealed class AuthController : ApiController
 
         var ip = Request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 
-        var command = new EnterpriseTaskManagement.Application.Features.Auth.LogoutAll.LogoutAllCommand(userId, ip);
+        var command = new LogoutAllCommand(userId, ip);
         var result = await _mediator.Send(command);
 
         if (!result.IsSuccess)
@@ -181,4 +183,5 @@ public sealed class AuthController : ApiController
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
+    
 }

@@ -17,54 +17,38 @@ public sealed class LoginHistory : AuditableEntity
 
     private LoginHistory(
         Guid userId,
+        Guid? sessionId,
         string ipAddress,
-        string? device,
-        string? browser,
-        string? operatingSystem,
+        string ? userAgent,
         bool isSuccess,
         string? failureReason)
     {
         UserId = userId;
-
+        SessionId = sessionId;
         IpAddress = ipAddress.Trim();
-
-        Device = device?.Trim();
-
-        Browser = browser?.Trim();
-
-        OperatingSystem = operatingSystem?.Trim();
-
+        UserAgent = userAgent?.Trim();
         IsSuccess = isSuccess;
-
         FailureReason = failureReason?.Trim();
-
-        LoggedAt = DateTime.UtcNow;
     }
 
     public Guid UserId { get; private set; }
 
-    public User User { get; private set; } = default!;
 
+    public Guid? SessionId { get; private set; }
+    public string? UserAgent { get; private set; } = default!;
     public string IpAddress { get; private set; } = default!;
 
-    public string? Device { get; private set; }
-
-    public string? Browser { get; private set; }
-
-    public string? OperatingSystem { get; private set; }
 
     public bool IsSuccess { get; private set; }
 
     public string? FailureReason { get; private set; }
 
-    public DateTime LoggedAt { get; private set; }
 
     public static Result<LoginHistory> Create(
         Guid userId,
+        Guid? sessionId,
         string ipAddress,
-        string? device,
-        string? browser,
-        string? operatingSystem,
+        string? userAgent,
         bool isSuccess,
         string? failureReason = null)
     {
@@ -79,10 +63,9 @@ public sealed class LoginHistory : AuditableEntity
         return Result.Success(
             new LoginHistory(
                 userId,
+                sessionId,
                 ipAddress,
-                device,
-                browser,
-                operatingSystem,
+                userAgent,
                 isSuccess,
                 failureReason));
     }

@@ -5,15 +5,16 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 
 /// <summary>
-/// Represents an invitation sent to a user's email.
+/// Represents an email verification token created when a user registers.
+/// This entity is only responsible for verifying the user's email address.
 /// </summary>
-public sealed class EmailInvitation : AuditableEntity
+public sealed class EmailVerification : AuditableEntity
 {
-    private EmailInvitation()
+    private EmailVerification()
     {
     }
 
-    private EmailInvitation(
+    private EmailVerification(
         Guid userId,
         string email,
         string token,
@@ -31,55 +32,77 @@ public sealed class EmailInvitation : AuditableEntity
 
     public string Email { get; private set; } = default!;
 
+    /// <summary>
+    /// Token used to verify the user's email.
+    /// </summary>
     public string Token { get; private set; } = default!;
 
     public DateTime ExpiresAt { get; private set; }
 
-    public bool IsAccepted { get; private set; }
+    public bool IsVerified { get; private set; }
 
-    public DateTime? AcceptedAt { get; private set; }
+    public DateTime? VerifiedAt { get; private set; }
 
     public bool IsExpired =>
         DateTime.UtcNow >= ExpiresAt;
 
-    public static Result<EmailInvitation> Create(
+    public static Result<EmailVerification> Create(
         Guid userId,
         string email,
         string token,
         DateTime expiresAt)
     {
         if (userId == Guid.Empty)
-            return Result.Failure<EmailInvitation>(
+        {
+            return Result.Failure<EmailVerification>(
                 CommonErrors.Validation);
+        }
 
         if (string.IsNullOrWhiteSpace(email))
-            return Result.Failure<EmailInvitation>(
+        {
+            return Result.Failure<EmailVerification>(
                 CommonErrors.Validation);
+        }
 
         if (string.IsNullOrWhiteSpace(token))
-            return Result.Failure<EmailInvitation>(
+        {
+            return Result.Failure<EmailVerification>(
                 CommonErrors.Validation);
+        }
+
+        if (expiresAt <= DateTime.UtcNow)
+        {
+            return Result.Failure<EmailVerification>(
+                CommonErrors.Validation);
+        }
 
         return Result.Success(
-            new EmailInvitation(
+            new EmailVerification(
                 userId,
                 email,
                 token,
                 expiresAt));
     }
 
-    public Result Accept()
+    /// <summary>
+    /// Verifies the email verification token.
+    /// </summary>
+    public Result Verify()
     {
-        if (IsAccepted)
+        if (IsVerified)
+        {
             return Result.Failure(
                 CommonErrors.Validation);
+        }
 
         if (IsExpired)
+        {
             return Result.Failure(
                 CommonErrors.Validation);
+        }
 
-        IsAccepted = true;
-        AcceptedAt = DateTime.UtcNow;
+        IsVerified = true;
+        VerifiedAt = DateTime.UtcNow;
 
         return Result.Success();
     }

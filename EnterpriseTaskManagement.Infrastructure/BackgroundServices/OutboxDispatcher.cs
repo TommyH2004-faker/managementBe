@@ -80,7 +80,7 @@ public sealed class OutboxDispatcher : BackgroundService
         var workerId = Guid.NewGuid().ToString();
 
         var messages =
-            await repository.GetBatchAsync(
+            await repository.ClaimBatchAsync(
                 _options.BatchSize,
                 workerId,
                 cancellationToken);

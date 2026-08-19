@@ -33,31 +33,18 @@ public sealed class UserSessionConfiguration
             .HasMaxLength(45)
             .IsRequired();
 
-        builder.Property(x => x.Device)
-            .HasMaxLength(200)
-            .IsRequired();
-
-        builder.Property(x => x.Browser)
-            .HasMaxLength(100)
-            .IsRequired();
-
-        builder.Property(x => x.OperatingSystem)
-            .HasMaxLength(100)
-            .IsRequired();
+     
 
         builder.Property(x => x.UserAgent)
             .HasMaxLength(1000)
             .IsRequired();
 
-        builder.Property(x => x.Fingerprint)
-            .HasMaxLength(500);
+   
 
         builder.Property(x => x.RevokedReason)
             .HasMaxLength(500);
 
-        builder.Property(x => x.StartedAt)
-            .HasPrecision(3);
-
+    
         builder.Property(x => x.LastActivityAt)
             .HasPrecision(3);
 
@@ -93,11 +80,6 @@ public sealed class UserSessionConfiguration
         // =============================
         // Relationships
         // =============================
-
-        builder.HasOne(x => x.User)
-            .WithMany(x => x.UserSessions)
-            .HasForeignKey(x => x.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasMany(x => x.RefreshTokens)
             .WithOne(x => x.UserSession)

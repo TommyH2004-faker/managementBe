@@ -17,8 +17,7 @@ public sealed class UserRole : AuditableEntity
         Guid userId,
         Guid roleId,
         bool isPrimary,
-        Guid? assignedBy,
-        DateTime? expiredAt)
+        Guid? assignedBy)
     {
         UserId = userId;
         RoleId = roleId;
@@ -29,13 +28,13 @@ public sealed class UserRole : AuditableEntity
 
         AssignedAt = DateTime.UtcNow;
 
-        ExpiredAt = expiredAt;
+        
     }
 
     public Guid UserId { get; private set; }
 
     public Guid RoleId { get; private set; }
-
+    public Role Role  { get; private set; } = default!;
     /// <summary>
     /// Primary role of user.
     /// </summary>
@@ -48,28 +47,19 @@ public sealed class UserRole : AuditableEntity
 
     public DateTime AssignedAt { get; private set; }
 
-    public DateTime? ExpiredAt { get; private set; }
 
-    public User User { get; private set; } = default!;
-
-    public Role Role { get; private set; } = default!;
 
     public static UserRole Create(
         Guid userId,
         Guid roleId,
         bool isPrimary,
-        Guid? assignedBy,
-        DateTime? expiredAt = null)
+        Guid? assignedBy)
     {
         return new UserRole(
             userId,
             roleId,
             isPrimary,
-            assignedBy,
-            expiredAt);
+            assignedBy);
     }
 
-    public bool IsExpired =>
-        ExpiredAt.HasValue &&
-        ExpiredAt.Value <= DateTime.UtcNow;
 }

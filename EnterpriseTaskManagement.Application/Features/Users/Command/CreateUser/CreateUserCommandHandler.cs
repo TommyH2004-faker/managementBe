@@ -15,6 +15,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
 
+
     public CreateUserCommandHandler(
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
@@ -87,7 +88,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Resul
         var passwordCredential =
             PasswordCredential.Create(
                 hashedPassword,
-                "BCrypt");
+                "PBKDF2-SHA256");
 
         // Create User Aggregate
         var userResult =

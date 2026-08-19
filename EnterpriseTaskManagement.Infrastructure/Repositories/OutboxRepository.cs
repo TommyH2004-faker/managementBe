@@ -40,7 +40,7 @@ public sealed class OutboxRepository : IOutboxRepository
     /// PostgreSQL FOR UPDATE SKIP LOCKED.
     /// Toàn bộ thao tác SELECT + UPDATE phải nằm trong cùng transaction.
     /// </summary>
-    public async Task<IReadOnlyList<OutboxMessage>> GetBatchAsync(
+    public async Task<IReadOnlyList<OutboxMessage>> ClaimBatchAsync(
         int batchSize,
         string workerId,
         CancellationToken cancellationToken = default)

@@ -55,14 +55,7 @@ public sealed class LoginHistoryConfiguration
                .HasMaxLength(45) // IPv4 + IPv6
                .IsRequired();
 
-        builder.Property(x => x.Device)
-               .HasMaxLength(200);
-
-        builder.Property(x => x.Browser)
-               .HasMaxLength(100);
-
-        builder.Property(x => x.OperatingSystem)
-               .HasMaxLength(100);
+     
 
         builder.Property(x => x.IsSuccess)
                .HasDefaultValue(false);
@@ -70,9 +63,7 @@ public sealed class LoginHistoryConfiguration
         builder.Property(x => x.FailureReason)
                .HasMaxLength(500);
 
-        builder.Property(x => x.LoggedAt)
-               .HasPrecision(3)
-               .IsRequired();
+       
 
         //==================================================
         // INDEXES
@@ -80,7 +71,7 @@ public sealed class LoginHistoryConfiguration
 
         builder.HasIndex(x => x.UserId);
 
-        builder.HasIndex(x => x.LoggedAt);
+        builder.HasIndex(x => x.UserAgent);
 
         builder.HasIndex(x => x.IsSuccess);
 
@@ -91,11 +82,6 @@ public sealed class LoginHistoryConfiguration
         //==================================================
         // RELATIONSHIP
         //==================================================
-
-        builder.HasOne(x => x.User)
-               .WithMany(x => x.LoginHistories)
-               .HasForeignKey(x => x.UserId)
-               .OnDelete(DeleteBehavior.Restrict);
 
         //==================================================
         // QUERY FILTER

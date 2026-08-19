@@ -126,11 +126,20 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasConversion<string>()
             .HasMaxLength(30);
 
-        builder.Property(x => x.EmailConfirmed)
+            builder.Property(x => x.IsEmailVerified)
+        .HasDefaultValue(false);
+
+        builder.Property(x => x.EmailVerifiedAt)
+            .HasPrecision(3);
+
+        builder.Property(x => x.IsTemporarilyLocked)
             .HasDefaultValue(false);
 
-        builder.Property(x => x.MustChangePassword)
-            .HasDefaultValue(false);
+        builder.Property(x => x.LockedUntil)
+            .HasPrecision(3);
+
+        builder.Property(x => x.LastLoginIp)
+            .HasMaxLength(45);
 
         builder.Property(x => x.FailedLoginCount)
             .HasDefaultValue(0);
@@ -160,24 +169,11 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // RELATIONSHIP
         //----------------------------------------------------
 
-        builder.HasMany(x => x.UserRoles)
-            .WithOne(x => x.User)
-            .HasForeignKey(x => x.UserId);
-
+        builder.HasMany(x => x.UserSessions)
+        .WithOne(x => x.User)
+        .HasForeignKey(x => x.UserId)
+        .OnDelete(DeleteBehavior.Cascade);
        
-
-        builder.HasMany(x => x.LoginHistories)
-            .WithOne(x => x.User)
-            .HasForeignKey(x => x.UserId)
-            .OnDelete(DeleteBehavior.Restrict);
-
-        builder.HasMany(x => x.PasswordResetTokens)
-            .WithOne(x => x.User)
-            .HasForeignKey(x => x.UserId);
-
-        builder.HasMany(x => x.EmailInvitations)
-            .WithOne(x => x.User)
-            .HasForeignKey(x => x.UserId);
 
         //----------------------------------------------------
         // DOMAIN EVENT

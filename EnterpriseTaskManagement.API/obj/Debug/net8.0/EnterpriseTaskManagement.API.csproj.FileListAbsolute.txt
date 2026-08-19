@@ -174,3 +174,5 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\refint
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\EnterpriseTaskManagement.API.pdb
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\EnterpriseTaskManagement.API.genruntimeconfig.cache
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\ref\EnterpriseTaskManagement.API.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\FluentValidation.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\FluentValidation.DependencyInjectionExtensions.dll

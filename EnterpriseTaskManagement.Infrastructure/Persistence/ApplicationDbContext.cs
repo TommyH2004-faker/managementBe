@@ -54,7 +54,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<MessageRead> MessageReads => Set<MessageRead>();
     public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
-    public DbSet<EmailInvitation> EmailInvitations => Set<EmailInvitation>();
+    public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
+    public DbSet<EmailVerification> EmailVerificationTokens => Set<EmailVerification>();
     public DbSet<LoginHistory> LoginHistories => Set<LoginHistory>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();

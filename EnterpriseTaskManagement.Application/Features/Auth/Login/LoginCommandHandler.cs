@@ -1,8 +1,11 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Http;
+using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using System.Linq;
@@ -17,14 +20,17 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     private readonly ITokenFactory _tokenFactory;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IConfiguration _configuration;
-
+    private readonly IAuditLogger _auditLogger;
+    private readonly ICurrentRequestContext _currentRequestContext;
     public LoginCommandHandler(
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
         IJwtProvider jwtProvider,
         ITokenFactory tokenFactory,
         IUnitOfWork unitOfWork,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ICurrentRequestContext currentRequestContext,
+        IAuditLogger auditLogger)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
@@ -32,46 +38,73 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         _tokenFactory = tokenFactory;
         _unitOfWork = unitOfWork;
         _configuration = configuration;
+        _auditLogger = auditLogger;
+        _currentRequestContext = currentRequestContext;
     }
 
     public async Task<Result<LoginResponse>> Handle(LoginCommand request, CancellationToken cancellationToken)
     {
-        // 1. Tìm user theo Username kèm theo Roles & Permissions (Eager Loading)
-        var user = await _userRepository.GetByUsernameWithRolesAndPermissionsAsync(request.Username, cancellationToken);
+        var ipAddress = _currentRequestContext.IpAddress;
+        var userAgent = _currentRequestContext.UserAgent;
+        
+        // 1. Tìm user theo Username kèm Roles & Permissions (Eager Loading)
+        var user = await _userRepository.GetByUsernameWithRolesAndPermissionsAsync(
+            request.Username, 
+            cancellationToken);
 
         if (user is null)
         {
-            return Result.Failure<LoginResponse>(new Error("Auth.InvalidCredentials", "Invalid username or password."));
+            // Log failed attempt (without exposing user existence)
+            await _auditLogger.LogAsync(
+                "LOGIN_FAILED_NOT_FOUND",
+                $"Login attempt for non-existent user: {request.Username}",
+                ipAddress,
+                null);
+
+            return Result.Failure<LoginResponse>(UserErrors.InvalidCredentials);
         }
 
-        // 2. Kiểm tra trạng thái khóa (Lockout)
-        if (user.IsLockedOut())
+        // 2. Kiểm tra điều kiện đăng nhập (Active, Deleted, EmailVerified, LockedOut)
+        var canLoginResult = user.CanLogin();
+        if (canLoginResult.IsFailure)
         {
-            return Result.Failure<LoginResponse>(new Error("Auth.Locked", "Account is locked. Please try again later or contact admin."));
+            await _auditLogger.LogAsync(
+                $"LOGIN_FAILED_{canLoginResult.Error.Code.Replace(".", "_").ToUpper()}",
+                $"Login failed for user: {user.Id} - Reason: {canLoginResult.Error.Description}",
+                ipAddress,
+                user.Id);
+            
+            return Result.Failure<LoginResponse>(canLoginResult.Error);
         }
 
-        // 3. Xác thực Mật khẩu
+        // 3. Xác thực Password
         bool isPasswordValid = _passwordHasher.Verify(request.Password, user.PasswordHash.Hash);
 
         if (!isPasswordValid)
         {
-            // Tăng số lần đăng nhập thất bại & lưu lại DB
             user.RecordFailedLogin();
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            return Result.Failure<LoginResponse>(new Error("Auth.InvalidCredentials", "Invalid username or password."));
+            await _auditLogger.LogAsync(
+                "LOGIN_FAILED_WRONG_PASSWORD",
+                $"Failed login - wrong password (attempt #{user.FailedLoginCount}): {user.Id}",
+                ipAddress,
+                user.Id);
+
+            return Result.Failure<LoginResponse>(
+                UserErrors.InvalidCredentials);
         }
 
-        // 4. Ghi nhận Đăng nhập thành công (reset FailedLoginCount, update LastLoginAt)
+        // 4. Ghi nhận Successful Login
         var loginStateResult = user.RecordSuccessfulLogin();
         if (loginStateResult.IsFailure)
         {
             return Result.Failure<LoginResponse>(loginStateResult.Error);
         }
 
-        // 5. Trích xuất Roles & Permissions của User
+        // 5. Trích xuất Roles & Permissions
         var roles = user.UserRoles
-            .Where(ur => !ur.IsExpired)
+            .Where(ur => ur.Id != Guid.Empty)
             .Select(ur => ur.Role)
             .ToList();
 
@@ -101,55 +134,74 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         var sessionResult = UserSession.Create(
             user.Id,
             Guid.NewGuid().ToString("N"),
-            request.IpAddress ?? "127.0.0.1",
-            device: "unknown",
-            browser: "unknown",
-            operatingSystem: "unknown",
-            userAgent: "unknown",
+            userAgent: userAgent,
+            ipAddress: ipAddress,
             expiredAt: sessionExpiresAt);
 
         if (sessionResult.IsFailure)
             return Result.Failure<LoginResponse>(sessionResult.Error);
 
         var session = sessionResult.Value;
-        if (user.UserSessions is null)
-            return Result.Failure<LoginResponse>(new Error("Auth.Error", "User sessions collection is null"));
+        
+        // Quản lý số lượng Session đồng thời của User
+        var maxSessionsPerUser = int.Parse(_configuration["Security:MaxSessionsPerUser"] ?? "5");
+        user.AddSession(session, maxSessionsPerUser);
 
-        #pragma warning disable CS8604
-        user.UserSessions.Add(session);
-        #pragma warning restore CS8604
+        // 8. Sinh Refresh Token
+        var refreshTokenResult = _tokenFactory.GenerateRefreshToken(
+            user.Id, 
+            session.Id, 
+            ipAddress);
 
-        // 8. Sinh Refresh Token (raw + hash)
-        var refreshTokenResult = _tokenFactory.GenerateRefreshToken(user.Id, session.Id, request.IpAddress ?? "127.0.0.1");
-
-        // 9. Tạo RefreshToken entity (store hash)
+        // 9. Tạo RefreshToken Entity
         var refreshTokenEntityResult = RefreshToken.Create(
             user.Id,
             session.Id,
             refreshTokenResult.TokenHash,
             refreshTokenResult.ExpiresAt,
-            request.IpAddress ?? "127.0.0.1");
+            ipAddress);
 
         if (refreshTokenEntityResult.IsFailure)
             return Result.Failure<LoginResponse>(refreshTokenEntityResult.Error);
 
         var refreshTokenEntity = refreshTokenEntityResult.Value;
+        
         if (session.RefreshTokens is null)
             return Result.Failure<LoginResponse>(new Error("Auth.Error", "Session refresh tokens collection is null"));
 
-        #pragma warning disable CS8604
         session.RefreshTokens.Add(refreshTokenEntity);
-        #pragma warning restore CS8604
 
-        // 10. Commit Transaction (Lưu session + refresh token)
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        // 10. Lưu thay đổi
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await _auditLogger.LogAsync(
+                "LOGIN_FAILED_DB_ERROR",
+                $"Database error during login: {ex.Message}",
+                ipAddress,
+                user.Id);
 
-        // 11. Trả về kết quả (gồm anti-csrf token và session id). Raw refresh token returned temporarily for controller to set cookie.
-        var accessTokenExpMinutes = int.Parse(_configuration["JwtOptions:ExpirationInMinutes"] ?? "60");
-        var accessTokenExpiresAt = DateTime.UtcNow.AddMinutes(accessTokenExpMinutes);
+            return Result.Failure<LoginResponse>(
+                new Error("Auth.Error", "An error occurred during login. Please try again."));
+        }
 
+        // 11. Tạo Anti-CSRF Token
         var antiCsrfBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
         var antiCsrf = Convert.ToBase64String(antiCsrfBytes);
+
+        // Log successful login
+        await _auditLogger.LogAsync(
+            "LOGIN_SUCCESS",
+            $"User {user.Username} logged in successfully",
+            ipAddress,
+            user.Id);
+
+        // 12. Trả về Response
+        var accessTokenExpMinutes = int.Parse(_configuration["JwtOptions:ExpirationInMinutes"] ?? "60");
+        var accessTokenExpiresAt = DateTime.UtcNow.AddMinutes(accessTokenExpMinutes);
 
         return Result.Success(new LoginResponse(
             accessToken,
@@ -160,4 +212,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
             permissionCodes,
             refreshTokenResult.Token));
     }
+
+   
+
+   
 }

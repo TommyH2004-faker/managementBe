@@ -289,17 +289,20 @@ Outbox
 │
 └── OutboxMessage
 
-
+dotnet ef migrations add fixLoginDesign --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixDbNew --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add FixPermission --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddUsernameInUser --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddPasswordCredentialColumns --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add RemoveRowVersion --startup-project ../EnterpriseTaskManagement.API
-
+dotnet ef migrations add fixBase --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
 
  dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 
+
+ dotnet ef migrations add userConfigNew --startup-project ../EnterpriseTaskManagement.API
