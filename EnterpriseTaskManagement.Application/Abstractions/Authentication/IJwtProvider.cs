@@ -11,7 +11,9 @@ public interface IJwtProvider
     string GenerateAccessToken(
         User user,
         IEnumerable<Role> roles,
-        IEnumerable<Permission> permissions);
+        IEnumerable<Permission> permissions,
+        Guid sessionId,
+        Guid sessionToken);
 
     /// <summary>
     /// Đọc Claims từ Access Token đã hết hạn.

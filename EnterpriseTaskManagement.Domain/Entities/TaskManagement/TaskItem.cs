@@ -49,6 +49,8 @@ public sealed class TaskItem : AggregateRoot
 
         Progress = 0;
 
+        Position = 0;
+
         IsArchived = false;
 
     }
@@ -122,6 +124,8 @@ public sealed class TaskItem : AggregateRoot
     /// Phần trăm hoàn thành.
     /// </summary>
     public int Progress { get; private set; }
+
+    public int Position { get; private set; }
 
     public DateTime? StartDate { get; private set; }
 
@@ -214,6 +218,15 @@ public sealed class TaskItem : AggregateRoot
 
         ColumnId = columnId;
 
+        return Result.Success();
+    }
+
+    public Result SetPosition(int position)
+    {
+        if (position < 0)
+            return Result.Failure(CommonErrors.Validation);
+
+        Position = position;
         return Result.Success();
     }
 

@@ -14,6 +14,7 @@ using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using MediatR;
 using EnterpriseTaskManagement.Domain.Entities.Outbox;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 
 namespace EnterpriseTaskManagement.Infrastructure.Persistence;
@@ -55,7 +56,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
     public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
-    public DbSet<EmailVerification> EmailVerificationTokens => Set<EmailVerification>();
+    public DbSet<EmailVerification> EmailVerifications => Set<EmailVerification>();
     public DbSet<LoginHistory> LoginHistories => Set<LoginHistory>();
     public DbSet<NotificationSetting> NotificationSettings => Set<NotificationSetting>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
@@ -93,6 +94,31 @@ public class ApplicationDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+         // ============ ADD: Normalize all DateTime to UTC ============
+        // Giải quyết: Cannot write DateTime with Kind=Unspecified 
+        // to PostgreSQL type 'timestamp with time zone'
+        var convertToUtc = new ValueConverter<DateTime, DateTime>(
+            v => v.Kind == DateTimeKind.Utc ? v : DateTime.SpecifyKind(v, DateTimeKind.Utc),
+            v => v);
+ 
+        var convertToUtcNullable = new ValueConverter<DateTime?, DateTime?>(
+            v => v == null ? null :
+                 (v.Value.Kind == DateTimeKind.Utc ? v.Value : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)),
+            v => v);
+ 
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.ClrType == typeof(DateTime))
+                    property.SetValueConverter(convertToUtc);
+ 
+                if (property.ClrType == typeof(DateTime?))
+                    property.SetValueConverter(convertToUtcNullable);
+            }
+        }
+        // ============================================================
+
         modelBuilder.ApplyConfigurationsFromAssembly(
             typeof(ApplicationDbContext).Assembly);
         modelBuilder.Ignore<Task>();
@@ -141,4 +167,5 @@ public class ApplicationDbContext : DbContext
             throw;
         }
     }
+    
 }

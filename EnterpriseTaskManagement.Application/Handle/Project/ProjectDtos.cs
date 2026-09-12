@@ -1,0 +1,169 @@
+using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
+using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
+
+namespace EnterpriseTaskManagement.Application.Features.Projects;
+
+// ─── Project Summary (dùng trong list) ───────────────────────────────────────
+public sealed record ProjectSummary(
+    Guid Id,
+    string Code,
+    string Name,
+    string Description,
+    Guid DepartmentId,
+    Guid ManagerId,
+    DateTime StartDate,
+    DateTime? EndDate,
+    string Priority,
+    string Status,
+    bool IsActive,
+    DateTime CreatedAt,
+    DateTime? UpdatedAt);
+
+// ─── Project Detail (GET /projects/{id}) ─────────────────────────────────────
+public  class ProjectDetail
+{
+    public Guid Id { get; init; }
+    public string Code { get; init; } = default!;
+    public string Name { get; init; } = default!;
+    public string Description { get; init; } = string.Empty;
+    public Guid DepartmentId { get; init; }
+    public Guid ManagerId { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime? EndDate { get; init; }
+    public string Priority { get; init; } = default!;
+    public string Status { get; init; } = default!;
+    public bool IsActive { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime? UpdatedAt { get; init; }
+    public string DepartmentName { get; init; } = default!;
+    public string ManagerName { get; init; } = default!;
+    public IReadOnlyList<ProjectMemberSummary> Members { get; init; } = [];
+    public IReadOnlyList<MilestoneSummary> Milestones { get; init; } = [];
+    public IReadOnlyList<BoardSummary> Boards { get; init; } = [];
+}
+
+public sealed record ProjectMemberSummary(
+    Guid EmployeeId,
+    string Role,
+    DateTime JoinedDate,
+    bool IsActive);
+
+public sealed record MilestoneSummary(
+    Guid Id,
+    string Title,
+    DateTime StartDate,
+    DateTime DueDate,
+    int Progress,
+    string Status);
+
+// ─── Paginated list ────────────────────────────────────────────────────────────
+public sealed class ProjectPage
+{
+    public IReadOnlyList<ProjectSummary> Items { get; init; } = [];
+    public int TotalCount { get; init; }
+    public int Page { get; init; }
+    public int PageSize { get; init; }
+    public int TotalPages => PageSize > 0 ? (int)Math.Ceiling((double)TotalCount / PageSize) : 0;
+    public bool HasNextPage => Page < TotalPages;
+    public bool HasPreviousPage => Page > 1;
+}
+
+// ─── Progress ─────────────────────────────────────────────────────────────────
+public sealed class ProjectProgress
+{
+    public Guid ProjectId { get; init; }
+    public string ProjectName { get; init; } = default!;
+    public int OverallProgress { get; init; }
+    public int TotalTasks { get; init; }
+    public int CompletedTasks { get; init; }
+    public int InProgressTasks { get; init; }
+    public int TodoTasks { get; init; }
+    public int TotalMilestones { get; init; }
+    public int CompletedMilestones { get; init; }
+    public IReadOnlyList<MilestoneProgress> MilestoneBreakdown { get; init; } = [];
+}
+
+public sealed record MilestoneProgress(
+    Guid Id,
+    string Title,
+    int Progress,
+    string Status,
+    DateTime DueDate);
+
+// ─── Statistics ───────────────────────────────────────────────────────────────
+public sealed class ProjectStatistics
+{
+    public Guid ProjectId { get; init; }
+    public string ProjectName { get; init; } = default!;
+    public string Status { get; init; } = default!;
+    public int TotalMembers { get; init; }
+    public int ActiveMembers { get; init; }
+    public int TotalMilestones { get; init; }
+    public int CompletedMilestones { get; init; }
+    public int TotalKanbanBoards { get; init; }
+    public int TotalTasks { get; init; }
+    public int CompletedTasks { get; init; }
+    public DateTime CreatedDate { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime? EndDate { get; init; }
+}
+
+// ─── Board Summary (GET /projects/{id}/boards) ───────────────────────────────
+public sealed record BoardSummary(
+    Guid Id,
+    string Name,
+    string Description,
+    string BoardType,
+    bool IsDefault,
+    bool IsActive,
+    int ColumnCount,
+    int TaskCount);
+
+// ─── Board Detail (GET /projects/{id}/boards/{boardId}) ──────────────────────
+public sealed class BoardDetail
+{
+    public Guid Id { get; init; }
+    public Guid ProjectId { get; init; }
+    public string Name { get; init; } = default!;
+    public string Description { get; init; } = string.Empty;
+    public string BoardType { get; init; } = default!;
+    public bool IsDefault { get; init; }
+    public bool IsActive { get; init; }
+    public IReadOnlyList<ColumnDetail> Columns { get; init; } = [];
+}
+
+public sealed class ColumnDetail
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = default!;
+    public string ColumnType { get; init; } = default!;
+    public int OrderIndex { get; init; }
+    public int WipLimit { get; init; }
+    public string Color { get; init; } = default!;
+    public bool IsCompletedColumn { get; init; }
+    public bool IsActive { get; init; }
+    public IReadOnlyList<TaskCard> Tasks { get; init; } = [];
+}
+
+// ─── Task Card (board view) ───────────────────────────────────────────────────
+public sealed class TaskCard
+{
+    public Guid Id { get; init; }
+    public Guid ProjectId { get; init; }
+    public Guid BoardId { get; init; }
+    public Guid ColumnId { get; init; }
+    public string Title { get; init; } = default!;
+    public string Description { get; init; } = string.Empty;
+    public string TaskType { get; init; } = default!;
+    public string Priority { get; init; } = default!;
+    public string Status { get; init; } = default!;
+    public int Position { get; init; }
+    public int Progress { get; init; }
+    public int StoryPoint { get; init; }
+    public decimal EstimateHour { get; init; }
+    public DateTime? StartDate { get; init; }
+    public DateTime? DueDate { get; init; }
+    public bool IsArchived { get; init; }
+    public DateTime CreatedAt { get; init; }
+}

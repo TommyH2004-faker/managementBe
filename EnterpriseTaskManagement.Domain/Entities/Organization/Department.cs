@@ -13,13 +13,13 @@ public sealed class Department : AggregateRoot
     private Department(
         string code,
         string name,
-        string description)
+        string description,
+        bool isActive)
     {
         Code = code.Trim();
         Name = name.Trim();
         Description = description?.Trim() ?? string.Empty;
-
-        IsActive = true;
+        IsActive = isActive;
     }
 
 
@@ -43,7 +43,8 @@ public sealed class Department : AggregateRoot
     public static Result<Department> Create(
         string code,
         string name,
-        string? description)
+        string? description,
+        bool isActive)
     {
         if (string.IsNullOrWhiteSpace(code))
             return Result.Failure<Department>(
@@ -59,7 +60,8 @@ public sealed class Department : AggregateRoot
             new Department(
                 code,
                 name,
-                description ?? string.Empty));
+                description ?? string.Empty,
+                isActive));
     }
 
 
@@ -86,20 +88,24 @@ public sealed class Department : AggregateRoot
         return Result.Success();
     }
 
-
-    public Result Update(
+        public Result Update(
+        string code,
+        bool isActive,
         string name,
         string description)
     {
-        if(string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(code))
             return Result.Failure(
                 CommonErrors.Validation);
 
-
+        if (string.IsNullOrWhiteSpace(name))
+            return Result.Failure(
+                CommonErrors.Validation);
+        
+        IsActive = isActive;
+        Code = code.Trim();
         Name = name.Trim();
-
-        Description = description.Trim();
-
+        Description = description?.Trim() ?? string.Empty;
 
         return Result.Success();
     }

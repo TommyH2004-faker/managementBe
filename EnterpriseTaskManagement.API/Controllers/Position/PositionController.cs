@@ -1,0 +1,109 @@
+using EnterpriseTaskManagement.Application.Handle.Position.Command.ActivePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Command.DeactivePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.CheckPositionCodeExistQueries;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetAllPosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPositionByCode;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPositionById;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EnterpriseTaskManagement.API.Controllers;
+
+[Route("api/v1/positions")]
+[ApiController]
+public sealed class PositionController : ApiController
+{
+    private readonly IMediator _mediator;
+
+    public PositionController(IMediator mediator)
+    {
+        _mediator = mediator;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] GetAllPositionsQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new GetPositionByIdQuery { Id = id },
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("by-code/{code}")]
+    public async Task<IActionResult> GetByCode(
+        string code,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new GetPositionByCodeQuery { Code = code },
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("code-exists")]
+    public async Task<IActionResult> CodeExists(
+        [FromQuery] CheckPositionCodeExistsQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(
+        [FromBody] CreatePositionCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] UpdatePositionCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (id != command.Id)
+            return BadRequest("The route id does not match the command id.");
+
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPatch("{id:guid}/activate")]
+    public async Task<IActionResult> Activate(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new ActivatePositionCommand { Id = id },
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPatch("{id:guid}/deactivate")]
+    public async Task<IActionResult> Deactivate(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new DeactivatePositionCommand { Id = id },
+            cancellationToken);
+        return HandleResult(result);
+    }
+}

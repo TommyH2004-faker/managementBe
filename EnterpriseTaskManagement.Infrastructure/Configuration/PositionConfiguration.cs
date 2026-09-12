@@ -46,10 +46,7 @@ public sealed class PositionConfiguration
 
 
 
-        // Level
-        builder.Property(x => x.Level)
-            .IsRequired();
-
+  
 
 
         // Active
@@ -76,6 +73,6 @@ public sealed class PositionConfiguration
 
         // Index phục vụ query
         builder.HasIndex(x => x.IsActive);
-        builder.HasIndex(x => x.Level);
+
     }
 }

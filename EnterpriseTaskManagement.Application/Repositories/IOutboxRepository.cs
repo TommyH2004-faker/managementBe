@@ -11,7 +11,8 @@ public interface IOutboxRepository
     Task AddAsync(
         Guid aggregateId,
         IIntegrationEvent integrationEvent,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? correlationId = null);
 
 
 

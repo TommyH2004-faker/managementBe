@@ -63,6 +63,9 @@ public sealed class TaskItemConfiguration
         builder.Property(x => x.Progress)
             .HasDefaultValue(0);
 
+        builder.Property(x => x.Position)
+            .HasDefaultValue(0);
+
         builder.Property(x => x.StartDate);
 
         builder.Property(x => x.DueDate);

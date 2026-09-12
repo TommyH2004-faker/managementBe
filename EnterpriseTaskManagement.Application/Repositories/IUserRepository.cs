@@ -16,4 +16,5 @@ public interface IUserRepository
     Task UpdateAsync(User user, CancellationToken cancellationToken = default);
     
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<User?> GetByIdWithRolesAndPermissionsAsync(Guid userId, CancellationToken cancellationToken);
 }

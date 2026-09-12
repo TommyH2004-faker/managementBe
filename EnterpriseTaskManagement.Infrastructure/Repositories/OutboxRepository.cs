@@ -21,14 +21,16 @@ public sealed class OutboxRepository : IOutboxRepository
     public async Task AddAsync(
         Guid aggregateId,
         IIntegrationEvent integrationEvent,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? correlationId = null)
     {
         var eventType = integrationEvent.GetType();
 
         var message = new OutboxMessage(
             aggregateId,
             integrationEvent,
-            JsonSerializer.Serialize(integrationEvent, eventType));
+            JsonSerializer.Serialize(integrationEvent, eventType),
+            correlationId);
 
         await _context.OutboxMessages.AddAsync(
             message,

@@ -1,55 +1,82 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
-using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
 
-public class ForgotPasswordCommandHandler : IRequestHandler<ForgotPasswordCommand, Result>
+public sealed class ForgotPasswordCommandHandler
+    : IRequestHandler<ForgotPasswordCommand, Result>
 {
     private readonly IUserRepository _userRepository;
-    private readonly IPasswordResetTokenRepository _passwordResetTokenRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
 
     public ForgotPasswordCommandHandler(
         IUserRepository userRepository,
-        IPasswordResetTokenRepository passwordResetTokenRepository,
-        IUnitOfWork unitOfWork)
+        IPasswordHasher passwordHasher,
+        IUnitOfWork unitOfWork,
+        ITemporaryPasswordGenerator temporaryPasswordGenerator)
     {
         _userRepository = userRepository;
-        _passwordResetTokenRepository = passwordResetTokenRepository;
+        _passwordHasher = passwordHasher;
         _unitOfWork = unitOfWork;
+        _temporaryPasswordGenerator = temporaryPasswordGenerator;
     }
 
-    public async Task<Result> Handle(ForgotPasswordCommand request, CancellationToken cancellationToken)
+    public async Task<Result> Handle(
+        ForgotPasswordCommand request,
+        CancellationToken cancellationToken)
     {
-        // 1. Tìm user theo Email
-        var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken);
+        // 1. Validate Email
+        var emailResult = Email.Create(request.Email);
+
+        if (emailResult.IsFailure)
+        {
+            return Result.Failure(emailResult.Error);
+        }
+
+        // 2. Find user
+        var user = await _userRepository.GetByEmailAsync(
+            emailResult.Value.Value,
+            cancellationToken);
+
+        // Không tiết lộ email có tồn tại hay không
         if (user is null)
         {
-            // Trả về Success để tránh làm lộ việc email có tồn tại hay không (Security Best Practice)
             return Result.Success();
         }
 
-        // 2. Tạo PasswordResetToken ngẫu nhiên
-        var token = Guid.NewGuid().ToString("N");
-        var expiresAt = DateTime.UtcNow.AddHours(2); // Token hết hạn sau 2 giờ
+        // 3. Generate temporary password
+        var temporaryPassword =
+            _temporaryPasswordGenerator.Generate();
 
-        var resetTokenResult = PasswordResetToken.Create(
-            user.Id,
-            token,
-            expiresAt);
+        // 4. Hash temporary password
+        var passwordHash =
+            _passwordHasher.Hash(temporaryPassword);
 
-        if (resetTokenResult.IsFailure)
+        // 5. Create temporary PasswordCredential
+        var temporaryPasswordCredential =
+            PasswordCredential.Create(
+                passwordHash,
+                "PBKDF2-SHA256",
+                mustChangePassword: true);
+
+        // 6. Update password + Raise Domain Event
+        var result = user.ForgotPassword(
+            temporaryPasswordCredential,
+            temporaryPassword);
+
+        if (result.IsFailure)
         {
-            return Result.Failure(resetTokenResult.Error);
+            return result;
         }
 
-        var passwordResetToken = resetTokenResult.Value!;
-
-        // 3. Lưu vào repository & commit thay đổi
-        await _passwordResetTokenRepository.AddAsync(passwordResetToken, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        // 7. Save aggregate changes
+        await _unitOfWork.SaveChangesAsync(
+            cancellationToken);
 
         return Result.Success();
     }

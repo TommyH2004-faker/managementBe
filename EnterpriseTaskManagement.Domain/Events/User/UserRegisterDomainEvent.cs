@@ -9,10 +9,10 @@ public sealed class UserRegisterDomainEvent : DomainEvent
         UserId = userId;
         Email = email;
         Username = username;
+        
     }
 
     public Guid UserId { get; }
     public string Email { get; }
-
     public string Username { get; }
 }

@@ -189,3 +189,63 @@ Với cách bạn đang xây, không cần cố tách thêm Service chỉ để 
 Handler điều phối — Entity thực hiện nghiệp vụ — Infrastructure thực hiện kỹ thuật.
 
 Đó là cấu trúc bạn nên giữ xuyên suốt project.
+
+
+
+
+Solution/
+├── Domain/
+│   ├── Entities/Organization/
+│   │   └── Department.cs (đã có)
+│   │
+│   └── Events/
+│       ├── DepartmentCreatedEvent.cs
+│       ├── DepartmentUpdatedEvent.cs
+│       ├── ManagerAssignedEvent.cs
+│       ├── DepartmentActivatedEvent.cs
+│       └── DepartmentDeactivatedEvent.cs
+│
+├── Application/
+│   ├── Commands/
+│   │   └── Department/
+│   │       ├── CreateDepartment/
+│   │       │   ├── CreateDepartmentCommand.cs
+│   │       │   └── CreateDepartmentCommandHandler.cs
+│   │       ├── UpdateDepartment/
+│   │       │   ├── UpdateDepartmentCommand.cs
+│   │       │   └── UpdateDepartmentCommandHandler.cs
+│   │       ├── AssignManager/
+│   │       │   ├── AssignManagerToDepartmentCommand.cs
+│   │       │   └── AssignManagerToDepartmentCommandHandler.cs
+│   │       ├── ActivateDepartment/
+│   │       │   ├── ActivateDepartmentCommand.cs
+│   │       │   └── ActivateDepartmentCommandHandler.cs
+│   │       └── DeactivateDepartment/
+│   │           ├── DeactivateDepartmentCommand.cs
+│   │           └── DeactivateDepartmentCommandHandler.cs
+│   │
+│   ├── Queries/
+│   │   └── Department/
+│   │       ├── GetDepartmentById/
+│   │       │   ├── GetDepartmentByIdQuery.cs
+│   │       │   └── GetDepartmentByIdQueryHandler.cs
+│   │       ├── GetAllDepartments/
+│   │       │   ├── GetAllDepartmentsQuery.cs
+│   │       │   └── GetAllDepartmentsQueryHandler.cs
+│   │       ├── GetActiveDepartments/
+│   │       │   ├── GetActiveDepartmentsQuery.cs
+│   │       │   └── GetActiveDepartmentsQueryHandler.cs
+│   │       └── GetDepartmentWithManager/
+│   │           ├── GetDepartmentWithManagerQuery.cs
+│   │           └── GetDepartmentWithManagerQueryHandler.cs
+│   │
+│   └── DTOs/
+│       └── Department/
+│           ├── CreateDepartmentRequest.cs
+│           ├── UpdateDepartmentRequest.cs
+│           ├── DepartmentResponse.cs
+│           └── DepartmentListDto.cs
+│
+└── Presentation/
+    └── Controllers/
+        └── DepartmentController.cs

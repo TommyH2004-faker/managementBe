@@ -21,14 +21,17 @@ public sealed class JwtProvider : IJwtProvider
     public string GenerateAccessToken(
         User user,
         IEnumerable<Role> roles,
-        IEnumerable<Permission> permissions)
+        IEnumerable<Permission> permissions,
+        Guid sessionId , Guid sessionToken)
     {
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.UniqueName, user.Username.Value),
             new(JwtRegisteredClaimNames.Email, user.Email.Value),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim("session_id", sessionId.ToString()),     
+            new Claim("session_token", sessionToken.ToString()),    
         };
 
         foreach (var role in roles)

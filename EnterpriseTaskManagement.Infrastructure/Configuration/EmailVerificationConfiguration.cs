@@ -20,7 +20,7 @@ public sealed class EmailVerificationConfiguration
             .IsRequired()
             .HasMaxLength(320);
 
-        builder.Property(x => x.Token)
+        builder.Property(x => x.Code)
             .IsRequired()
             .HasMaxLength(500);
 
@@ -40,8 +40,8 @@ public sealed class EmailVerificationConfiguration
             .HasForeignKey(x => x.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Token phải unique
-        builder.HasIndex(x => x.Token)
+        // Code phải unique
+        builder.HasIndex(x => x.Code)
             .IsUnique();
 
         // Tìm verification theo UserId

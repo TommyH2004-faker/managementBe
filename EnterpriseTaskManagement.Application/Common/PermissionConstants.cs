@@ -98,6 +98,14 @@ public static class PermissionConstants
         public const string ChangeRole = "PROJECT_MEMBER.CHANGE_ROLE";
         public const string ChangePermission = "PROJECT_MEMBER.CHANGE_PERMISSION";
     }
+    public static class Employee
+    {
+        public const string View = "EMPLOYEE.VIEW";
+        public const string ViewDetail = "EMPLOYEE.VIEW_DETAIL";
+        public const string Create = "EMPLOYEE.CREATE";
+        public const string Update = "EMPLOYEE.UPDATE";
+        public const string Delete = "EMPLOYEE.DELETE";
+    }
 }
  // Department...
     // Project...

@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using System.Text.RegularExpressions;
 
 
 namespace EnterpriseTaskManagement.Domain.Entities.Organization;
@@ -19,15 +20,14 @@ public sealed class Position : AggregateRoot
         string code,
         string name,
         string description,
-        int level)
+        bool isActive
+        )
     {
         Code = code.Trim();
 
         Name = name.Trim();
 
         Description = description?.Trim() ?? string.Empty;
-
-        Level = level;
 
         IsActive = true;
     }
@@ -44,13 +44,7 @@ public sealed class Position : AggregateRoot
 
 
 
-    /// <summary>
-    /// Cấp bậc chức vụ
-    /// 1: Staff
-    /// 2: Senior
-    /// 3: Manager
-    /// </summary>
-    public int Level {get; private set;}
+
 
 
     public bool IsActive {get; private set;}
@@ -61,33 +55,37 @@ public sealed class Position : AggregateRoot
         string code,
         string name,
         string description,
-        int level)
+        bool isActive)
     {
 
-        if(string.IsNullOrWhiteSpace(code))
-            return Result.Failure<Position>(
-                CommonErrors.Validation);
+        if (string.IsNullOrWhiteSpace(code))
+            return Result.Failure<Position>(PositionErrors.CodeRequired);
+
+        if (code.Length > 50)
+            return Result.Failure<Position>(PositionErrors.CodeTooLong);
+
+        if (!Regex.IsMatch(code, "^[A-Z0-9_]+$"))
+            return Result.Failure<Position>(PositionErrors.CodeInvalid);
 
 
 
-        if(string.IsNullOrWhiteSpace(name))
-            return Result.Failure<Position>(
-                CommonErrors.Validation);
+        if (string.IsNullOrWhiteSpace(name))
+            return Result.Failure<Position>(PositionErrors.NameRequired);
 
+        if (name.Length > 150)
+            return Result.Failure<Position>(PositionErrors.NameTooLong);
 
-
-        if(level <=0)
-            return Result.Failure<Position>(
-                CommonErrors.Validation);
-
+        if (description?.Length > 500)
+            return Result.Failure<Position>(PositionErrors.DescriptionTooLong);
 
 
         return Result.Success(
             new Position(
                 code,
                 name,
-                description,
-                level));
+                description ?? string.Empty,
+                isActive
+               ));
     }
 
 
@@ -95,30 +93,41 @@ public sealed class Position : AggregateRoot
 
     public Result Update(
         string name,
+        string code,
         string description,
-        int level)
+        bool isActive)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure(
-                CommonErrors.Validation);
+            return Result.Failure(PositionErrors.NameRequired);
 
-        if (level <= 0)
-            return Result.Failure(
-                CommonErrors.Validation);
+        if (name.Length > 150)
+            return Result.Failure(PositionErrors.NameTooLong);
 
+        if (description?.Length > 500)
+            return Result.Failure(PositionErrors.DescriptionTooLong);
+
+        if (string.IsNullOrWhiteSpace(code))
+            return Result.Failure(PositionErrors.CodeRequired);
+
+        if (code.Length > 50)
+            return Result.Failure(PositionErrors.CodeTooLong);
+
+     
 
         Name = name.Trim();
-
+        Code = code.Trim();
         Description = description?.Trim() ?? string.Empty;
 
-        Level = level;
-
+        IsActive = isActive;
 
         return Result.Success();
     }
 
         public Result Activate()
     {
+        if (IsActive)
+            return Result.Failure(PositionErrors.AlreadyActive);
+
         IsActive = true;
 
         return Result.Success();
@@ -126,6 +135,9 @@ public sealed class Position : AggregateRoot
 
     public Result Deactivate()
     {
+        if (!IsActive)
+            return Result.Failure(PositionErrors.AlreadyInactive);
+
         IsActive = false;
 
         return Result.Success();

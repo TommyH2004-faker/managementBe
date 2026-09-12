@@ -3,31 +3,46 @@ using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace EnterpriseTaskManagement.Infrastructure.Repositories;
+namespace EnterpriseTaskManagement.Infrastructure.Persistence.Repositories;
 
-public class RefreshTokenRepository : IRefreshTokenRepository
+public sealed class RefreshTokenRepository : IRefreshTokenRepository
 {
     private readonly ApplicationDbContext _context;
 
-    public RefreshTokenRepository(ApplicationDbContext context)
+    public RefreshTokenRepository(
+        ApplicationDbContext context)
     {
         _context = context;
     }
 
-    public async Task AddAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default)
+    public async Task AddAsync(
+        RefreshToken refreshToken,
+        CancellationToken cancellationToken = default)
     {
-        await _context.RefreshTokens.AddAsync(refreshToken, cancellationToken);
+        await _context.RefreshTokens.AddAsync(
+            refreshToken,
+            cancellationToken);
     }
 
-    public async Task<RefreshToken?> GetByTokenAsync(string token, CancellationToken cancellationToken = default)
+    public async Task<RefreshToken?> GetByTokenHashAsync(
+        string tokenHash,
+        CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(tokenHash))
+        {
+            return null;
+        }
+
         return await _context.RefreshTokens
-            .FirstOrDefaultAsync(rt => rt.TokenHash == token, cancellationToken);
+            .Include(rt => rt.User)
+            .Include(rt => rt.UserSession)
+            .FirstOrDefaultAsync(
+                rt => rt.TokenHash == tokenHash,
+                cancellationToken);
     }
 
-    public Task UpdateAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default)
+    public void Update(RefreshToken refreshToken)
     {
         _context.RefreshTokens.Update(refreshToken);
-        return Task.CompletedTask;
     }
 }

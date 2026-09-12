@@ -52,13 +52,27 @@ public sealed class LoginHistory : AuditableEntity
         bool isSuccess,
         string? failureReason = null)
     {
+        // Validate userId
         if (userId == Guid.Empty)
             return Result.Failure<LoginHistory>(
                 CommonErrors.Validation);
 
+        // Validate ipAddress
         if (string.IsNullOrWhiteSpace(ipAddress))
             return Result.Failure<LoginHistory>(
                 CommonErrors.Validation);
+
+        // Nếu đăng nhập THẤT BẠI, bắt buộc phải có failureReason
+        if (!isSuccess && string.IsNullOrWhiteSpace(failureReason))
+            return Result.Failure<LoginHistory>(
+                new Error("LoginHistory.InvalidFailureReason", 
+                    "Failure reason is required when login is unsuccessful."));
+
+        // Nếu đăng nhập THÀNH CÔNG, failureReason phải null/empty
+        if (isSuccess && !string.IsNullOrWhiteSpace(failureReason))
+            return Result.Failure<LoginHistory>(
+                new Error("LoginHistory.InvalidFailureReason", 
+                    "Failure reason must be null when login is successful."));
 
         return Result.Success(
             new LoginHistory(

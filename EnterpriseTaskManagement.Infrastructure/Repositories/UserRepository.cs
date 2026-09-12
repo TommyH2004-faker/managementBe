@@ -70,13 +70,20 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.Username.Value.ToLower() == normalizedUsername, cancellationToken);
     }
 
-    public  Task UpdateAsync(User user, CancellationToken cancellationToken = default)
+    public Task UpdateAsync(User user, CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation(" Cập nhật user: {UserId}", user.Id);
-        _context.Users.Update(user);
+        _logger.LogInformation("Cập nhật user: {UserId}", user.Id);
+        
+        var entry = _context.Entry(user);
+        entry.State = EntityState.Modified;
+        
+        // Force tracking of owned value objects.
+        entry.Reference(u => u.PasswordHash).TargetEntry!.State = EntityState.Modified;
+        entry.Reference(u => u.Email).TargetEntry!.State = EntityState.Modified;
+        entry.Reference(u => u.Username).TargetEntry!.State = EntityState.Modified;
+        
         return Task.CompletedTask;
     }
-
     public async Task DeleteAsync(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -91,5 +98,15 @@ public class UserRepository : IUserRepository
             id);
 
         _context.Users.Remove(user);
+    }
+
+    public async Task<User?> GetByIdWithRolesAndPermissionsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        return await _context.Users
+            .Include(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .ThenInclude(r => r.RolePermissions)
+            .ThenInclude(rp => rp.Permission)
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
     }
 }

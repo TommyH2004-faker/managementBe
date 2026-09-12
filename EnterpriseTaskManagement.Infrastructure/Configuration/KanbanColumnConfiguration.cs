@@ -40,6 +40,11 @@ public sealed class KanbanColumnConfiguration : IEntityTypeConfiguration<KanbanC
         builder.Property(x => x.WipLimit)
                .HasDefaultValue(0);
 
+        builder.Property(x => x.Color)
+               .HasMaxLength(20)
+               .HasDefaultValue("#6c757d")
+               .IsRequired();
+
         builder.Property(x => x.IsCompletedColumn)
                .HasDefaultValue(false);
 

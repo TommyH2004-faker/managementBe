@@ -1,0 +1,225 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+using MediatR;
+
+namespace EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmployee;
+
+public sealed class CreateEmployeeCommandHandler
+    : IRequestHandler<CreateEmployeeCommand, Result<CreateEmployeeResponse>>
+{
+    private readonly IUserRepository _userRepository;
+    private readonly IEmployeeProfileRepository _employeeRepository;
+    private readonly IDepartmentRepository _departmentRepository;
+    private readonly IPositionRepository _positionRepository;
+    private readonly IPasswordHasher _passwordHasher;
+    private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
+    private readonly IRoleRepository _roleRepository;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public CreateEmployeeCommandHandler(
+        IUserRepository userRepository,
+        IEmployeeProfileRepository employeeRepository,
+        IDepartmentRepository departmentRepository,
+        IPositionRepository positionRepository,
+        IPasswordHasher passwordHasher,
+        ITemporaryPasswordGenerator temporaryPasswordGenerator,
+        IRoleRepository roleRepository,
+        IUnitOfWork unitOfWork)
+    {
+        _userRepository = userRepository;
+        _employeeRepository = employeeRepository;
+        _departmentRepository = departmentRepository;
+        _positionRepository = positionRepository;
+        _passwordHasher = passwordHasher;
+        _temporaryPasswordGenerator = temporaryPasswordGenerator;
+        _roleRepository = roleRepository;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<Result<CreateEmployeeResponse>> Handle(
+        CreateEmployeeCommand request,
+        CancellationToken cancellationToken)
+    {
+        var employeeCode = request.EmployeeCode.Trim().ToUpperInvariant();
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        if (await _employeeRepository.ExistsByEmployeeCodeAsync(employeeCode, cancellationToken))
+            return Failure(EmployeeErrors.EmployeeCodeAlreadyExists);
+
+        if (await _employeeRepository.ExistsByEmailAsync(email, cancellationToken))
+            return Failure(EmployeeErrors.EmailAlreadyExists);
+
+        var department = await _departmentRepository.GetByIdAsync(
+            request.DepartmentId,
+            cancellationToken);
+
+        if (department is null)
+            return Failure(EmployeeErrors.DepartmentNotFound);
+
+        if (!department.IsActive)
+            return Failure(EmployeeErrors.DepartmentInactive);
+
+        var position = await _positionRepository.GetByIdAsync(
+            request.PositionId,
+            cancellationToken);
+
+        if (position is null)
+            return Failure(EmployeeErrors.PositionNotFound);
+
+        if (!position.IsActive)
+            return Failure(EmployeeErrors.PositionInactive);
+
+        var username = await GenerateUsernameAsync(
+            employeeCode,
+            cancellationToken);
+
+        var existingUserByEmail = await _userRepository.GetByEmailAsync(
+            email,
+            cancellationToken);
+
+        if (existingUserByEmail is not null)
+            return Failure(EmployeeErrors.EmailAlreadyExists);
+
+        var usernameResult = Username.Create(username);
+        if (usernameResult.IsFailure)
+            return Failure(usernameResult.Error);
+
+        var emailResult = Email.Create(email);
+        if (emailResult.IsFailure)
+            return Failure(emailResult.Error);
+
+        var temporaryPassword = _temporaryPasswordGenerator.Generate();
+        var passwordHash = _passwordHasher.Hash(temporaryPassword);
+        var passwordCredential = PasswordCredential.Create(
+            passwordHash,
+            "PBKDF2-SHA256",
+            mustChangePassword: true);
+
+        var nameParts = SplitFullName(request.FullName);
+        var userResult = User.Register(
+            usernameResult.Value!,
+            emailResult.Value!,
+            passwordCredential,
+            nameParts.FirstName,
+            nameParts.LastName,
+            Gender.Unknown);
+
+        if (userResult.IsFailure)
+            return Failure(userResult.Error);
+
+        var user = userResult.Value!;
+        user.ActivateAsAdminCreatedAccount();
+        var roleId = await GetEmployeeRoleIdAsync(cancellationToken);
+        if (roleId.IsFailure)
+            return Failure(roleId.Error);
+
+        var assignRoleResult = user.AssignRole(roleId.Value, isPrimary: true);
+        if (assignRoleResult.IsFailure)
+            return Failure(assignRoleResult.Error);
+
+        var employeeResult = EmployeeProfile.Create(
+            user.Id,
+            employeeCode,
+            request.FullName,
+            email,
+            request.DepartmentId,
+            request.PositionId);
+
+        if (employeeResult.IsFailure)
+            return Failure(employeeResult.Error);
+
+        var employee = employeeResult.Value!;
+        var joinedDateResult = employee.SetJoinedDate(
+        request.JoinedDate ?? DateTime.UtcNow);
+
+        if (joinedDateResult.IsFailure)
+            return Failure(joinedDateResult.Error);
+        await _userRepository.AddAsync(user, cancellationToken);
+        await _employeeRepository.AddAsync(employee, cancellationToken);
+
+        user.RaiseEmployeeCreated(
+            employee.Id,
+            employeeCode,
+            request.FullName.Trim(),
+            temporaryPassword,
+            department.Name,
+            position.Name);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(new CreateEmployeeResponse(
+            employee.Id,
+            user.Id,
+            employeeCode,
+            username));
+    }
+
+    private Result<CreateEmployeeResponse> Failure(Error error)
+    {
+        return Result.Failure<CreateEmployeeResponse>(error);
+    }
+
+    private async Task<string> GenerateUsernameAsync(
+        string employeeCode,
+        CancellationToken cancellationToken)
+    {
+        var baseUsername = employeeCode.ToLowerInvariant();
+        var username = baseUsername;
+        var suffix = 1;
+
+        while (await _userRepository.GetByUsernameAsync(username, cancellationToken) is not null)
+        {
+            username = $"{baseUsername}{suffix}";
+            suffix++;
+        }
+
+        return username;
+    }
+
+    private async Task<Result<Guid>> GetEmployeeRoleIdAsync(
+        CancellationToken cancellationToken)
+    {
+        var roleId = await _roleRepository.GetIdByCodeAsync(
+            "EMPLOYEE",
+            cancellationToken);
+
+        if (roleId.HasValue)
+            return Result.Success(roleId.Value);
+
+        var roleCodeResult = RoleCode.Create("EMPLOYEE");
+        if (roleCodeResult.IsFailure)
+            return Result.Failure<Guid>(roleCodeResult.Error);
+
+        var roleResult = Role.Create(
+            roleCodeResult.Value!,
+            "Employee",
+            "Default employee role",
+            RoleType.Employee,
+            0,
+            isSystem: false);
+
+        if (roleResult.IsFailure)
+            return Result.Failure<Guid>(roleResult.Error);
+
+        await _roleRepository.AddAsync(roleResult.Value!, cancellationToken);
+        return Result.Success(roleResult.Value!.Id);
+    }
+
+    private static (string FirstName, string LastName) SplitFullName(string fullName)
+    {
+        var parts = fullName
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length == 1)
+            return (parts[0], parts[0]);
+
+        return (parts[0], string.Join(' ', parts.Skip(1)));
+    }
+}

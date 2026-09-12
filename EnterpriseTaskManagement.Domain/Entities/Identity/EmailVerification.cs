@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Events.User;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 
@@ -17,25 +18,25 @@ public sealed class EmailVerification : AuditableEntity
     private EmailVerification(
         Guid userId,
         string email,
-        string token,
+        string code,
         DateTime expiresAt)
     {
         UserId = userId;
         Email = email.Trim();
-        Token = token.Trim();
+        Code = code.Trim();
         ExpiresAt = expiresAt;
     }
 
     public Guid UserId { get; private set; }
 
     public User User { get; private set; } = default!;
-
+    public string Code { get; private set; } = default!;
     public string Email { get; private set; } = default!;
 
     /// <summary>
     /// Token used to verify the user's email.
     /// </summary>
-    public string Token { get; private set; } = default!;
+
 
     public DateTime ExpiresAt { get; private set; }
 
@@ -49,7 +50,8 @@ public sealed class EmailVerification : AuditableEntity
     public static Result<EmailVerification> Create(
         Guid userId,
         string email,
-        string token,
+        string username,
+        string code,
         DateTime expiresAt)
     {
         if (userId == Guid.Empty)
@@ -64,7 +66,13 @@ public sealed class EmailVerification : AuditableEntity
                 CommonErrors.Validation);
         }
 
-        if (string.IsNullOrWhiteSpace(token))
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return Result.Failure<EmailVerification>(
+                CommonErrors.Validation);
+        }
+
+        if (string.IsNullOrWhiteSpace(code))
         {
             return Result.Failure<EmailVerification>(
                 CommonErrors.Validation);
@@ -75,30 +83,35 @@ public sealed class EmailVerification : AuditableEntity
             return Result.Failure<EmailVerification>(
                 CommonErrors.Validation);
         }
-
-        return Result.Success(
-            new EmailVerification(
+        var emailVerification = new EmailVerification(
+            userId,
+            email,
+            code,
+            expiresAt);
+        emailVerification.AddDomainEvent(
+            new EmailVertificationCreateDomainEvent(
                 userId,
                 email,
-                token,
-                expiresAt));
+                username,
+                code));
+        return Result.Success(emailVerification);
     }
 
     /// <summary>
     /// Verifies the email verification token.
     /// </summary>
-    public Result Verify()
+        public Result Verify()
     {
         if (IsVerified)
         {
             return Result.Failure(
-                CommonErrors.Validation);
+                UserErrors.EmailAlreadyVerified);
         }
 
         if (IsExpired)
         {
             return Result.Failure(
-                CommonErrors.Validation);
+                UserErrors.EmailVerificationExpired);
         }
 
         IsVerified = true;
@@ -106,4 +119,5 @@ public sealed class EmailVerification : AuditableEntity
 
         return Result.Success();
     }
+    
 }

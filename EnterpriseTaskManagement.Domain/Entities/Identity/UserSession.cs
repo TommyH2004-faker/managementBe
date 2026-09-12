@@ -12,13 +12,13 @@ public sealed class UserSession : AuditableEntity
 
     private UserSession(
         Guid userId,
-        string sessionToken,
+        Guid sessionToken,
         string ipAddress,
         string userAgent,
         DateTime expiredAt)
     {
         UserId = userId;
-        SessionToken = sessionToken.Trim();
+        SessionToken = sessionToken;
         IpAddress = ipAddress.Trim();
         UserAgent = userAgent.Trim();
         LastActivityAt = DateTime.UtcNow;
@@ -33,7 +33,7 @@ public sealed class UserSession : AuditableEntity
     /// <summary>
     /// Random session id trả về client (không dùng Id của DB).
     /// </summary>
-    public string SessionToken { get; private set; } = default!;
+    public Guid SessionToken { get; private set; } = default!;
 
     public string IpAddress { get; private set; } = default!;
 
@@ -64,7 +64,7 @@ public sealed class UserSession : AuditableEntity
 
     public static Result<UserSession> Create(
         Guid userId,
-        string sessionToken,
+        Guid sessionToken,
         string ipAddress,
         string userAgent,
         DateTime expiredAt)
@@ -73,7 +73,7 @@ public sealed class UserSession : AuditableEntity
             return Result.Failure<UserSession>(
                 CommonErrors.Validation);
 
-        if (string.IsNullOrWhiteSpace(sessionToken))
+        if (sessionToken == Guid.Empty)
             return Result.Failure<UserSession>(
                 CommonErrors.Validation);
 

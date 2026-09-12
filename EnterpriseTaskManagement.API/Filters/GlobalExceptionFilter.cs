@@ -7,11 +7,14 @@ namespace EnterpriseTaskManagement.API.Filters;
 public class GlobalExceptionFilter : IExceptionFilter
 {
     private readonly ILogger<GlobalExceptionFilter> _logger;
+    private readonly IWebHostEnvironment _env;
 
     public GlobalExceptionFilter(
-        ILogger<GlobalExceptionFilter> logger)
+        ILogger<GlobalExceptionFilter> logger,
+        IWebHostEnvironment env)
     {
         _logger = logger;
+        _env = env;
     }
 
     public void OnException(ExceptionContext context)
@@ -64,14 +67,23 @@ public class GlobalExceptionFilter : IExceptionFilter
 
         // Các exception còn lại
         _logger.LogError(
-            context.Exception,
-            "Unhandled exception");
+            context.Exception, 
+            "Unhandled exception: {Message}",
+            context.Exception.Message);
+
+        // Trong development: trả về lỗi thật để dễ debug
+        var isDev = _env.IsDevelopment();
+        var exception = context.Exception;
 
         context.Result = new ObjectResult(new
         {
             status = StatusCodes.Status500InternalServerError,
             errorCode = "INTERNAL_SERVER_ERROR",
-            message = "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
+            message = isDev
+                ? $"{exception.GetType().Name}: {exception.Message}"
+                : "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
+            detail = isDev ? exception.InnerException?.Message : null,
+            stackTrace = isDev ? exception.StackTrace : null,
             traceId = context.HttpContext.TraceIdentifier
         })
         {

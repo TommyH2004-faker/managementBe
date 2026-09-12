@@ -59,12 +59,27 @@ public sealed class PasswordCredential : ValueObject
         string newHash,
         string algorithm)
     {
+        if (string.IsNullOrWhiteSpace(newHash))
+        {
+            throw new ArgumentException(
+                "Password hash is required.",
+                nameof(newHash));
+        }
+
+        if (string.IsNullOrWhiteSpace(algorithm))
+        {
+            throw new ArgumentException(
+                "Algorithm is required.",
+                nameof(algorithm));
+        }
+
         return new PasswordCredential(
             newHash,
             algorithm,
             DateTime.UtcNow,
-            false);
+            mustChangePassword: false);
     }
+
 
     public PasswordCredential ForceChange()
     {

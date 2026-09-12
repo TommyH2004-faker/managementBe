@@ -697,6 +697,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -725,11 +730,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
-                    b.Property<string>("Token")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -744,10 +744,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Email");
-
-                    b.HasIndex("Token")
+                    b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("Email");
 
                     b.HasIndex("UserId");
 
@@ -1489,10 +1489,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<string>("SessionToken")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                    b.Property<Guid>("SessionToken")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasPrecision(3)
@@ -1614,6 +1612,13 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("#6c757d");
 
                     b.Property<string>("ColumnType")
                         .IsRequired()
@@ -1860,9 +1865,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("DepartmentId1")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -1890,9 +1892,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("PositionId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("PositionId1")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1909,8 +1908,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("DepartmentId");
 
-                    b.HasIndex("DepartmentId1");
-
                     b.HasIndex("Email")
                         .IsUnique();
 
@@ -1924,8 +1921,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("JoinedDate");
 
                     b.HasIndex("PositionId");
-
-                    b.HasIndex("PositionId1");
 
                     b.HasIndex("UserId")
                         .IsUnique();
@@ -1970,9 +1965,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
-                    b.Property<int>("Level")
-                        .HasColumnType("integer");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -1993,8 +1985,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("IsActive");
-
-                    b.HasIndex("Level");
 
                     b.ToTable("Positions", (string)null);
                 });
@@ -2896,6 +2886,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid?>("ParentTaskId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("Priority")
                         .HasColumnType("integer");
 
@@ -3522,33 +3517,29 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Organization.EmployeeProfile", b =>
                 {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Department", null)
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Department", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Department", "Department")
-                        .WithMany()
-                        .HasForeignKey("DepartmentId1")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Position", null)
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Position", "Position")
                         .WithMany()
                         .HasForeignKey("PositionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Position", "Position")
-                        .WithMany()
-                        .HasForeignKey("PositionId1")
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Identity.User", "User")
+                        .WithOne("EmployeeProfile")
+                        .HasForeignKey("EnterpriseTaskManagement.Domain.Entities.Organization.EmployeeProfile", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Department");
 
                     b.Navigation("Position");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectAttachment", b =>
@@ -3726,6 +3717,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Identity.User", b =>
                 {
                     b.Navigation("EmailVerifications");
+
+                    b.Navigation("EmployeeProfile");
 
                     b.Navigation("SentProjectInvitations");
 

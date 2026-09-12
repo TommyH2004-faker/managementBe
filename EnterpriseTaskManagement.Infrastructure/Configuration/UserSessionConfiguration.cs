@@ -26,7 +26,7 @@ public sealed class UserSessionConfiguration
             .HasPrecision(3);
 
         builder.Property(x => x.SessionToken)
-            .HasMaxLength(200)
+            .HasColumnType("uuid")
             .IsRequired();
 
         builder.Property(x => x.IpAddress)

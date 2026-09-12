@@ -21,4 +21,8 @@ public static class CommonErrors
         new(
             "Common.Validation",
             "Validation failed.");
+    public static readonly Error InternalServerError =
+        new(
+            "Common.InternalServerError",
+            "An internal server error occurred.");
 }

@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
 
 
 namespace EnterpriseTaskManagement.Domain.Entities.Organization;
@@ -72,7 +73,7 @@ public sealed class EmployeeProfile : AggregateRoot
     public Department Department { get; private set; } = default!;
 
     public Position Position { get; private set; } = default!;
-
+    public User User { get; private set; } = default!;
     public bool IsActive {get; private set;}
 
 
@@ -86,6 +87,9 @@ public sealed class EmployeeProfile : AggregateRoot
         Guid positionId)
     {
 
+        if (userId == Guid.Empty)
+            return Result.Failure<EmployeeProfile>(CommonErrors.Validation);
+
         if(string.IsNullOrWhiteSpace(employeeCode))
             return Result.Failure<EmployeeProfile>(
                 CommonErrors.Validation);
@@ -94,6 +98,12 @@ public sealed class EmployeeProfile : AggregateRoot
         if(string.IsNullOrWhiteSpace(fullName))
             return Result.Failure<EmployeeProfile>(
                 CommonErrors.Validation);
+
+        if (departmentId == Guid.Empty)
+            return Result.Failure<EmployeeProfile>(EmployeeErrors.DepartmentRequired);
+
+        if (positionId == Guid.Empty)
+            return Result.Failure<EmployeeProfile>(EmployeeErrors.PositionRequired);
 
 
 
@@ -112,6 +122,9 @@ public sealed class EmployeeProfile : AggregateRoot
     public Result ChangeDepartment(
         Guid departmentId)
     {
+        if (departmentId == Guid.Empty)
+            return Result.Failure(EmployeeErrors.DepartmentRequired);
+
         DepartmentId = departmentId;
 
         return Result.Success();
@@ -122,7 +135,29 @@ public sealed class EmployeeProfile : AggregateRoot
     public Result ChangePosition(
         Guid positionId)
     {
+        if (positionId == Guid.Empty)
+            return Result.Failure(EmployeeErrors.PositionRequired);
+
         PositionId = positionId;
+
+        return Result.Success();
+    }
+
+    public Result UpdateDetails(
+        string employeeCode,
+        string fullName,
+        string email)
+    {
+        if (string.IsNullOrWhiteSpace(employeeCode) ||
+            string.IsNullOrWhiteSpace(fullName) ||
+            string.IsNullOrWhiteSpace(email))
+        {
+            return Result.Failure(CommonErrors.Validation);
+        }
+
+        EmployeeCode = employeeCode.Trim();
+        FullName = fullName.Trim();
+        Email = email.Trim().ToLowerInvariant();
 
         return Result.Success();
     }
@@ -142,6 +177,13 @@ public sealed class EmployeeProfile : AggregateRoot
     public Result Deactivate()
     {
         IsActive = false;
+
+        return Result.Success();
+    }
+
+    public Result SetActive(bool isActive)
+    {
+        IsActive = isActive;
 
         return Result.Success();
     }

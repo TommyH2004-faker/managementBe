@@ -17,6 +17,7 @@ public abstract class ApiController : ControllerBase
                 isSuccess = true,
                 statusCode = StatusCodes.Status200OK,
                 message = "Success",
+                traceId = HttpContext.TraceIdentifier,
                 data = result.Value,
                 errors = Array.Empty<string>()
             });
@@ -34,6 +35,7 @@ public abstract class ApiController : ControllerBase
                 isSuccess = true,
                 statusCode = StatusCodes.Status200OK,
                 message = "Success",
+                traceId = HttpContext.TraceIdentifier,
                 errors = Array.Empty<string>()
             });
         }
@@ -47,6 +49,7 @@ public abstract class ApiController : ControllerBase
         {
             isSuccess = false,
             statusCode = GetStatusCode(error.Type),
+            traceId = HttpContext.TraceIdentifier,
             code = error.Code,
             message = error.Description,
             errors = new[]

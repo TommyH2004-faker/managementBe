@@ -1,0 +1,133 @@
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace EnterpriseTaskManagement.Infrastructure.Repositories;
+
+public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
+{
+    private readonly ApplicationDbContext _context;
+
+    public EmployeeProfileRepository(ApplicationDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task AddAsync(
+        EmployeeProfile employee,
+        CancellationToken cancellationToken = default)
+    {
+        await _context.EmployeeProfiles.AddAsync(employee, cancellationToken);
+    }
+
+    public Task DeleteAsync(
+        EmployeeProfile employee,
+        CancellationToken cancellationToken = default)
+    {
+        _context.EmployeeProfiles.Remove(employee);
+        return Task.CompletedTask;
+    }
+
+    public async Task<IReadOnlyList<EmployeeResponseDto>> GetAllAsync(
+        string? search = null,
+        Guid? departmentId = null,
+        Guid? positionId = null,
+        bool includeInactive = false,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedSearch = search?.Trim().ToLower();
+
+        var query =
+            from employee in _context.EmployeeProfiles.AsNoTracking()
+            join user in _context.Users.AsNoTracking()
+                on employee.UserId equals user.Id
+            join department in _context.Departments.AsNoTracking()
+                on employee.DepartmentId equals department.Id
+            join position in _context.Positions.AsNoTracking()
+                on employee.PositionId equals position.Id
+            where (includeInactive || employee.IsActive)
+                && (!departmentId.HasValue || employee.DepartmentId == departmentId.Value)
+                && (!positionId.HasValue || employee.PositionId == positionId.Value)
+                && (string.IsNullOrWhiteSpace(normalizedSearch)
+                    || employee.EmployeeCode.ToLower().Contains(normalizedSearch)
+                    || employee.FullName.ToLower().Contains(normalizedSearch)
+                    || employee.Email.ToLower().Contains(normalizedSearch))
+            orderby employee.FullName
+            select new EmployeeResponseDto
+            {
+                Id = employee.Id,
+                UserId = employee.UserId,
+                EmployeeCode = employee.EmployeeCode,
+                FullName = employee.FullName,
+                Email = employee.Email,
+                Username = user.Username.Value,
+                DepartmentId = employee.DepartmentId,
+                DepartmentName = department.Name,
+                PositionId = employee.PositionId,
+                PositionName = position.Name,
+                JoinedDate = employee.JoinedDate,
+                IsActive = employee.IsActive,
+                CreatedDate = employee.CreatedAt
+            };
+
+        return await query.ToListAsync(cancellationToken);
+    }
+
+    public Task<EmployeeProfile?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    public Task<EmployeeProfile?> GetByIdForUpdateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+    }
+
+    public Task<EmployeeProfile?> GetByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+    }
+
+    public Task<bool> ExistsByEmployeeCodeAsync(
+        string employeeCode,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .AnyAsync(x => x.EmployeeCode == employeeCode, cancellationToken);
+    }
+
+    public Task<bool> ExistsByEmployeeCodeAsync(
+        string employeeCode,
+        Guid excludeId,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.Id != excludeId && x.EmployeeCode == employeeCode,
+                cancellationToken);
+    }
+
+    public Task<bool> ExistsByEmailAsync(
+        string email,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .AnyAsync(x => x.Email == email, cancellationToken);
+    }
+}

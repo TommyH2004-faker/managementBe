@@ -33,6 +33,8 @@ public sealed class KanbanColumn : BaseEntity
 
         WipLimit = 0;
 
+        Color = "#6c757d";
+
         IsCompletedColumn = false;
 
         IsActive = true;
@@ -63,6 +65,8 @@ public sealed class KanbanColumn : BaseEntity
     /// 0 = Không giới hạn.
     /// </summary>
     public int WipLimit { get; private set; }
+
+    public string Color { get; private set; } = "#6c757d";
     private readonly List<TaskItem> _tasks = new();
 
     public IReadOnlyCollection<TaskItem> Tasks

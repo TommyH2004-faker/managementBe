@@ -46,12 +46,12 @@ public sealed class EmployeeProfileConfiguration
         // Department (N - 1)
         // ==========================
 
-    builder.HasOne<Department>()
+    builder.HasOne(x => x.Department)
         .WithMany()
         .HasForeignKey(x => x.DepartmentId)
         .OnDelete(DeleteBehavior.Restrict);
 
-    builder.HasOne<Position>()
+    builder.HasOne(x => x.Position)
         .WithMany()
         .HasForeignKey(x => x.PositionId)
         .OnDelete(DeleteBehavior.Restrict);
@@ -82,5 +82,9 @@ public sealed class EmployeeProfileConfiguration
         builder.HasIndex(x => x.JoinedDate);
 
         builder.HasIndex(x => x.FullName);
+        builder.HasOne(x => x.User)
+        .WithOne(x => x.EmployeeProfile)
+        .HasForeignKey<EmployeeProfile>(x => x.UserId)
+        .OnDelete(DeleteBehavior.Cascade);
     }
 }

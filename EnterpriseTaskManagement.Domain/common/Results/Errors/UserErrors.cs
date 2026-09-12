@@ -14,11 +14,29 @@ public static class UserErrors
             "User.NotFound",
             "User was not found.",
             ErrorType.NotFound);
+    public static readonly Error InvalidCurrentPassword =
+    new(
+        "User.InvalidCurrentPassword",
+        "Mật khẩu hiện tại không chính xác.");
 
+    public static readonly Error NewPasswordSameAsCurrent =
+        new(
+            "User.NewPasswordSameAsCurrent",
+            "Mật khẩu mới không được giống mật khẩu hiện tại.");
     // =========================================================
     // VALIDATION
     // =========================================================
-
+    public static readonly Error EmailAlreadyVerified =
+        new(
+            "User.Email.AlreadyVerified",
+            "Email has already been verified.",
+            ErrorType.Validation);
+    // EmailVerificationExpired
+    public static readonly Error EmailVerificationExpired =
+        new(
+            "User.EmailVerification.Expired",
+            "Email verification has expired.",
+            ErrorType.Validation);
     public static readonly Error UsernameRequired =
         new(
             "User.Username.Required",

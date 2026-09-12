@@ -2,8 +2,10 @@
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+using EnterpriseTaskManagement.Domain.Events.Employee;
 using EnterpriseTaskManagement.Domain.Events.User;
 
 namespace EnterpriseTaskManagement.Domain.Entities.Identity;
@@ -63,7 +65,7 @@ public sealed class User : AggregateRoot
 
 
     /// Status of the user account
-    public UserStatus Status { get; set; } = UserStatus.Active;
+    public UserStatus Status { get; set; } 
 
     /// Is email verified
     public bool IsEmailVerified { get; set; } = false;
@@ -92,7 +94,7 @@ public sealed class User : AggregateRoot
     #endregion
 
     #region Account
-
+    public EmployeeProfile? EmployeeProfile { get; private set; }
     public DateTime? LockoutEnd { get; private set; }
     public DateTime? LastPasswordChangedAt { get; private set; }
 
@@ -139,13 +141,44 @@ public sealed class User : AggregateRoot
             lastName,
             gender);
 
-        user.Raise(
-            new UserRegisterDomainEvent(
-                user.Id,
-                user.Email.Value,
-                user.FullName));
-
         return Result.Success(user);
+    }
+
+    public void ActivateAsAdminCreatedAccount()
+    {
+        Status = UserStatus.Active;
+        IsEmailVerified = true;
+        EmailVerifiedAt = DateTime.UtcNow;
+    }
+
+    public void RaiseRegistered()
+    {
+        AddDomainEvent(
+            new UserRegisterDomainEvent(
+                Id,
+                Email.Value,
+                Username.Value));
+    }
+
+    public void RaiseEmployeeCreated(
+        Guid employeeId,
+        string employeeCode,
+        string fullName,
+        string temporaryPassword,
+        string departmentName,
+        string positionName)
+    {
+        AddDomainEvent(
+            new EmployeeCreatedDomainEvent(
+                Id,
+                employeeId,
+                employeeCode,
+                fullName,
+                Email.Value,
+                Username.Value,
+                temporaryPassword,
+                departmentName,
+                positionName));
     }
    /// <summary>
     /// Gán Role cho User tuân thủ encapsulation của Aggregate Root.
@@ -162,19 +195,37 @@ public sealed class User : AggregateRoot
 
         return Result.Success();
     }
+
+    public Result UpdateContactDetails(Email email, string fullName)
+    {
+        if (email is null || string.IsNullOrWhiteSpace(fullName))
+            return Result.Failure(CommonErrors.Validation);
+
+        var nameParts = fullName
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        Email = email;
+        FirstName = nameParts[0];
+        LastName = nameParts.Length == 1
+            ? nameParts[0]
+            : string.Join(' ', nameParts.Skip(1));
+
+        return Result.Success();
+    }
     /// Xử lý khi Đăng nhập thành công
     /// </summary>
-    public Result RecordSuccessfulLogin()
+        public Result RecordSuccessfulLogin()
     {
         if (IsLockedOut())
         {
-            return Result.Failure(new Error("Auth.Locked", "Tài khoản đang bị khóa."));
+            return Result.Failure(
+                UserErrors.AccountLocked);
         }
 
         FailedLoginCount = 0;
         LockoutEnd = null;
         LastLoginAt = DateTime.UtcNow;
-        Status = UserStatus.Active;
 
         return Result.Success();
     }
@@ -182,9 +233,12 @@ public sealed class User : AggregateRoot
     /// <summary>
     /// Xử lý khi Đăng nhập thất bại (Cập nhật số lần thử & tự động khóa nếu quá giới hạn)
     /// </summary>
-    public void RecordFailedLogin(int maxFailedAttempts = 5, int lockoutMinutes = 1)
+        public void RecordFailedLogin(
+        int maxFailedAttempts = 5,
+        int lockoutMinutes = 1)
     {
         FailedLoginCount++;
+
         if (FailedLoginCount >= maxFailedAttempts)
         {
             LockoutEnd = DateTime.UtcNow.AddMinutes(lockoutMinutes);
@@ -194,14 +248,15 @@ public sealed class User : AggregateRoot
     /// <summary>
     /// Kiểm tra tài khoản có đang bị khóa hay không
     /// </summary>
-    public bool IsLockedOut()
+        public bool IsLockedOut()
     {
-        if (Status != UserStatus.Locked)
-            return false;
-
-        if (LockoutEnd == null || DateTime.UtcNow >= LockoutEnd)
+        if (LockoutEnd is null)
         {
-            Status = UserStatus.Active;
+            return false;
+        }
+
+        if (DateTime.UtcNow >= LockoutEnd)
+        {
             LockoutEnd = null;
             FailedLoginCount = 0;
 
@@ -214,56 +269,90 @@ public sealed class User : AggregateRoot
     /// <summary>
     /// Kiểm tra các điều kiện để có thể đăng nhập
     /// </summary>
-    public Result CanLogin()
+     public Result CanLogin()
+{
+    if (IsDeleted)
     {
-        if (Status != UserStatus.Active)
-            return Result.Failure(UserErrors.UserInactive);
+        return Result.Failure(
+            UserErrors.UserDeleted);
+    }
+
+    if (IsLockedOut())
+    {
+        return Result.Failure(
+            UserErrors.AccountLocked);
+    }
+
+    if (Status != UserStatus.Active)
+    {
+        return Result.Failure(
+            UserErrors.UserInactive);
+    }
+
+    return Result.Success();
+}
+    /// Thay đổi mật khẩu của User.
+    /// </summary>
+        public Result ChangePassword(
+        PasswordCredential passwordCredential)
+    {
+        if (passwordCredential is null)
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
 
         if (IsDeleted)
-            return Result.Failure(UserErrors.UserDeleted);
-
-        if (!IsEmailVerified)
-            return Result.Failure(UserErrors.EmailUnverified);
-
-        if (IsLockedOut())
-            return Result.Failure(UserErrors.AccountLocked);
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Xác nhận email và kích hoạt tài khoản
-    /// </summary>
-    public Result ConfirmEmail()
-    {
-        if (IsEmailVerified)
         {
-            return Result.Failure(new Error("User.EmailAlreadyVerified", "Email has already been verified."));
+            return Result.Failure(
+                UserErrors.UserDeleted);
         }
 
-        IsEmailVerified = true;
-        EmailVerifiedAt = DateTime.UtcNow;
-        Status = UserStatus.Active;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Thay đổi mật khẩu của User
-    /// </summary>
-    public Result ChangePassword(PasswordCredential passwordCredential)
-    {
-        if (passwordCredential == null)
-        {
-            return Result.Failure(CommonErrors.Validation);
-        }
-
+       
         PasswordHash = passwordCredential;
+
+        LastPasswordChangedAt = passwordCredential.ChangedAt;
+
+        return Result.Success();
+    }
+    /// <summary>
+    /// Hệ thống đặt mật khẩu tạm thời khi người dùng quên mật khẩu.
+    /// </summary>
+    public Result ForgotPassword(
+        PasswordCredential temporaryPasswordCredential,
+        string temporaryPassword)
+    {
+        if (temporaryPasswordCredential is null)
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        if (string.IsNullOrWhiteSpace(temporaryPassword))
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        if (IsDeleted)
+        {
+            return Result.Failure(
+                UserErrors.UserDeleted);
+        }
+
+        PasswordHash = temporaryPasswordCredential;
+
         LastPasswordChangedAt = DateTime.UtcNow;
 
+        AddDomainEvent(
+            new ForgotPasswordUserDomainEvent(
+                Id,
+                Email.Value,
+                temporaryPassword));
+
         return Result.Success();
     }
-
+    
     /// <summary>
     /// Thêm Session mới và xử lý giới hạn số lượng Session đồng thời
     /// </summary>
@@ -286,5 +375,24 @@ public sealed class User : AggregateRoot
 
         UserSessions.Add(session);
     }
-    
+    public Result VerifyEmail()
+    {
+        if (IsDeleted)
+        {
+            return Result.Failure(
+                UserErrors.UserDeleted);
+        }
+
+        if (IsEmailVerified)
+        {
+            return Result.Failure(
+                UserErrors.EmailAlreadyVerified);
+        }
+
+        IsEmailVerified = true;
+        EmailVerifiedAt = DateTime.UtcNow;
+        Status = UserStatus.Active;
+
+        return Result.Success();
+    }
 }

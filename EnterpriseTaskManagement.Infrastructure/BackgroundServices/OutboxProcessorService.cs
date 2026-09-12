@@ -102,9 +102,11 @@ public sealed class OutboxProcessorService : BackgroundService
         }
 
         _logger.LogInformation(
-            "Worker {WorkerId} picked {Count} message(s).",
+            "Worker {WorkerId} picked {Count} message(s). MessageIds={MessageIds}, CorrelationIds={CorrelationIds}",
             _workerId,
-            messages.Count);
+            messages.Count,
+            string.Join(",", messages.Select(x => x.Id)),
+            string.Join(",", messages.Select(x => x.CorrelationId ?? "none")));
                     await Parallel.ForEachAsync(
             messages,
 
@@ -135,77 +137,95 @@ public sealed class OutboxProcessorService : BackgroundService
     }
 
     private async Task ProcessMessageAsync(
-        OutboxMessage message,
-        IPublisher publisher,
-        CancellationToken cancellationToken)
+    OutboxMessage message,
+    IPublisher publisher,
+    CancellationToken cancellationToken)
+{
+    try
     {
-        try
-        {
-            var integrationEvent =
-                Deserialize(message);
+        var integrationEvent = Deserialize(message);
 
-            if (integrationEvent == null)
-            {
-                message.MarkFailed(
-                    "Cannot deserialize integration event.",
-                    _options.MaxRetry);
-
-                if (message.IsDeadLetter)
-                {
-                    _logger.LogWarning(
-                        "Outbox message {MessageId} moved to dead-letter because event deserialization failed.",
-                        message.Id);
-                }
-
-                return;
-            }
-
-            using var timeout =
-                CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken);
-
-            timeout.CancelAfter(
-                TimeSpan.FromSeconds(30));
-
-            await publisher.Publish(
-                integrationEvent,
-                timeout.Token);
-
-            message.MarkProcessed();
-
-            _logger.LogDebug(
-                "Outbox message {MessageId} processed successfully.",
-                message.Id);
-        }
-        catch (OperationCanceledException)
+        if (integrationEvent == null)
         {
             message.MarkFailed(
-                "Publishing timeout.",
-                _options.MaxRetry);
-
-            _logger.LogWarning(
-                "Outbox message {MessageId} timed out.",
-                message.Id);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Failed to process outbox message {MessageId}.",
-                message.Id);
-
-            message.MarkFailed(
-                ex.Message,
+                "Cannot deserialize integration event.",
                 _options.MaxRetry);
 
             if (message.IsDeadLetter)
             {
                 _logger.LogWarning(
-                    "Outbox message {MessageId} moved to dead-letter after reaching retry limit.",
-                    message.Id);
+                    "Outbox message {MessageId} moved to dead-letter because event deserialization failed. CorrelationId={CorrelationId}",
+                    message.Id,
+                    message.CorrelationId);
             }
+
+            return;
+        }
+
+        using var timeout =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+
+        timeout.CancelAfter(
+            TimeSpan.FromSeconds(30));
+
+        await publisher.Publish(
+            integrationEvent,
+            timeout.Token);
+
+        message.MarkProcessed();
+
+        _logger.LogDebug(
+            "Outbox message {MessageId} processed successfully. CorrelationId={CorrelationId}",
+            message.Id,
+            message.CorrelationId);
+    }
+    catch (OperationCanceledException)
+        when (cancellationToken.IsCancellationRequested)
+    {
+        // Application đang shutdown.
+        // Không coi đây là lỗi của Outbox message.
+        _logger.LogInformation(
+            "Outbox message {MessageId} processing cancelled because application is stopping. CorrelationId={CorrelationId}",
+            message.Id,
+            message.CorrelationId);
+
+        throw;
+    }
+    catch (OperationCanceledException)
+    {
+        // Cancellation do timeout 30 giây.
+        message.MarkFailed(
+            "Publishing timeout.",
+            _options.MaxRetry);
+
+        _logger.LogWarning(
+            "Outbox message {MessageId} timed out. CorrelationId={CorrelationId}",
+            message.Id,
+            message.CorrelationId);
+    }
+    catch (Exception ex)
+    {
+        _logger.LogError(
+            ex,
+            "Failed to process outbox message {MessageId}. CorrelationId={CorrelationId}, InnerException={InnerException}",
+            message.Id,
+            message.CorrelationId,
+            ex.InnerException?.ToString());
+
+        message.MarkFailed(
+            ex.Message,
+            _options.MaxRetry);
+
+        if (message.IsDeadLetter)
+        {
+            _logger.LogWarning(
+                "Outbox message {MessageId} moved to dead-letter after reaching retry limit. CorrelationId={CorrelationId}",
+                message.Id,
+                message.CorrelationId);
         }
     }
+}
             /// <summary>
     /// Deserialize integration event từ OutboxMessage.
     /// EventType nên lưu AssemblyQualifiedName để Type.GetType()
