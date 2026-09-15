@@ -983,20 +983,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
-
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
-
-                    b.Property<bool>("IsSystem")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
 
                     b.Property<string>("Module")
                         .IsRequired()
@@ -1014,11 +1004,7 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("Action");
 
-                    b.HasIndex("IsActive");
-
                     b.HasIndex("IsDeleted");
-
-                    b.HasIndex("IsSystem");
 
                     b.HasIndex("Module");
 
@@ -1149,28 +1135,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
-
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
-
-                    b.Property<bool>("IsSystem")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<int>("Priority")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("RoleType")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasPrecision(3)
@@ -1186,17 +1154,7 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("IsActive");
-
                     b.HasIndex("IsDeleted");
-
-                    b.HasIndex("IsSystem");
-
-                    b.HasIndex("Priority");
-
-                    b.HasIndex("RoleType");
-
-                    b.HasIndex("RoleType", "Priority");
 
                     b.ToTable("Roles", (string)null);
                 });

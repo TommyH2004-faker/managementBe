@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 
 namespace EnterpriseTaskManagement.Application.Repositories;
@@ -12,7 +13,13 @@ public interface IUserRepository
     string username,
     CancellationToken cancellationToken = default);
     Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken = default);
-    
+    Task<PagedList<User>> GetPagedAsync(
+    int pageNumber,
+    int pageSize,
+    string? search,
+    string? sortBy,
+    bool sortDescending,
+    CancellationToken cancellationToken = default);
     Task UpdateAsync(User user, CancellationToken cancellationToken = default);
     
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);

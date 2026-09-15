@@ -192,11 +192,8 @@ public sealed class CreateUserCommandHandler
             var roleResult =
                 Role.Create(
                     roleCodeResult.Value!,
-                    "Employee",
-                    "Default employee role",
-                    RoleType.Employee,
-                    0,
-                    isSystem: false);
+                    "EMPLOYEE",
+                    "Default role for employees");
 
             if (roleResult.IsFailure)
             {
@@ -215,8 +212,7 @@ public sealed class CreateUserCommandHandler
 
         var assignRoleResult =
             user.AssignRole(
-                roleId.Value,
-                isPrimary: true);
+                roleId.Value);
 
         if (assignRoleResult.IsFailure)
         {

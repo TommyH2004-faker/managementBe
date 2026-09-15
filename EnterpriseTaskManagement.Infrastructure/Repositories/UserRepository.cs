@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -108,5 +109,78 @@ public class UserRepository : IUserRepository
             .ThenInclude(r => r.RolePermissions)
             .ThenInclude(rp => rp.Permission)
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+    }
+
+    public async Task<PagedList<User>> GetPagedAsync(
+        int pageNumber,
+        int pageSize,
+        string? search,
+        string? sortBy,
+        bool sortDescending,
+        CancellationToken cancellationToken = default)
+    {
+        if (pageNumber < 1)
+            pageNumber = 1;
+
+        if (pageSize < 1)
+            pageSize = 10;
+
+        if (pageSize > 100)
+            pageSize = 100;
+
+        IQueryable<User> query = _context.Users
+            .Include(user => user.UserRoles)
+                .ThenInclude(userRole => userRole.Role)
+            .AsNoTracking();
+
+        // Search
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var keyword = search.Trim();
+
+            query = query.Where(user =>
+                user.Username.Value.Contains(keyword) ||
+                user.Email.Value.Contains(keyword) ||
+                user.FirstName.Contains(keyword) ||
+                user.LastName.Contains(keyword));
+        }
+
+        // Sort
+        query = sortBy?.Trim().ToLowerInvariant() switch
+        {
+            "username" => sortDescending
+                ? query.OrderByDescending(user => user.Username.Value)
+                : query.OrderBy(user => user.Username.Value),
+
+            "email" => sortDescending
+                ? query.OrderByDescending(user => user.Email.Value)
+                : query.OrderBy(user => user.Email.Value),
+
+            "fullname" => sortDescending
+                ? query.OrderByDescending(user => user.FirstName)
+                : query.OrderBy(user => user.FirstName),
+
+            "status" => sortDescending
+                ? query.OrderByDescending(user => user.Status)
+                : query.OrderBy(user => user.Status),
+
+            _ => query.OrderBy(user => user.Username.Value)
+        };
+
+        // Tổng số bản ghi
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        // Lấy dữ liệu theo trang
+        var items = await query
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        // PagedList của project bạn dùng Create()
+        return PagedList<User>.Create(
+            items,
+            pageNumber,
+            pageSize,
+            totalCount);
     }
 }

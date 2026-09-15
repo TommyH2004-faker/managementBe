@@ -7,7 +7,8 @@ public static class PositionErrors
 {
     public static readonly Error NotFound =
         new("Position.NotFound", "Position was not found.", ErrorType.NotFound);
-
+    public static readonly Error HasAssociatedEmployees =
+        new("Position.HasAssociatedEmployees", "Position cannot be deleted because it has associated employees.", ErrorType.Conflict);
     public static readonly Error CodeRequired =
         new("Position.Code.Required", "Position code is required.", ErrorType.Validation);
 

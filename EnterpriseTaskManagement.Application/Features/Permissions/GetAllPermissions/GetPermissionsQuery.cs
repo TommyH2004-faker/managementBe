@@ -1,0 +1,14 @@
+using EnterpriseTaskManagement.Application.Authorization.Permissions.DTOs;
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using MediatR;
+
+namespace EnterpriseTaskManagement.Application.Authorization.Permissions.Queries.GetPermissions;
+
+public sealed record GetPermissionsQuery(
+    int PageNumber = 1,
+    int PageSize = 10,
+    string? Search = null,
+    string? SortBy = null,
+    bool SortDescending = false)
+    : IRequest<Result<PagedList<PermissionResponse>>>;

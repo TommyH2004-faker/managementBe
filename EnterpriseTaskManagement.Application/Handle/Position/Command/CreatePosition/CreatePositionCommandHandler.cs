@@ -37,8 +37,7 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePos
                 var positionResult = Domain.Entities.Organization.Position.Create(
                     request.Code,
                     request.Name,
-                    request.Description,
-                    request.IsActive ?? true);
+                    request.Description);
  
                 if (positionResult.IsFailure)
                     return Result.Failure<Guid>(positionResult.Error);

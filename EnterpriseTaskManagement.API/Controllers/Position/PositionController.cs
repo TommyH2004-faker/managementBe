@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Handle.Position.Command.ActivePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.DeactivePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Command.DeletePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.CheckPositionCodeExistQueries;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetAllPosition;
@@ -42,7 +43,16 @@ public sealed class PositionController : ApiController
             cancellationToken);
         return HandleResult(result);
     }
-
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new DeletePositionCommand(id),
+            cancellationToken);
+        return HandleResult(result);
+    }
     [HttpGet("by-code/{code}")]
     public async Task<IActionResult> GetByCode(
         string code,

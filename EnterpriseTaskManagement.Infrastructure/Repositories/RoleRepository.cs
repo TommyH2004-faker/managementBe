@@ -64,9 +64,33 @@ public class RoleRepository : IRoleRepository
         return Task.CompletedTask;
     }
 
-    public Task DeleteAsync(Role role, CancellationToken cancellationToken = default)
+   
+    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        _context.Roles.Remove(role);
-        return Task.CompletedTask;
+        var role = await _context.Roles.FindAsync(new object[] { id }, cancellationToken);
+        if (role != null)
+        {
+            _context.Roles.Remove(role);
+        }
+    }
+        public async Task<IReadOnlyList<Role>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+            return Array.Empty<Role>();
+
+        return await _context.Roles
+            .Where(x => ids.Contains(x.Id))
+            .ToListAsync(cancellationToken);
+    }
+        public async Task<IReadOnlyList<Permission>> GetByRoleIdAsync(
+        Guid roleId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.RolePermissions
+            .Where(x => x.RoleId == roleId)
+            .Select(x => x.Permission)
+            .ToListAsync(cancellationToken);
     }
 }

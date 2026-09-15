@@ -15,16 +15,11 @@ public sealed class UserRole : AuditableEntity
 
     private UserRole(
         Guid userId,
-        Guid roleId,
-        bool isPrimary,
-        Guid? assignedBy)
+        Guid roleId
+        )
     {
         UserId = userId;
         RoleId = roleId;
-
-        IsPrimary = isPrimary;
-
-        AssignedBy = assignedBy;
 
         AssignedAt = DateTime.UtcNow;
 
@@ -51,15 +46,13 @@ public sealed class UserRole : AuditableEntity
 
     public static UserRole Create(
         Guid userId,
-        Guid roleId,
-        bool isPrimary,
-        Guid? assignedBy)
+        Guid roleId)
+       
     {
         return new UserRole(
             userId,
-            roleId,
-            isPrimary,
-            assignedBy);
+            roleId
+          );
     }
 
 }

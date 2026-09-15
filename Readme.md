@@ -306,9 +306,10 @@ dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement
  dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 
+  dotnet ef migrations add fixPermission --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add DeleteLevelPosition --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add userConfigNew --startup-project ../EnterpriseTaskManagement.API
-
+dotnet ef migrations add DeleteActiveRole --startup-project ../EnterpriseTaskManagement.API 
  Commands
 ├── CreateDepartment
 ├── UpdateDepartment

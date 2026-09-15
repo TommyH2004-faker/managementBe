@@ -37,7 +37,10 @@ public static class PermissionErrors
         new(
             "Permission.Code.Invalid",
             "Permission code is invalid.", ErrorType.Validation);
-
+    public static readonly Error CodeAlreadyExists =
+        new(
+            "Permission.Code.AlreadyExists",
+            "Permission code already exists.", ErrorType.Conflict);
     public static readonly Error AlreadyExists =
         new(
             "Permission.AlreadyExists",

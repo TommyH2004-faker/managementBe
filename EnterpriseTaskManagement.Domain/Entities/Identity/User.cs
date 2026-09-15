@@ -183,19 +183,28 @@ public sealed class User : AggregateRoot
    /// <summary>
     /// Gán Role cho User tuân thủ encapsulation của Aggregate Root.
     /// </summary>
-    public Result AssignRole(Guid roleId, bool isPrimary = false, Guid? assignedBy = null, DateTime? expiredAt = null)
+    public Result AssignRole(Guid roleId)
     {
-        if (_userRoles.Any(ur => ur.RoleId == roleId ))
+        if (_userRoles.Any(ur => ur.RoleId == roleId))
         {
-            return Result.Failure(new Error("User.RoleAlreadyAssigned", "User already has this active role."));
+            return Result.Failure(
+                new Error(
+                    "User.RoleAlreadyAssigned",
+                    "User already has this role."));
         }
 
-        var userRole = UserRole.Create(Id, roleId, isPrimary, assignedBy);
+        var userRole = UserRole.Create(
+            Id,
+            roleId);
+
         _userRoles.Add(userRole);
 
         return Result.Success();
     }
-
+        public void ClearRoles()
+    {
+        _userRoles.Clear();
+    }
     public Result UpdateContactDetails(Email email, string fullName)
     {
         if (email is null || string.IsNullOrWhiteSpace(fullName))
@@ -210,6 +219,51 @@ public sealed class User : AggregateRoot
         LastName = nameParts.Length == 1
             ? nameParts[0]
             : string.Join(' ', nameParts.Skip(1));
+
+        return Result.Success();
+    }
+    public Result Update(
+        string username,
+        string email,
+        string fullName,
+        UserStatus status)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+            return Result.Failure(UserErrors.UsernameRequired);
+
+        if (string.IsNullOrWhiteSpace(email))
+            return Result.Failure(UserErrors.EmailRequired);
+
+        if (string.IsNullOrWhiteSpace(fullName))
+            return Result.Failure(CommonErrors.Validation);
+
+        var usernameResult = Username.Create(username);
+
+        if (usernameResult.IsFailure)
+            return Result.Failure(usernameResult.Error);
+
+        var emailResult = Email.Create(email);
+
+        if (emailResult.IsFailure)
+            return Result.Failure(emailResult.Error);
+
+        var nameParts = fullName
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (nameParts.Length == 0)
+            return Result.Failure(CommonErrors.Validation);
+
+        Username = usernameResult.Value;
+        Email = emailResult.Value;
+
+        FirstName = nameParts[0];
+
+        LastName = nameParts.Length == 1
+            ? string.Empty
+            : string.Join(' ', nameParts.Skip(1));
+
+        Status = status;
 
         return Result.Success();
     }
@@ -395,4 +449,18 @@ public sealed class User : AggregateRoot
 
         return Result.Success();
     }
+    public Result RemoveRole(Guid roleId)
+{
+    var userRole = _userRoles
+        .FirstOrDefault(x => x.RoleId == roleId);
+
+    if (userRole is null)
+        return Result.Failure(
+            UserErrors.RoleNotAssigned);
+
+    _userRoles.Remove(userRole);
+
+    return Result.Success();
+}
+
 }

@@ -25,7 +25,14 @@ public static class RoleErrors
         new(
             "Role.Code.Required",
             "Role code is required.", ErrorType.Validation);
-
+    public static readonly Error NameAlreadyExists =
+        new(
+            "Role.Name.AlreadyExists",
+            "Role name already exists.", ErrorType.Conflict);
+    public static readonly Error CodeAlreadyExists =
+        new(
+            "Role.Code.AlreadyExists",
+            "Role code already exists.", ErrorType.Conflict);
     public static readonly Error DisplayNameRequired =
         new(
             "Role.DisplayName.Required",

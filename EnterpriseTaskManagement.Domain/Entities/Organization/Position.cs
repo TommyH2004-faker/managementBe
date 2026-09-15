@@ -19,8 +19,7 @@ public sealed class Position : AggregateRoot
     private Position(
         string code,
         string name,
-        string description,
-        bool isActive
+        string description
         )
     {
         Code = code.Trim();
@@ -54,8 +53,7 @@ public sealed class Position : AggregateRoot
     public static Result<Position> Create(
         string code,
         string name,
-        string description,
-        bool isActive)
+        string description)
     {
 
         if (string.IsNullOrWhiteSpace(code))
@@ -83,8 +81,7 @@ public sealed class Position : AggregateRoot
             new Position(
                 code,
                 name,
-                description ?? string.Empty,
-                isActive
+                description ?? string.Empty
                ));
     }
 

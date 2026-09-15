@@ -24,23 +24,18 @@ public sealed class Permission : AuditableEntity
     }
 
     private Permission(
-        string module,
-        string action,
-        string displayName,
-        string description,
-        bool isSystem)
-    {
-        Module = module;
-        Action = action;
-
-        Code = PermissionCode.From(module, action);
-
-        DisplayName = displayName.Trim();
-        Description = description.Trim();
-
-        IsSystem = isSystem;
-        IsActive = true;
-    }
+    PermissionCode code,
+    string module,
+    string action,
+    string displayName,
+    string description)
+{
+    Code = code;
+    Module = module;
+    Action = action;
+    DisplayName = displayName.Trim();
+    Description = description?.Trim() ?? string.Empty;
+}
 
     /// <summary>
     /// Permission code.
@@ -68,50 +63,74 @@ public sealed class Permission : AuditableEntity
     /// </summary>
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// Indicates whether this permission is built-in.
-    /// </summary>
-    public bool IsSystem { get; private set; }
-
-    /// <summary>
-    /// Indicates whether permission is active.
-    /// </summary>
-    public bool IsActive { get; private set; }
+  
 
     public IReadOnlyCollection<RolePermission> RolePermissions
         => _rolePermissions.AsReadOnly();
 
-    public static Result<Permission> Create(
+        public static Result<Permission> Create(
+        string code,
         string module,
         string action,
         string displayName,
-        string description,
-        bool isSystem = true)
+        string description)
     {
+        var codeResult = PermissionCode.Create(code);
+
+        if (codeResult.IsFailure)
+            return Result.Failure<Permission>(
+                codeResult.Error);
+
+        if (string.IsNullOrWhiteSpace(module))
+            return Result.Failure<Permission>(
+                PermissionErrors.ModuleRequired);
+
+        if (string.IsNullOrWhiteSpace(action))
+            return Result.Failure<Permission>(
+                PermissionErrors.ActionRequired);
+
         if (string.IsNullOrWhiteSpace(displayName))
             return Result.Failure<Permission>(
                 PermissionErrors.DisplayNameRequired);
 
-        if (string.IsNullOrWhiteSpace(description))
-            return Result.Failure<Permission>(
-                PermissionErrors.DescriptionRequired);
-
         var permission = new Permission(
-            module,
-            action,
-            displayName,
-            description,
-            isSystem);
+            codeResult.Value!,
+            module.Trim().ToUpperInvariant(),
+            action.Trim().ToUpperInvariant(),
+            displayName.Trim(),
+            description?.Trim() ?? string.Empty);
 
         return Result.Success(permission);
+    }
+    public Result Update(
+        Guid id,
+        string module,
+        string action,
+        string displayName,
+        string description)
+    {
+        if (string.IsNullOrWhiteSpace(module))
+            return Result.Failure(
+                PermissionErrors.ModuleRequired);
+
+        if (string.IsNullOrWhiteSpace(action))
+            return Result.Failure(
+                PermissionErrors.ActionRequired);
+
+        if (string.IsNullOrWhiteSpace(displayName))
+            return Result.Failure(
+                PermissionErrors.DisplayNameRequired);
+
+        Module = module.Trim().ToUpperInvariant();
+        Action = action.Trim().ToUpperInvariant();
+        DisplayName = displayName.Trim();
+        Description = description?.Trim() ?? string.Empty;
+
+        return Result.Success();
     }
 
     public Result Rename(string displayName)
     {
-        if (IsSystem)
-            return Result.Failure(
-                PermissionErrors.CannotRenameSystemPermission);
-
         if (string.IsNullOrWhiteSpace(displayName))
             return Result.Failure(
                 PermissionErrors.DisplayNameRequired);
@@ -123,10 +142,7 @@ public sealed class Permission : AuditableEntity
 
     public Result ChangeDescription(string description)
     {
-        if (IsSystem)
-            return Result.Failure(
-                PermissionErrors.CannotModifySystemPermission);
-
+      
         if (string.IsNullOrWhiteSpace(description))
             return Result.Failure(
                 PermissionErrors.DescriptionRequired);
@@ -136,31 +152,9 @@ public sealed class Permission : AuditableEntity
         return Result.Success();
     }
 
-    public Result Activate()
-    {
-        if (IsActive)
-            return Result.Failure(
-                PermissionErrors.AlreadyActivated);
+  
 
-        IsActive = true;
-
-        return Result.Success();
-    }
-
-    public Result Deactivate()
-    {
-        if (IsSystem)
-            return Result.Failure(
-                PermissionErrors.CannotDeactivateSystemPermission);
-
-        if (!IsActive)
-            return Result.Failure(
-                PermissionErrors.AlreadyDeactivated);
-
-        IsActive = false;
-
-        return Result.Success();
-    }
+   
 
     public bool BelongsToModule(string module)
         => Module == module;

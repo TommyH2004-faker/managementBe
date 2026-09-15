@@ -14,6 +14,8 @@ namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 public sealed class Role : AggregateRoot
 {
     private readonly List<RolePermission> _rolePermissions = new();
+    public IReadOnlyCollection<RolePermission> RolePermissions =>
+    _rolePermissions.AsReadOnly();
     private readonly List<UserRole> _userRoles = new();
 
     private Role()
@@ -24,19 +26,17 @@ public sealed class Role : AggregateRoot
         RoleCode code,
         string displayName,
         string description,
-        RoleType roleType,
-        int priority,
-        bool isSystem)
+        DateTime createdAt,
+        DateTime updatedAt 
+       )
     {
         Code = code;
         DisplayName = displayName.Trim();
         Description = description.Trim();
+        CreatedAt = createdAt;
+        UpdatedAt = updatedAt;
 
-        RoleType = roleType;
-        Priority = priority;
-
-        IsSystem = isSystem;
-        IsActive = true;
+  
     }
 
     public RoleCode Code { get; private set; } = default!;
@@ -45,63 +45,66 @@ public sealed class Role : AggregateRoot
 
     public string Description { get; private set; } = string.Empty;
 
-    public RoleType RoleType { get; private set; }
-
-    /// <summary>
-    /// Higher value = higher authority.
-    /// </summary>
-    public int Priority { get; private set; }
-
-    public bool IsSystem { get; private set; }
-
-    public bool IsActive { get; private set; }
-
-    public IReadOnlyCollection<RolePermission> RolePermissions
-        => _rolePermissions.AsReadOnly();
-
     public IReadOnlyCollection<UserRole> UserRoles
         => _userRoles.AsReadOnly();
 
-    public static Result<Role> Create(
+public static Result<Role> Create(
+    RoleCode code,
+    string displayName,
+    string description)
+{
+    if (string.IsNullOrWhiteSpace(displayName))
+        return Result.Failure<Role>(
+            RoleErrors.DisplayNameRequired);
+
+    if (string.IsNullOrWhiteSpace(description))
+        return Result.Failure<Role>(
+            RoleErrors.DescriptionRequired);
+
+    var now = DateTime.UtcNow;
+
+    var role = new Role(
+        code,
+        displayName,
+        description,
+        now,
+        now);
+
+    return Result.Success(role);
+}
+
+    public Result Update(
         RoleCode code,
         string displayName,
-        string description,
-        RoleType roleType,
-        int priority,
-        bool isSystem = false)
+        string description)
     {
         if (string.IsNullOrWhiteSpace(displayName))
-            return Result.Failure<Role>(
+            return Result.Failure(
                 RoleErrors.DisplayNameRequired);
 
         if (string.IsNullOrWhiteSpace(description))
-            return Result.Failure<Role>(
+            return Result.Failure(
                 RoleErrors.DescriptionRequired);
 
-        if (priority < 0)
-            return Result.Failure<Role>(
-                RoleErrors.InvalidPriority);
+        Code = code;
+        DisplayName = displayName.Trim();
+        Description = description.Trim();
 
-        var role = new Role(
-            code,
-            displayName,
-            description,
-            roleType,
-            priority,
-            isSystem);
+        UpdatedAt = DateTime.UtcNow;
 
-        return Result.Success(role);
+        return Result.Success();
+    }
+    public void ClearPermissions()
+    {
+        _rolePermissions.Clear();
     }
 
     public Result Rename(string displayName)
     {
-        if (IsSystem)
-            return Result.Failure(
-                RoleErrors.CannotRenameSystemRole);
-
         if (string.IsNullOrWhiteSpace(displayName))
             return Result.Failure(
                 RoleErrors.DisplayNameRequired);
+
 
         DisplayName = displayName.Trim();
 
@@ -110,10 +113,7 @@ public sealed class Role : AggregateRoot
 
     public Result ChangeDescription(string description)
     {
-        if (IsSystem)
-            return Result.Failure(
-                RoleErrors.CannotModifySystemRole);
-
+    
         if (string.IsNullOrWhiteSpace(description))
             return Result.Failure(
                 RoleErrors.DescriptionRequired);
@@ -123,31 +123,9 @@ public sealed class Role : AggregateRoot
         return Result.Success();
     }
 
-    public Result Activate()
-    {
-        if (IsActive)
-            return Result.Failure(
-                RoleErrors.AlreadyActivated);
+  
 
-        IsActive = true;
-
-        return Result.Success();
-    }
-
-    public Result Deactivate()
-    {
-        if (IsSystem)
-            return Result.Failure(
-                RoleErrors.CannotDeactivateSystemRole);
-
-        if (!IsActive)
-            return Result.Failure(
-                RoleErrors.AlreadyDeactivated);
-
-        IsActive = false;
-
-        return Result.Success();
-    }
+  
 
     public Result AssignPermission(
         Permission permission,
@@ -168,10 +146,7 @@ public sealed class Role : AggregateRoot
 
     public Result RemovePermission(Guid permissionId)
     {
-        if (IsSystem)
-            return Result.Failure(
-                RoleErrors.CannotModifySystemRole);
-
+        
         var permission = _rolePermissions
             .FirstOrDefault(x => x.PermissionId == permissionId);
 
@@ -190,13 +165,6 @@ public sealed class Role : AggregateRoot
             x.PermissionId == permissionId);
     }
 
-    public bool HasHigherPriorityThan(Role role)
-    {
-        return Priority > role.Priority;
-    }
 
-    public bool CanBeModified()
-    {
-        return !IsSystem;
-    }
+
 }

@@ -90,11 +90,6 @@ public sealed class PermissionConfiguration
                .HasMaxLength(1000)
                .IsRequired();
 
-        builder.Property(x => x.IsSystem)
-               .HasDefaultValue(true);
-
-        builder.Property(x => x.IsActive)
-               .HasDefaultValue(true);
 
         //==================================================
         // INDEXES
@@ -122,9 +117,7 @@ public sealed class PermissionConfiguration
             x.Action
         }).IsUnique();
 
-        builder.HasIndex(x => x.IsSystem);
-
-        builder.HasIndex(x => x.IsActive);
+   
 
         builder.HasIndex(x => x.IsDeleted);
 

@@ -68,14 +68,8 @@ public sealed class RoleConfiguration
                 .IsUnique();
         });
 
-        //==================================================
-        // ENUM
-        //==================================================
-
-        builder.Property(x => x.RoleType)
-               .HasConversion<string>()
-               .HasMaxLength(50)
-               .IsRequired();
+    
+      
 
         //==================================================
         // PROPERTIES
@@ -89,34 +83,15 @@ public sealed class RoleConfiguration
                .HasMaxLength(1000)
                .IsRequired();
 
-        builder.Property(x => x.Priority)
-               .IsRequired();
 
-        builder.Property(x => x.IsSystem)
-               .HasDefaultValue(false);
 
-        builder.Property(x => x.IsActive)
-               .HasDefaultValue(true);
+     
 
-        //==================================================
-        // INDEXES
-        //==================================================
-
-        builder.HasIndex(x => x.RoleType);
-
-        builder.HasIndex(x => x.Priority);
-
-        builder.HasIndex(x => x.IsSystem);
-
-        builder.HasIndex(x => x.IsActive);
+    
 
         builder.HasIndex(x => x.IsDeleted);
 
-        builder.HasIndex(x => new
-        {
-            x.RoleType,
-            x.Priority
-        });
+  
 
         //==================================================
         // RELATIONSHIPS

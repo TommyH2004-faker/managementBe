@@ -119,7 +119,7 @@ public sealed class CreateEmployeeCommandHandler
         if (roleId.IsFailure)
             return Failure(roleId.Error);
 
-        var assignRoleResult = user.AssignRole(roleId.Value, isPrimary: true);
+        var assignRoleResult = user.AssignRole(roleId.Value);
         if (assignRoleResult.IsFailure)
             return Failure(assignRoleResult.Error);
 
@@ -198,11 +198,11 @@ public sealed class CreateEmployeeCommandHandler
 
         var roleResult = Role.Create(
             roleCodeResult.Value!,
-            "Employee",
-            "Default employee role",
-            RoleType.Employee,
-            0,
-            isSystem: false);
+            "EMPLOYEE",
+            "Default employee role");
+
+        if (roleResult.IsFailure)
+            return Result.Failure<Guid>(roleResult.Error);
 
         if (roleResult.IsFailure)
             return Result.Failure<Guid>(roleResult.Error);
