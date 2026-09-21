@@ -126,10 +126,9 @@ builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<IUserSessionRepository, UserSessionRepository>();
 builder.Services.AddScoped<ILoginHistoryRepository, LoginHistoryRepository>();
-// ============================================================
-// CURRENT REQUEST CONTEXT
-// ============================================================
-
+builder.Services.AddScoped<IKanbanBoardRepository, KanbanBoardRepository>();
+builder.Services.AddScoped<IKanbanColumnRepository, KanbanColumnRepository>();
+builder.Services.AddScoped<ITaskItemRepository, TaskItemRepository>();
 builder.Services.AddScoped<
     ICurrentRequestContext,
     CurrentRequestContext>();

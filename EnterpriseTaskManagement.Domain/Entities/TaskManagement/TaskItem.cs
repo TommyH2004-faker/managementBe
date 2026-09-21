@@ -23,7 +23,9 @@ public sealed class TaskItem : AggregateRoot
         string description,
         TaskType type,
         TaskPriority priority,
-        Guid reporterId)
+        Guid reporterId,
+        DateTime? startDate,
+        DateTime? dueDate)
     {
         ProjectId = projectId;
 
@@ -39,6 +41,10 @@ public sealed class TaskItem : AggregateRoot
 
         Priority = priority;
 
+        StartDate = startDate;
+
+        DueDate = dueDate;
+
         Status = Enums.TaskManagementEnum.TaskStatus.Todo;
 
         ReporterId = reporterId;
@@ -52,7 +58,6 @@ public sealed class TaskItem : AggregateRoot
         Position = 0;
 
         IsArchived = false;
-
     }
 
     /// <summary>
@@ -139,7 +144,7 @@ public sealed class TaskItem : AggregateRoot
     public IReadOnlyCollection<Checklist> Checklists
         => _checklists.AsReadOnly();
 
-    public static Result<TaskItem> Create(
+        public static Result<TaskItem> Create(
         Guid projectId,
         Guid boardId,
         Guid columnId,
@@ -147,22 +152,37 @@ public sealed class TaskItem : AggregateRoot
         string description,
         TaskType type,
         TaskPriority priority,
-        Guid reporterId)
+        Guid reporterId,
+        DateTime? startDate,
+        DateTime? dueDate)
     {
-        if(projectId==Guid.Empty)
-            return Result.Failure<TaskItem>(CommonErrors.Validation);
+        if (projectId == Guid.Empty)
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
 
-        if(boardId==Guid.Empty)
-            return Result.Failure<TaskItem>(CommonErrors.Validation);
+        if (boardId == Guid.Empty)
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
 
-        if(columnId==Guid.Empty)
-            return Result.Failure<TaskItem>(CommonErrors.Validation);
+        if (columnId == Guid.Empty)
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
 
-        if(reporterId==Guid.Empty)
-            return Result.Failure<TaskItem>(CommonErrors.Validation);
+        if (reporterId == Guid.Empty)
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
 
-        if(string.IsNullOrWhiteSpace(title))
-            return Result.Failure<TaskItem>(CommonErrors.Validation);
+        if (string.IsNullOrWhiteSpace(title))
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
+
+        if (startDate.HasValue &&
+            dueDate.HasValue &&
+            dueDate.Value < startDate.Value)
+        {
+            return Result.Failure<TaskItem>(
+                CommonErrors.Validation);
+        }
 
         return Result.Success(
             new TaskItem(
@@ -173,9 +193,19 @@ public sealed class TaskItem : AggregateRoot
                 description,
                 type,
                 priority,
-                reporterId));
+                reporterId,
+                startDate,
+                dueDate));
     }
+        public Result Estimate(decimal hour)
+    {
+        if(hour < 0)
+            return Result.Failure(CommonErrors.Validation);
 
+        EstimateHour = hour;
+
+        return Result.Success();
+    }
     public Result Update(
         string title,
         string description)
@@ -211,12 +241,30 @@ public sealed class TaskItem : AggregateRoot
         return Result.Success();
     }
 
-    public Result MoveColumn(Guid columnId)
+    public Result MoveToColumn(
+        Guid columnId,
+        int position,
+        Enums.TaskManagementEnum.TaskStatus status)
     {
-        if(columnId == Guid.Empty)
+        if (columnId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        if (position < 0)
             return Result.Failure(CommonErrors.Validation);
 
         ColumnId = columnId;
+        Position = position;
+        Status = status;
+
+        if (status == Enums.TaskManagementEnum.TaskStatus.Done)
+        {
+            Progress = 100;
+            CompletedDate = DateTime.UtcNow;
+        }
+        else
+        {
+            CompletedDate = null;
+        }
 
         return Result.Success();
     }
@@ -250,15 +298,7 @@ public sealed class TaskItem : AggregateRoot
         return Result.Success();
     }
 
-    public Result Estimate(decimal hour)
-    {
-        if(hour < 0)
-            return Result.Failure(CommonErrors.Validation);
-
-        EstimateHour = hour;
-
-        return Result.Success();
-    }
+  
 
     public Result SetStoryPoint(int point)
     {

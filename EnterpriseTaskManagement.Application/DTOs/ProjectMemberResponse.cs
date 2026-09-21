@@ -16,8 +16,8 @@ public class ProjectMemberResponse
  
 public class AddProjectMemberRequest
 {
-    public Guid EmployeeId { get; set; }
-    public ProjectMemberRole Role { get; set; }
+
+    public Guid UserId { get; set; }
 }
  
 public class UpdateProjectMemberRoleRequest

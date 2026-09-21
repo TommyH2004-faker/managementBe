@@ -5,17 +5,13 @@ namespace EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
 /// </summary>
 public enum ColumnType
 {
-    Backlog = 1,
 
-    Todo = 2,
+    Todo = 1, // Chưa thực hiện
 
-    InProgress = 3,
+    InProgress = 2, // Đang thực hiện
 
-    Review = 4,
+    Review = 3, // Đang xem xét
 
-    Testing = 5,
+    Done = 4, // Hoàn thành
 
-    Done = 6,
-
-    Archive = 7
 }

@@ -1,9 +1,7 @@
-
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
-
 
 namespace EnterpriseTaskManagement.Domain.Entities.Kanban;
 
@@ -19,84 +17,128 @@ public sealed class KanbanBoard : AggregateRoot
     private KanbanBoard(
         Guid projectId,
         string name,
-        string description,
-        BoardType boardType)
+        string description
+        )
     {
         ProjectId = projectId;
-
         Name = name.Trim();
-
         Description = description?.Trim() ?? string.Empty;
-
-        BoardType = boardType;
-
+    
         IsDefault = false;
-
         IsActive = true;
     }
 
-    /// <summary>
-    /// Dự án sở hữu Board.
-    /// </summary>
     public Guid ProjectId { get; private set; }
 
-    /// <summary>
-    /// Dự án.
-    /// </summary>
     public Project Project { get; private set; } = default!;
-    /// <summary>
-    /// Các cột trong Board.
-    /// </summary>
+
     private readonly List<KanbanColumn> _columns = new();
 
     public IReadOnlyCollection<KanbanColumn> Columns
         => _columns.AsReadOnly();
-    
-    /// <summary>
-    /// Tên Board.
-    /// </summary>
+
     public string Name { get; private set; } = default!;
 
-    /// <summary>
-    /// Mô tả.
-    /// </summary>
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// Loại Board.
-    /// </summary>
     public BoardType BoardType { get; private set; }
 
-    /// <summary>
-    /// Có phải Board mặc định.
-    /// </summary>
     public bool IsDefault { get; private set; }
 
-    /// <summary>
-    /// Hoạt động.
-    /// </summary>
     public bool IsActive { get; private set; }
 
     public static Result<KanbanBoard> Create(
         Guid projectId,
         string name,
-        string description,
-        BoardType boardType)
+        string description)
     {
         if (projectId == Guid.Empty)
+        {
             return Result.Failure<KanbanBoard>(
                 CommonErrors.Validation);
+        }
 
         if (string.IsNullOrWhiteSpace(name))
+        {
             return Result.Failure<KanbanBoard>(
                 CommonErrors.Validation);
+        }
 
         return Result.Success(
             new KanbanBoard(
                 projectId,
                 name,
-                description,
-                boardType));
+                description));
+    }
+
+    public Result CreateDefaultColumns()
+    {
+        var defaultColumns = new[]
+        {
+            ("Todo", ColumnType.Todo),
+            ("In Progress", ColumnType.InProgress),
+            ("Review", ColumnType.Review),
+            ("Done", ColumnType.Done)
+        };
+
+        for (var i = 0; i < defaultColumns.Length; i++)
+        {
+            var (name, columnType) = defaultColumns[i];
+
+            var columnResult = KanbanColumn.Create(
+                Id,
+                name,
+                columnType,
+                i);
+
+            if (columnResult.IsFailure)
+            {
+                return Result.Failure(
+                    columnResult.Error);
+            }
+
+            var column = columnResult.Value!;
+
+            if (columnType == ColumnType.Done)
+            {
+                var result =
+                    column.MarkAsCompletedColumn();
+
+                if (result.IsFailure)
+                {
+                    return Result.Failure(result.Error);
+                }
+            }
+
+            _columns.Add(column);
+        }
+
+        return Result.Success();
+    }
+
+    public Result AddColumn(KanbanColumn column)
+    {
+        if (column is null)
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        if (column.BoardId != Id)
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        if (_columns.Any(x => x.Id == column.Id))
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        _columns.Add(column);
+
+        return Result.Success();
     }
 
     public Result Update(
@@ -104,10 +146,12 @@ public sealed class KanbanBoard : AggregateRoot
         string description)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure(CommonErrors.Validation);
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
 
         Name = name.Trim();
-
         Description = description?.Trim() ?? string.Empty;
 
         return Result.Success();

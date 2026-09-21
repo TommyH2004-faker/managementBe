@@ -10,6 +10,7 @@ public sealed record CreateProjectCommand(
     string Description,
     Guid DepartmentId,
     Guid ManagerId,
+    IReadOnlyCollection<Guid> MemberIds,
     DateTime StartDate,
     DateTime? EndDate,
     ProjectPriority Priority) : IRequest<Result<ProjectDetail>>;

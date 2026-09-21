@@ -1,3 +1,5 @@
+
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
@@ -12,6 +14,8 @@ public sealed record ProjectSummary(
     string Description,
     Guid DepartmentId,
     Guid ManagerId,
+    string DepartmentName,
+    string ManagerName,
     DateTime StartDate,
     DateTime? EndDate,
     string Priority,
@@ -147,23 +151,69 @@ public sealed class ColumnDetail
 }
 
 // ─── Task Card (board view) ───────────────────────────────────────────────────
+
+
 public sealed class TaskCard
 {
-    public Guid Id { get; init; }
-    public Guid ProjectId { get; init; }
-    public Guid BoardId { get; init; }
-    public Guid ColumnId { get; init; }
-    public string Title { get; init; } = default!;
-    public string Description { get; init; } = string.Empty;
-    public string TaskType { get; init; } = default!;
-    public string Priority { get; init; } = default!;
-    public string Status { get; init; } = default!;
-    public int Position { get; init; }
-    public int Progress { get; init; }
-    public int StoryPoint { get; init; }
-    public decimal EstimateHour { get; init; }
-    public DateTime? StartDate { get; init; }
-    public DateTime? DueDate { get; init; }
-    public bool IsArchived { get; init; }
-    public DateTime CreatedAt { get; init; }
+    public Guid Id { get; set; }
+
+    public Guid ProjectId { get; set; }
+
+    public Guid BoardId { get; set; }
+
+    public Guid ColumnId { get; set; }
+
+    public string Title { get; set; } = string.Empty;
+
+    public string Description { get; set; } = string.Empty;
+
+    public string TaskType { get; set; } = string.Empty;
+
+    public string Priority { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public int Position { get; set; }
+
+    public int Progress { get; set; }
+
+    public int StoryPoint { get; set; }
+
+    public decimal EstimateHour { get; set; }
+
+    public DateTime? StartDate { get; set; }
+
+    public DateTime? DueDate { get; set; }
+
+    public Guid ReporterId { get; set; }
+
+    public string ReporterName { get; set; } = string.Empty;
+
+    public bool IsArchived { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public IReadOnlyList<TaskAssigneeCard> Assignees { get; set; }
+        = [];
+
+    public IReadOnlyList<TaskLabelCard> Labels { get; set; }
+        = [];
+
+    public int CommentCount { get; set; }
+
+    public int AttachmentCount { get; set; }
+}
+public sealed class TaskAssigneeCard
+{
+    public Guid Id { get; set; }
+
+    public string FullName { get; set; } = string.Empty;
+
+    public string Username { get; set; } = string.Empty;
+}
+public sealed class TaskLabelCard
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
 }

@@ -1,0 +1,304 @@
+using EnterpriseTaskManagement.Application.Features.Projects;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace EnterpriseTaskManagement.Infrastructure.Repositories;
+
+public sealed class KanbanBoardRepository : IKanbanBoardRepository
+{
+    private readonly ApplicationDbContext _db;
+
+    public KanbanBoardRepository(ApplicationDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task AddAsync(
+        KanbanBoard board,
+        CancellationToken cancellationToken = default)
+    {
+        await _db.KanbanBoards.AddAsync(
+            board,
+            cancellationToken);
+    }
+
+    public Task<KanbanBoard?> GetByIdAsync(
+        Guid boardId,
+        CancellationToken cancellationToken = default)
+    {
+        return _db.KanbanBoards
+            .FirstOrDefaultAsync(
+                x => x.Id == boardId,
+                cancellationToken);
+    }
+
+    public Task<KanbanBoard?> GetByIdWithColumnsAsync(
+        Guid boardId,
+        CancellationToken cancellationToken = default)
+    {
+        return _db.KanbanBoards
+            .Include(x => x.Columns)
+            .FirstOrDefaultAsync(
+                x => x.Id == boardId,
+                cancellationToken);
+    }
+
+    public Task<bool> ExistsAsync(
+        Guid boardId,
+        CancellationToken cancellationToken = default)
+    {
+        return _db.KanbanBoards
+            .AnyAsync(
+                x => x.Id == boardId,
+                cancellationToken);
+    }
+
+    public Task<bool> ExistsInProjectAsync(
+        Guid boardId,
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        return _db.KanbanBoards
+            .AnyAsync(
+                x =>
+                    x.Id == boardId &&
+                    x.ProjectId == projectId,
+                cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<KanbanBoard>> GetByProjectIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.KanbanBoards
+            .AsNoTracking()
+            .Where(x => x.ProjectId == projectId)
+            .OrderByDescending(x => x.IsDefault)
+            .ThenBy(x => x.Name)
+            .ToListAsync(cancellationToken);
+    }
+
+        public async Task<BoardDetail?> GetBoardDetailAsync(
+        Guid projectId,
+        Guid boardId,
+        CancellationToken cancellationToken = default)
+    {
+        var board = await _db.KanbanBoards
+            .AsNoTracking()
+            .Include(b => b.Columns)
+            .FirstOrDefaultAsync(
+                b => b.Id == boardId &&
+                    b.ProjectId == projectId,
+                cancellationToken);
+
+        if (board is null)
+            return null;
+
+        var tasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t =>
+                t.ProjectId == projectId &&
+                t.BoardId == boardId &&
+                !t.IsArchived &&
+                !t.IsDeleted)
+            .OrderBy(t => t.ColumnId)
+            .ThenBy(t => t.Position)
+            .Select(t => new TaskCard
+            {
+                Id = t.Id,
+                Title = t.Title,
+                Description = t.Description,
+                Status = t.Status.ToString(),
+                Position = t.Position,
+                ColumnId = t.ColumnId
+            })
+            .ToListAsync(cancellationToken);
+
+        return new BoardDetail
+        {
+            Id = board.Id,
+            ProjectId = board.ProjectId,
+            Name = board.Name,
+            Description = board.Description,
+            BoardType = board.BoardType.ToString(),
+            IsDefault = board.IsDefault,
+            IsActive = board.IsActive,
+
+            Columns = board.Columns
+                .OrderBy(c => c.OrderIndex)
+                .Select(c => new ColumnDetail
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    ColumnType = c.ColumnType.ToString(),
+                    OrderIndex = c.OrderIndex,
+                    WipLimit = c.WipLimit,
+                    Color = c.Color,
+                    IsCompletedColumn = c.IsCompletedColumn,
+                    IsActive = c.IsActive,
+
+                    Tasks = tasks
+                        .Where(t => t.ColumnId == c.Id)
+                        .OrderBy(t => t.Position)
+                        .ToList()
+                })
+                .ToList()
+        };
+    }
+
+    public async Task<bool> BoardExistsAsync(
+    Guid projectId,
+    Guid boardId,
+    CancellationToken cancellationToken = default)
+{
+    return await _db.KanbanBoards
+        .AsNoTracking()
+        .AnyAsync(
+            b =>
+                b.Id == boardId &&
+                b.ProjectId == projectId &&
+                b.IsActive,
+            cancellationToken);
+}
+
+    public async Task<IReadOnlyList<BoardSummary>> GetBoardsDetailAsync(Guid projectId, Guid boardId, CancellationToken cancellationToken = default)
+    {
+       var boards = await _db.KanbanBoards
+            .AsNoTracking()
+            .Where(b => b.ProjectId == projectId)
+            .OrderByDescending(b => b.IsDefault)
+            .ThenBy(b => b.Name)
+            .Select(b => new BoardSummary(
+                b.Id,
+                b.Name,
+                b.Description,
+                b.BoardType.ToString(),
+                b.IsDefault,
+                b.IsActive,
+                b.Columns.Count,
+                _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived && !t.IsDeleted)))
+            .ToListAsync(cancellationToken);
+
+        return boards;
+    }
+    public async Task<IReadOnlyList<BoardSummary>> GetBoardsAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        var boards = await _db.KanbanBoards
+            .AsNoTracking()
+            .Where(b => b.ProjectId == projectId)
+            .OrderByDescending(b => b.IsDefault)
+            .ThenBy(b => b.Name)
+            .Select(b => new BoardSummary(
+                b.Id,
+                b.Name,
+                b.Description,
+                b.BoardType.ToString(),
+                b.IsDefault,
+                b.IsActive,
+                b.Columns.Count,
+                _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived && !t.IsDeleted)))
+            .ToListAsync(cancellationToken);
+
+        return boards;
+    }
+
+    public async Task<bool> ExistsProjectBoardAsync(Guid projectId, CancellationToken cancellationToken = default)
+    {
+        return await _db.KanbanBoards
+            .AsNoTracking()
+            .AnyAsync(
+                b => b.ProjectId == projectId,
+                cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TaskCard>> GetBoardTasksAsync(
+        Guid projectId,
+        Guid boardId,
+        CancellationToken cancellationToken = default)
+    {
+        var tasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t =>
+                t.ProjectId == projectId &&
+                t.BoardId == boardId &&
+                !t.IsArchived &&
+                !t.IsDeleted)
+            .OrderBy(t => t.ColumnId)
+            .ThenBy(t => t.Position)
+            .Select(t => new TaskCard
+            {
+                Id = t.Id,
+                ProjectId = t.ProjectId,
+                BoardId = t.BoardId,
+                ColumnId = t.ColumnId,
+
+                Title = t.Title,
+                Description = t.Description,
+
+                TaskType = t.TaskType.ToString(),
+                Priority = t.Priority.ToString(),
+                Status = t.Status.ToString(),
+
+                Position = t.Position,
+                Progress = t.Progress,
+                StoryPoint = t.StoryPoint,
+                EstimateHour = t.EstimateHour,
+
+                StartDate = t.StartDate,
+                DueDate = t.DueDate,
+
+                IsArchived = t.IsArchived,
+                CreatedAt = t.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return tasks;
+    }
+
+        public async Task<IReadOnlyList<TaskCard>> GetProjectTasksAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        var tasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t =>
+                t.ProjectId == projectId &&
+                !t.IsArchived &&
+                !t.IsDeleted)
+            .OrderBy(t => t.BoardId)
+            .ThenBy(t => t.ColumnId)
+            .ThenBy(t => t.Position)
+            .Select(t => new TaskCard
+            {
+                Id = t.Id,
+                ProjectId = t.ProjectId,
+                BoardId = t.BoardId,
+                ColumnId = t.ColumnId,
+
+                Title = t.Title,
+                Description = t.Description,
+
+                TaskType = t.TaskType.ToString(),
+                Priority = t.Priority.ToString(),
+                Status = t.Status.ToString(),
+
+                Position = t.Position,
+                Progress = t.Progress,
+                StoryPoint = t.StoryPoint,
+                EstimateHour = t.EstimateHour,
+
+                StartDate = t.StartDate,
+                DueDate = t.DueDate,
+
+                IsArchived = t.IsArchived,
+                CreatedAt = t.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return tasks;
+    }
+
+   
+}

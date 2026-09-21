@@ -294,18 +294,27 @@ dotnet ef migrations add fixDbNew --startup-project ../EnterpriseTaskManagement.
 dotnet ef migrations add fixQuanHe --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixKanbanNew --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add FixPermission --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddUsernameInUser --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddPasswordCredentialColumns --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add RemoveRowVersion --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixConfigTask --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBase --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService2 --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations list --startup-project ../EnterpriseTaskManagement.API   
+dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API  
+dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API  
  dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 
+  dotnet ef migrations add fixproject --startup-project ../EnterpriseTaskManagement.API 
+    dotnet ef migrations add fixproject22 --startup-project ../EnterpriseTaskManagement.API 
   dotnet ef migrations add fixPermission --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add DeleteLevelPosition --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add userConfigNew --startup-project ../EnterpriseTaskManagement.API

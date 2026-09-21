@@ -3,4 +3,4 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Projects.Queries.BoardTasks;
 
-public sealed record BoardTasksQuery(Guid BoardId) : IRequest<Result<IReadOnlyList<TaskCard>>>;
+public sealed record BoardTasksQuery(Guid ProjectId, Guid BoardId ) : IRequest<Result<IReadOnlyList<TaskCard>>>;

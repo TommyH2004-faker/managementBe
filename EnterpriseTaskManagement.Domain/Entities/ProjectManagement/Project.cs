@@ -61,6 +61,10 @@ public sealed class Project : AggregateRoot
         get;
         private set;
     } = new List<ProjectInvitation>();
+    private readonly List<ProjectMember> _members = new();
+
+    public IReadOnlyCollection<ProjectMember> Members
+        => _members.AsReadOnly();
     /// <summary>
     /// Mô tả dự án.
     /// </summary>
@@ -138,7 +142,29 @@ public sealed class Project : AggregateRoot
                 endDate,
                 priority));
     }
+    public Result AddMember(Guid employeeId)
+    {
+        if (employeeId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
 
+        if (_members.Any(x =>
+            x.EmployeeId == employeeId &&
+            x.IsActive))
+        {
+            return Result.Failure(CommonErrors.Validation);
+        }
+
+        var memberResult = ProjectMember.Create(
+            Id,
+            employeeId);
+
+        if (memberResult.IsFailure)
+            return Result.Failure(memberResult.Error);
+
+        _members.Add(memberResult.Value!);
+
+        return Result.Success();
+    }
     public Result UpdateInformation(
         string name,
         string description,

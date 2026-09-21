@@ -197,3 +197,77 @@ Request when dragging a task:
 - `403`: existing global interceptor redirects to `/403`.
 - `404`: backend should return 404 for missing project/board/task; FE displays the error state.
 - `422` or `400`: return field-level validation messages in `errors` so the create form can display them later.
+
+
+POST /projects/{projectId}/tasks
+POST /projects/{projectId}/boards
+GET  /projects/{projectId}/boards/{boardId}
+PUT  /projects/{projectId}/tasks/{taskId}/move
+
+TASK
+│
+├── Core
+│   └── TaskItem
+│
+├── Planning
+│   ├── TaskAssignment
+│   ├── TaskDependency
+│   ├── Checklist
+│   │   └── ChecklistItem
+│   └── Milestone
+│
+├── Collaboration
+│   ├── TaskComment
+│   │   └── CommentMention
+│   ├── TaskAttachment
+│   └── TaskWatcher
+│
+├── Classification
+│   ├── Label
+│   └── TaskLabel
+│
+├── Tracking
+│   ├── TaskActivity
+│   ├── TaskHistory
+│   └── WorkLog
+│
+└── ❌ Tag
+    ❌ TaskTag
+
+    TaskDetailModal
+│
+├── GET /api/v1/tasks/{taskId}
+│      └── thông tin task
+│
+├── GET /api/v1/projects/{projectId}/members
+│      └── người thuộc project
+│
+├── GET /api/v1/tasks/{taskId}/assignments
+│      └── assignees
+│
+├── GET /api/v1/tasks/{taskId}/checklists
+│      └── checklist
+│
+├── GET /api/v1/tasks/{taskId}/comments
+│      └── comments
+│
+├── GET /api/v1/tasks/{taskId}/attachments
+│      └── attachments
+│
+├── GET /api/v1/tasks/{taskId}/activities
+│      └── activity
+│
+├── GET /api/v1/projects/{projectId}/labels
+│      └── label của project
+│
+├── GET /api/v1/tasks/{taskId}/labels
+│      └── label đang gán
+│
+└── mutations
+       ├── Update task
+       ├── Assign / Unassign
+       ├── Checklist CRUD
+       ├── Comment CRUD
+       ├── Attachment upload/delete
+       ├── Label create/assign/remove
+       └── Activity tự sinh từ backend

@@ -2254,6 +2254,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EmployeeId");
+
                     b.HasIndex("ProjectId", "EmployeeId")
                         .IsUnique();
 
@@ -2835,9 +2837,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("KanbanColumnId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("MilestoneId")
                         .HasColumnType("uuid");
 
@@ -2901,8 +2900,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("IsDeleted");
 
-                    b.HasIndex("KanbanColumnId");
-
                     b.HasIndex("MilestoneId");
 
                     b.HasIndex("ParentTaskId");
@@ -2916,6 +2913,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("Status");
 
                     b.HasIndex("TaskType");
+
+                    b.HasIndex("ColumnId", "Position");
 
                     b.ToTable("TaskItems", (string)null);
                 });
@@ -3538,6 +3537,23 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectMember", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", null)
+                        .WithMany("Members")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectMilestone", b =>
                 {
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", null)
@@ -3631,13 +3647,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasForeignKey("TaskCommentId");
                 });
 
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Kanban.KanbanColumn", null)
-                        .WithMany("Tasks")
-                        .HasForeignKey("KanbanColumnId");
-                });
-
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", b =>
                 {
                     b.Navigation("Drafts");
@@ -3695,11 +3704,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Columns");
                 });
 
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Kanban.KanbanColumn", b =>
-                {
-                    b.Navigation("Tasks");
-                });
-
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Notification.Notification", b =>
                 {
                     b.Navigation("Recipients");
@@ -3708,6 +3712,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", b =>
                 {
                     b.Navigation("KanbanBoards");
+
+                    b.Navigation("Members");
 
                     b.Navigation("ProjectInvitations");
                 });

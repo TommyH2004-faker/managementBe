@@ -95,8 +95,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommandHandler.cs",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAABEAAAAnAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-08-24T09:06:48.518Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-24T09:06:48.518Z"
             },
             {
               "$type": "Document",
@@ -108,8 +107,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommand.cs",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-08-24T14:37:46.478Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-24T14:37:46.478Z"
             },
             {
               "$type": "Document",
@@ -133,21 +131,19 @@
               "RelativeToolTip": "EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "ViewState": "AgIAAFQAAAAAAAAAAAAUwF0AAAAEAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-08-20T14:13:32.493Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-20T14:13:32.493Z"
             },
             {
               "$type": "Document",
               "DocumentIndex": 5,
-              "Title": "EnterpriseTaskManagement.Domain",
+              "Title": "EnterpriseTaskManagement.Domain.csproj",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
               "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
               "RelativeToolTip": "EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
-              "WhenOpened": "2026-09-08T02:09:51.941Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-09-08T02:09:51.941Z"
             },
             {
               "$type": "Document",
@@ -182,8 +178,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.API\\EnterpriseTaskManagement.API.csproj",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
-              "WhenOpened": "2026-08-20T14:00:49.527Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-20T14:00:49.527Z"
             },
             {
               "$type": "Document",
@@ -195,8 +190,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
-              "WhenOpened": "2026-08-20T14:22:03.059Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-20T14:22:03.059Z"
             },
             {
               "$type": "Document",
@@ -220,8 +214,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Infrastructure\\EnterpriseTaskManagement.Infrastructure.csproj",
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
-              "WhenOpened": "2026-08-20T14:00:45.469Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-08-20T14:00:45.469Z"
             }
           ]
         }

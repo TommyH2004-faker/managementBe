@@ -16,7 +16,10 @@ public sealed class TaskItemConfiguration
         builder.Property(x => x.Id)
             .ValueGeneratedNever();
 
-   
+        // ========================
+        // Project / Kanban
+        // ========================
+
         builder.Property(x => x.ProjectId)
             .IsRequired();
 
@@ -26,6 +29,10 @@ public sealed class TaskItemConfiguration
         builder.Property(x => x.ColumnId)
             .IsRequired();
 
+        // ========================
+        // Relations
+        // ========================
+
         builder.Property(x => x.ParentTaskId);
 
         builder.Property(x => x.ReporterId)
@@ -33,13 +40,22 @@ public sealed class TaskItemConfiguration
 
         builder.Property(x => x.MilestoneId);
 
+        // ========================
+        // Basic Information
+        // ========================
+
         builder.Property(x => x.Title)
             .HasMaxLength(200)
             .IsRequired();
 
         builder.Property(x => x.Description)
             .HasMaxLength(4000)
-            .HasDefaultValue(string.Empty);
+            .HasDefaultValue(string.Empty)
+            .IsRequired();
+
+        // ========================
+        // Enum
+        // ========================
 
         builder.Property(x => x.TaskType)
             .HasConversion<int>()
@@ -53,18 +69,31 @@ public sealed class TaskItemConfiguration
             .HasConversion<int>()
             .IsRequired();
 
+        // ========================
+        // Tracking / Kanban
+        // ========================
+
         builder.Property(x => x.StoryPoint)
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .IsRequired();
 
         builder.Property(x => x.EstimateHour)
             .HasPrecision(10, 2)
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .IsRequired();
 
         builder.Property(x => x.Progress)
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .IsRequired();
 
+        // Vị trí task trong Kanban column
         builder.Property(x => x.Position)
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        // ========================
+        // Schedule
+        // ========================
 
         builder.Property(x => x.StartDate);
 
@@ -72,8 +101,13 @@ public sealed class TaskItemConfiguration
 
         builder.Property(x => x.CompletedDate);
 
+        // ========================
+        // Archive
+        // ========================
+
         builder.Property(x => x.IsArchived)
-            .HasDefaultValue(false);
+            .HasDefaultValue(false)
+            .IsRequired();
 
         // ========================
         // Indexes
@@ -100,6 +134,14 @@ public sealed class TaskItemConfiguration
         builder.HasIndex(x => x.IsArchived);
 
         builder.HasIndex(x => x.IsDeleted);
+
+        // Quan trọng cho Kanban:
+        // lấy task của một column theo đúng thứ tự
+        builder.HasIndex(x => new
+        {
+            x.ColumnId,
+            x.Position
+        });
 
         // ========================
         // Aggregate

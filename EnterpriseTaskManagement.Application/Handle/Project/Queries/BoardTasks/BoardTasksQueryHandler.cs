@@ -10,26 +10,27 @@ namespace EnterpriseTaskManagement.Application.Handle.Project.Queries.BoardTasks
 
 public sealed class BoardTasksQueryHandler : IRequestHandler<BoardTasksQuery, Result<IReadOnlyList<TaskCard>>>
 {
-    private readonly IProjectRepository _projectRepository;
+    private readonly IKanbanBoardRepository kanbanBoardRepository;
 
-    public BoardTasksQueryHandler(IProjectRepository projectRepository)
+    public BoardTasksQueryHandler(IKanbanBoardRepository kanbanBoardRepository)
     {
-        _projectRepository = projectRepository;
+        this.kanbanBoardRepository = kanbanBoardRepository;
     }
 
     public async Task<Result<IReadOnlyList<TaskCard>>> Handle(
         BoardTasksQuery request,
         CancellationToken cancellationToken)
     {
-        if (!await _projectRepository.BoardExistsAsync(request.BoardId, cancellationToken))
+        if (!await kanbanBoardRepository.BoardExistsAsync(request.ProjectId, request.BoardId, cancellationToken))
         {
             return Result.Failure<IReadOnlyList<TaskCard>>(ProjectErrors.BoardNotFound);
         }
 
-        var tasks = await _projectRepository.GetBoardTasksAsync(
+        var tasks = await kanbanBoardRepository.GetBoardTasksAsync(
+            request.ProjectId,
             request.BoardId,
             cancellationToken);
-
         return Result.Success(tasks);
+        
     }
 }

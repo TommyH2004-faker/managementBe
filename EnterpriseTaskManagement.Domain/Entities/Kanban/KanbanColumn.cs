@@ -1,10 +1,7 @@
 using EnterpriseTaskManagement.Domain.Common;
-
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
-
 
 namespace EnterpriseTaskManagement.Domain.Entities.Kanban;
 
@@ -24,64 +21,61 @@ public sealed class KanbanColumn : BaseEntity
         int orderIndex)
     {
         BoardId = boardId;
-
         Name = name.Trim();
-
         ColumnType = columnType;
-
         OrderIndex = orderIndex;
 
         WipLimit = 0;
-
         Color = "#6c757d";
 
-        IsCompletedColumn = false;
-
+        IsCompletedColumn = columnType == ColumnType.Done;
         IsActive = true;
     }
 
     /// <summary>
-    /// Board.
+    /// Board sở hữu column.
     /// </summary>
     public Guid BoardId { get; private set; }
 
     /// <summary>
-    /// Tên cột.
+    /// Board.
+    /// </summary>
+    public KanbanBoard Board { get; private set; } = default!;
+
+    /// <summary>
+    /// Tên column.
     /// </summary>
     public string Name { get; private set; } = default!;
 
     /// <summary>
-    /// Loại cột.
+    /// Loại column.
     /// </summary>
     public ColumnType ColumnType { get; private set; }
-    
+
     /// <summary>
     /// Thứ tự hiển thị.
     /// </summary>
     public int OrderIndex { get; private set; }
 
     /// <summary>
-    /// Giới hạn số Task trong cột.
-    /// 0 = Không giới hạn.
+    /// Giới hạn số task.
+    /// 0 = không giới hạn.
     /// </summary>
     public int WipLimit { get; private set; }
 
-    public string Color { get; private set; } = "#6c757d";
-    private readonly List<TaskItem> _tasks = new();
-
-    public IReadOnlyCollection<TaskItem> Tasks
-        => _tasks.AsReadOnly();
-    public KanbanBoard Board { get; private set; } = default!;
-
-    // private readonly List<KanbanCard> _cards = new();
-
-    // public IReadOnlyCollection<KanbanCard> Cards
-    //     => _cards.AsReadOnly();
     /// <summary>
-    /// Đây có phải cột hoàn thành.
+    /// Màu hiển thị.
+    /// </summary>
+    public string Color { get; private set; } = "#6c757d";
+
+    /// <summary>
+    /// Có phải column hoàn thành hay không.
     /// </summary>
     public bool IsCompletedColumn { get; private set; }
 
+    /// <summary>
+    /// Column đang hoạt động.
+    /// </summary>
     public bool IsActive { get; private set; }
 
     public static Result<KanbanColumn> Create(
@@ -91,12 +85,22 @@ public sealed class KanbanColumn : BaseEntity
         int orderIndex)
     {
         if (boardId == Guid.Empty)
+        {
             return Result.Failure<KanbanColumn>(
                 CommonErrors.Validation);
+        }
 
         if (string.IsNullOrWhiteSpace(name))
+        {
             return Result.Failure<KanbanColumn>(
                 CommonErrors.Validation);
+        }
+
+        if (orderIndex < 0)
+        {
+            return Result.Failure<KanbanColumn>(
+                CommonErrors.Validation);
+        }
 
         return Result.Success(
             new KanbanColumn(
@@ -109,7 +113,10 @@ public sealed class KanbanColumn : BaseEntity
     public Result Rename(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure(CommonErrors.Validation);
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
 
         Name = name.Trim();
 
@@ -119,7 +126,10 @@ public sealed class KanbanColumn : BaseEntity
     public Result ChangeOrder(int order)
     {
         if (order < 0)
-            return Result.Failure(CommonErrors.Validation);
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
 
         OrderIndex = order;
 
@@ -129,9 +139,25 @@ public sealed class KanbanColumn : BaseEntity
     public Result SetWipLimit(int limit)
     {
         if (limit < 0)
-            return Result.Failure(CommonErrors.Validation);
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
 
         WipLimit = limit;
+
+        return Result.Success();
+    }
+
+    public Result ChangeColor(string color)
+    {
+        if (string.IsNullOrWhiteSpace(color))
+        {
+            return Result.Failure(
+                CommonErrors.Validation);
+        }
+
+        Color = color.Trim();
 
         return Result.Success();
     }
@@ -139,6 +165,13 @@ public sealed class KanbanColumn : BaseEntity
     public Result MarkAsCompletedColumn()
     {
         IsCompletedColumn = true;
+
+        return Result.Success();
+    }
+
+    public Result UnmarkAsCompletedColumn()
+    {
+        IsCompletedColumn = false;
 
         return Result.Success();
     }

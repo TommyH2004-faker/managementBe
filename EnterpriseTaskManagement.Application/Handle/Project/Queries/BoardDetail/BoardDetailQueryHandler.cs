@@ -11,18 +11,17 @@ namespace EnterpriseTaskManagement.Application.Handle.Project.Queries.BoardDetai
 
 public sealed class BoardDetailQueryHandler : IRequestHandler<BoardDetailQuery, Result<BoardDetailResponse>>
 {
-    private readonly IProjectRepository _projectRepository;
-
-    public BoardDetailQueryHandler(IProjectRepository projectRepository)
+    private readonly IKanbanBoardRepository kanbanBoardRepository;
+    public BoardDetailQueryHandler(IKanbanBoardRepository kanbanBoardRepository)
     {
-        _projectRepository = projectRepository;
+        this.kanbanBoardRepository = kanbanBoardRepository;
     }
 
     public async Task<Result<BoardDetailResponse>> Handle(
         BoardDetailQuery request,
         CancellationToken cancellationToken)
     {
-        var board = await _projectRepository.GetBoardDetailAsync(
+        var board = await kanbanBoardRepository.GetBoardDetailAsync(
             request.ProjectId,
             request.BoardId,
             cancellationToken);

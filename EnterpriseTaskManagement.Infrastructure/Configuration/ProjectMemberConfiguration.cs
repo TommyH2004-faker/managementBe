@@ -10,34 +10,27 @@ public sealed class ProjectMemberConfiguration
     public void Configure(
         EntityTypeBuilder<ProjectMember> builder)
     {
-
         builder.ToTable("ProjectMembers");
 
-
         builder.HasKey(x => x.Id);
-
 
         builder.Property(x => x.ProjectId)
             .IsRequired();
 
-
         builder.Property(x => x.EmployeeId)
             .IsRequired();
-
-
-        builder.Property(x => x.Role)
-            .HasConversion<int>()
-            .IsRequired();
-
 
         builder.Property(x => x.JoinedDate)
             .IsRequired();
 
-
         builder.Property(x => x.IsActive)
             .IsRequired();
 
-
+        builder.HasOne(x => x.User)
+            .WithMany()
+            .HasForeignKey(x => x.EmployeeId)
+            .HasPrincipalKey(x => x.Id)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new
         {
@@ -45,8 +38,6 @@ public sealed class ProjectMemberConfiguration
             x.EmployeeId
         })
         .IsUnique();
-
-
 
         builder.Ignore(x => x.DomainEvents);
     }
