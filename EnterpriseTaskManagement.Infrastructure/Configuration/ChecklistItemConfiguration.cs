@@ -31,7 +31,6 @@ public sealed class ChecklistItemConfiguration
 
         builder.Property(x => x.CompletedAt);
 
-        // Index
         builder.HasIndex(x => x.ChecklistId);
 
         builder.HasIndex(x => new
@@ -40,7 +39,7 @@ public sealed class ChecklistItemConfiguration
             x.OrderIndex
         });
 
-     // Relationship (Đã sửa .WithMany("_items") thành .WithMany(x => x.Items))
+        // Checklist -> ChecklistItems
         builder.HasOne(x => x.Checklist)
             .WithMany(x => x.Items)
             .HasForeignKey(x => x.ChecklistId)

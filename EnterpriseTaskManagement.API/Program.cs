@@ -23,6 +23,10 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using EnterpriseTaskManagement.Infrastructure.Persistence.Repositories;
+using EnterpriseTaskManagement.Infrastructure.Storages;
+using Microsoft.Extensions.Configuration;
+using EnterpriseTaskManagement.Application.Storages;
+using EnterpriseTaskManagement.Infrastructure.Repositories.TaskManagement;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -129,11 +133,11 @@ builder.Services.AddScoped<ILoginHistoryRepository, LoginHistoryRepository>();
 builder.Services.AddScoped<IKanbanBoardRepository, KanbanBoardRepository>();
 builder.Services.AddScoped<IKanbanColumnRepository, KanbanColumnRepository>();
 builder.Services.AddScoped<ITaskItemRepository, TaskItemRepository>();
-builder.Services.AddScoped<
-    ICurrentRequestContext,
-    CurrentRequestContext>();
-
-
+builder.Services.AddScoped<ICurrentRequestContext,CurrentRequestContext>();
+builder.Services.AddScoped<ITaskAssignmentRepository,TaskAssignmentRepository>();
+builder.Services.AddScoped<IChecklistRepository, ChecklistRepository>();
+builder.Services.AddScoped<IChecklistItemRepository, ChecklistItemRepository>();
+builder.Services.AddScoped<ITaskCommentRepository, TaskCommentRepository>();
 // ============================================================
 // REPOSITORIES
 // ============================================================
@@ -150,10 +154,27 @@ builder.Services.AddScoped<IDepartmentRepository, DepartmentRepository>();
 builder.Services.AddScoped<IPositionRepository, PositionRepository>();
 builder.Services.AddScoped<IEmployeeProfileRepository, EmployeeProfileRepository>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
+builder.Services.AddScoped<ILabelRepository, LabelRepository>();
+builder.Services.AddScoped<ITaskItemRepository, TaskItemRepository>();
+builder.Services.AddScoped<ITaskAssignmentRepository, TaskAssignmentRepository>();
+builder.Services.AddScoped<IChecklistRepository, ChecklistRepository>();
+builder.Services.AddScoped<IChecklistItemRepository, ChecklistItemRepository>();
+builder.Services.AddScoped<ITaskCommentRepository, TaskCommentRepository>();
+builder.Services.AddScoped<ITaskAttachmentRepository, TaskAttachmentRepository>();
+builder.Services.AddScoped<ITaskLabelRepository, TaskLabelRepository>();
+builder.Services.AddScoped<IActivityLogRepository, ActivityLogRepository>();
+
 // ============================================================
 // OUTBOX
 // ============================================================
+//==================
+//Cloundinary
+//==================
+builder.Services.Configure<CloudinarySettings>(
+    builder.Configuration.GetSection("Cloudinary"));
 
+builder.Services.AddScoped<IFileStorageService,
+    CloudinaryFileStorageService>();
 builder.Services.Configure<OutboxOptions>(
     builder.Configuration.GetSection("Outbox"));
 

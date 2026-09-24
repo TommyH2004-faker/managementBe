@@ -1,0 +1,18 @@
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+
+namespace EnterpriseTaskManagement.Application.Repositories;
+
+public interface IChecklistRepository
+{
+    Task<Checklist?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Checklist>> GetByTaskIdAsync(
+        Guid taskId,
+        CancellationToken cancellationToken = default);
+
+    Task AddAsync(
+        Checklist checklist,
+        CancellationToken cancellationToken = default);
+}

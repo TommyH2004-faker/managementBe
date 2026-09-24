@@ -32,11 +32,22 @@ public sealed class TaskLabelConfiguration
 
         builder.HasIndex(x => x.LabelId);
 
-        // Không cho phép một Label được gán nhiều lần cho cùng Task
         builder.HasIndex(x => new
         {
             x.TaskId,
             x.LabelId
         }).IsUnique();
+
+        // TaskLabel -> Task
+        builder.HasOne<TaskItem>()
+            .WithMany()
+            .HasForeignKey(x => x.TaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // TaskLabel -> Label
+        builder.HasOne<Label>()
+            .WithMany()
+            .HasForeignKey(x => x.LabelId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

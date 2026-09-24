@@ -1,7 +1,10 @@
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.BoardTasks;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.AssignTaskCommand;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
+using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -33,11 +36,37 @@ public sealed class TaskController(IMediator mediator) : ApiController
 
         return HandleResult(result);
     }
+    [HttpPut("tasks/{taskId:guid}")]
+    public async Task<IActionResult> Update(
+        Guid taskId,
+        [FromBody] UpdateTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new UpdateTaskCommand(
+            taskId,
+            request.Title,
+            request.Description,
+            request.Priority,
+            request.StartDate,
+            request.DueDate);
 
-    // ============================================================
-    // MOVE TASK
-    // PUT /api/v1/tasks/{taskId}/move
-    // ============================================================
+        var result = await mediator.Send(
+            command,
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+    public sealed record UpdateTaskRequest(
+        string Title,
+        string Description,
+        TaskPriority Priority,
+        DateTime? StartDate,
+        DateTime? DueDate
+    );
+        // ============================================================
+        // MOVE TASK
+        // PUT /api/v1/tasks/{taskId}/move
+        // ============================================================
 
     [HttpPut("tasks/{taskId:guid}/move")]
     public async Task<IActionResult> MoveTask(
@@ -104,4 +133,21 @@ public sealed class TaskController(IMediator mediator) : ApiController
 
         return HandleResult(result);
     }
+    [HttpPut("tasks/{taskId:guid}/assignees")]
+    public async Task<IActionResult> Assign(
+        Guid taskId,
+        [FromBody] AssignTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new AssignTaskCommand(
+            taskId,
+            request.EmployeeIds);
+
+        var result = await mediator.Send(
+            command,
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+    
 }

@@ -736,6 +736,64 @@
   },
   {
     "ContainingType": "EnterpriseTaskManagement.API.Controllers.ProjectController",
+    "Method": "GetMembersByProjectId",
+    "RelativePath": "api/v1/projects/{projectId}/members",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "projectId",
+        "Type": "System.Guid",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "EnterpriseTaskManagement.API.Controllers.ProjectController",
+    "Method": "AddMember",
+    "RelativePath": "api/v1/projects/{projectId}/members",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "projectId",
+        "Type": "System.Guid",
+        "IsRequired": true
+      },
+      {
+        "Name": "request",
+        "Type": "EnterpriseTaskManagement.Application.DTOs.AddProjectMemberRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "EnterpriseTaskManagement.API.Controllers.ProjectController",
+    "Method": "RemoveMember",
+    "RelativePath": "api/v1/projects/{projectId}/members/{userId}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "projectId",
+        "Type": "System.Guid",
+        "IsRequired": true
+      },
+      {
+        "Name": "userId",
+        "Type": "System.Guid",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "EnterpriseTaskManagement.API.Controllers.ProjectController",
     "Method": "GetProgress",
     "RelativePath": "api/v1/projects/{projectId}/progress",
     "HttpMethod": "GET",
@@ -782,6 +840,22 @@
       {
         "Name": "request",
         "Type": "EnterpriseTaskManagement.API.Controllers.ChangeStatusRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "KanbanController",
+    "Method": "GetProjectTasks",
+    "RelativePath": "api/v1/projects/{projectId}/tasks",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "projectId",
+        "Type": "System.Guid",
         "IsRequired": true
       }
     ],

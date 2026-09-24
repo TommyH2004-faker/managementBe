@@ -42,8 +42,18 @@ public sealed class ProjectRepository : IProjectRepository
 
     // ── Entity load ───────────────────────────────────────────────────────────
 
-    public Task<Project?> GetByIdAsync(Guid projectId, CancellationToken cancellationToken = default)
-        => _db.Projects.FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+   public  async Task<Project?> GetByIdAsync(
+    Guid projectId,
+    CancellationToken cancellationToken = default)
+{
+    if (projectId == Guid.Empty)
+        return null;
+
+    return await _db.Projects
+        .FirstOrDefaultAsync(
+            p => p.Id == projectId,
+            cancellationToken);
+}
 
     // ── Read — projections ────────────────────────────────────────────────────
 
@@ -196,7 +206,19 @@ public sealed class ProjectRepository : IProjectRepository
                 p.Status.ToString(),
                 p.IsActive,
                 p.CreatedAt,
-                p.UpdatedAt))
+                p.UpdatedAt,
+                   
+                // Đếm số thành viên trong dự án
+                _db.ProjectMembers.Count(pm => pm.ProjectId == p.Id),
+                
+                // Đếm tổng số task của dự án
+                _db.TaskItems.Count(t => t.ProjectId == p.Id),
+                
+                // Tính phần trăm tiến độ (Số task Done / Tổng số task)
+                _db.TaskItems.Any(t => t.ProjectId == p.Id) 
+                    ? (int)Math.Round((double)_db.TaskItems.Count(t => t.ProjectId == p.Id && t.Status == DomainTaskStatus.Done) / _db.TaskItems.Count(t => t.ProjectId == p.Id) * 100) 
+                    : 0
+            ))
             .ToListAsync(cancellationToken);
 
         return new ProjectPage
@@ -352,5 +374,13 @@ public sealed class ProjectRepository : IProjectRepository
                     x.ProjectId == projectId &&
                     x.EmployeeId == userId,
                 cancellationToken);
+    }
+        public async Task AddMemberAsync(
+        ProjectMember member,
+        CancellationToken cancellationToken)
+    {
+        await _db.ProjectMembers.AddAsync(
+            member,
+            cancellationToken);
     }
 }

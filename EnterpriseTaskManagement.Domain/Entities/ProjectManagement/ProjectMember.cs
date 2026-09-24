@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Domain.Common;
+using EnterpriseTaskManagement.Domain.Common.Interfaces;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
@@ -6,7 +7,7 @@ using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 
 namespace EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 
-public sealed class ProjectMember : BaseEntity
+public sealed class ProjectMember : BaseEntity 
 {
     private ProjectMember()
     {
@@ -45,23 +46,27 @@ public sealed class ProjectMember : BaseEntity
 
     public bool IsActive { get; private set; }
 
-    public static Result<ProjectMember> Create(
+        public static Result<ProjectMember> Create(
         Guid projectId,
-        Guid employeeId)
+        Guid userId)
     {
         if (projectId == Guid.Empty)
             return Result.Failure<ProjectMember>(
-                CommonErrors.Validation);
+                ProjectMemberErrors.InvalidProjectId);
 
-        if (employeeId == Guid.Empty)
+        if (userId == Guid.Empty)
             return Result.Failure<ProjectMember>(
-                CommonErrors.Validation);
+                ProjectMemberErrors.InvalidUserId);
 
-        return Result.Success(
-            new ProjectMember(
-                projectId,
-                employeeId,
-                DateTime.UtcNow));
+        var member = new ProjectMember
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            EmployeeId = userId,
+            IsActive = true,
+        };
+
+        return Result.Success(member);
     }
 
     public Result Remove()

@@ -2324,9 +2324,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("TaskId1")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2335,8 +2332,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TaskId");
-
-                    b.HasIndex("TaskId1");
 
                     b.ToTable("Checklists", (string)null);
                 });
@@ -2459,9 +2454,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ProjectId1")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2476,8 +2468,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("LabelId");
 
                     b.HasIndex("ProjectId");
-
-                    b.HasIndex("ProjectId1");
 
                     b.HasIndex("ProjectId", "Name")
                         .IsUnique();
@@ -2626,33 +2616,35 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskAttachment", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<string>("ContentType")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("FileName")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<long>("FileSize")
                         .HasColumnType("bigint");
 
                     b.Property<string>("FileUrl")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("OriginalFileName")
                         .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<Guid?>("TaskCommentId")
-                        .HasColumnType("uuid");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
@@ -2665,20 +2657,24 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TaskCommentId");
+                    b.HasIndex("TaskId");
 
-                    b.ToTable("TaskAttachments");
+                    b.HasIndex("UploadedBy");
+
+                    b.HasIndex("TaskId", "IsDeleted");
+
+                    b.ToTable("TaskAttachments", (string)null);
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<string>("Content")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -2687,10 +2683,14 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsEdited")
-                        .HasColumnType("boolean");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
@@ -2700,7 +2700,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("TaskComments");
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("TaskId");
+
+                    b.ToTable("TaskComments", (string)null);
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskDependency", b =>
@@ -3565,15 +3569,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Checklist", b =>
                 {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", "Task")
                         .WithMany("Checklists")
                         .HasForeignKey("TaskId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", "Task")
-                        .WithMany()
-                        .HasForeignKey("TaskId1")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -3608,15 +3606,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .WithMany("Labels")
                         .HasForeignKey("LabelId");
 
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", null)
-                        .WithMany()
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", "Project")
                         .WithMany()
-                        .HasForeignKey("ProjectId1")
+                        .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -3640,11 +3632,19 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Project");
                 });
 
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskAttachment", b =>
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskLabel", b =>
                 {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", null)
-                        .WithMany("Attachments")
-                        .HasForeignKey("TaskCommentId");
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Label", null)
+                        .WithMany()
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", b =>
@@ -3730,8 +3730,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", b =>
                 {
-                    b.Navigation("Attachments");
-
                     b.Navigation("Mentions");
                 });
 

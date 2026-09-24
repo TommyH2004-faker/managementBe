@@ -26,6 +26,8 @@ public static class ProjectMemberErrors
     public static readonly Error MemberAlreadyExists = new Error("ProjectMember.AlreadyExists", "Thành viên đã tồn tại trong dự án");
     public static readonly Error CannotRemoveProjectManager = new Error("ProjectMember.CannotRemoveManager", "Không thể loại bỏ quản lý dự án");
     public static readonly Error InvalidRole = new Error("ProjectMember.InvalidRole", "Vai trò không hợp lệ");
+    public static readonly Error InvalidProjectId = new Error("ProjectMember.InvalidProjectId", "Id dự án không hợp lệ");
+    public static readonly Error InvalidUserId = new Error("ProjectMember.InvalidUserId", "Id người dùng không hợp lệ");
 }
  
 public static class ProjectMilestoneErrors

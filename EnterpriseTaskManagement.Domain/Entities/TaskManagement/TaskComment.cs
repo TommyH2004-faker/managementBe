@@ -49,10 +49,7 @@ public sealed class TaskComment : BaseEntity
 
     public IReadOnlyCollection<CommentMention> Mentions
         => _mentions.AsReadOnly();
-    private readonly List<TaskAttachment> _attachments = new();
-
-    public IReadOnlyCollection<TaskAttachment> Attachments
-        => _attachments.AsReadOnly();
+  
     public static Result<TaskComment> Create(
         Guid taskId,
         Guid employeeId,

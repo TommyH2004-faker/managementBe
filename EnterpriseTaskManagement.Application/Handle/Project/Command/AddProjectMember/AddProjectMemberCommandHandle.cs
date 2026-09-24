@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
@@ -29,108 +30,65 @@ public sealed class AddProjectMemberCommandHandler
         AddProjectMemberCommand request,
         CancellationToken cancellationToken)
     {
-        // ============================================================
-        // 1. Validate Project
-        // ============================================================
-
-        var project = await _projectRepository.GetByIdAsync(
+        // 1. Check project exists
+        var projectExists = await _projectRepository.ExistsAsync(
             request.ProjectId,
             cancellationToken);
 
-        if (project is null)
-        {
-            return Result.Failure(
-                ProjectErrors.ProjectNotFound);
-        }
+        if (!projectExists)
+            return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        // ============================================================
-        // 2. Validate User
-        // ============================================================
-
+        // 2. Check user
         var user = await _userRepository.GetByIdAsync(
             request.UserId,
             cancellationToken);
 
         if (user is null)
-        {
-            return Result.Failure(
-                ProjectErrors.ProjectMemberUserNotFound);
-        }
+            return Result.Failure(ProjectErrors.ProjectMemberUserNotFound);
 
-        // ============================================================
-        // 3. Validate EmployeeProfile
-        // ============================================================
-
-        var employee =
-            await _employeeProfileRepository.GetByUserIdAsync(
-                request.UserId,
-                cancellationToken);
+        // 3. Check employee profile
+        var employee = await _employeeProfileRepository.GetByUserIdAsync(
+            request.UserId,
+            cancellationToken);
 
         if (employee is null)
-        {
-            return Result.Failure(
-                ProjectErrors.ProjectMemberEmployeeNotFound);
-        }
+            return Result.Failure(ProjectErrors.ProjectMemberEmployeeNotFound);
 
-        // ============================================================
-        // 4. Check existing membership
-        // ============================================================
-
-        var existingMember =
-            await _projectRepository.GetMemberAsync(
-                request.ProjectId,
-                request.UserId,
-                cancellationToken);
+        // 4. Check existing member
+        var existingMember = await _projectRepository.GetMemberAsync(
+            request.ProjectId,
+            request.UserId,
+            cancellationToken);
 
         if (existingMember is not null)
         {
-            // --------------------------------------------------------
-            // Already active
-            // --------------------------------------------------------
-
             if (existingMember.IsActive)
-            {
                 return Result.Failure(
                     ProjectErrors.ProjectMemberAlreadyExists);
-            }
-
-            // --------------------------------------------------------
-            // Previously removed -> restore
-            // --------------------------------------------------------
 
             var restoreResult = existingMember.Restore();
 
             if (restoreResult.IsFailure)
-            {
-                return Result.Failure(
-                    restoreResult.Error);
-            }
+                return Result.Failure(restoreResult.Error);
 
-            await _unitOfWork.SaveChangesAsync(
-                cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success();
         }
 
-        // ============================================================
-        // 5. Create new ProjectMember
-        // ============================================================
-
-        var memberResult = project.AddMember(
+        // 5. Create ProjectMember directly
+        var memberResult = ProjectMember.Create(
+            request.ProjectId,
             request.UserId);
 
         if (memberResult.IsFailure)
-        {
-            return Result.Failure(
-                memberResult.Error);
-        }
+            return Result.Failure(memberResult.Error);
 
-        // ============================================================
-        // 6. Save
-        // ============================================================
-
-        await _unitOfWork.SaveChangesAsync(
+        await _projectRepository.AddMemberAsync(
+            memberResult.Value,
             cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
     }

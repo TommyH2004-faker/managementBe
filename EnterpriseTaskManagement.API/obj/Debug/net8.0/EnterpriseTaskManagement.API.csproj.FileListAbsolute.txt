@@ -176,3 +176,5 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\Enterp
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\ref\EnterpriseTaskManagement.API.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\FluentValidation.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\FluentValidation.DependencyInjectionExtensions.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\CloudinaryDotNet.dll
+D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\Newtonsoft.Json.dll

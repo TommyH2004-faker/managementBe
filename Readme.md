@@ -314,8 +314,10 @@ dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API  
  dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 
   dotnet ef migrations add fixproject --startup-project ../EnterpriseTaskManagement.API 
+  dotnet ef migrations add fixcheckListnew --startup-project ../EnterpriseTaskManagement.API 
     dotnet ef migrations add fixproject22 --startup-project ../EnterpriseTaskManagement.API 
   dotnet ef migrations add fixPermission --startup-project ../EnterpriseTaskManagement.API 
+  dotnet ef migrations add fixCheckList --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add DeleteLevelPosition --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef migrations add userConfigNew --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add DeleteActiveRole --startup-project ../EnterpriseTaskManagement.API 

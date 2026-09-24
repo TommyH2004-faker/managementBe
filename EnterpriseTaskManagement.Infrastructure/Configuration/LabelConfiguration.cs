@@ -39,7 +39,7 @@ public sealed class LabelConfiguration : IEntityTypeConfiguration<Label>
             x.Name
         }).IsUnique();
 
-        builder.HasOne<Project>()
+        builder.HasOne(x => x.Project)
         .WithMany()
         .HasForeignKey(x => x.ProjectId)
         .OnDelete(DeleteBehavior.Cascade);

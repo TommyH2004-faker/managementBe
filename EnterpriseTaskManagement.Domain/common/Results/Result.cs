@@ -83,4 +83,6 @@ public class Result
 
     public static Result<T> Failure<T>(Error error)
         => new(default!, false, error);
+
+  
 }

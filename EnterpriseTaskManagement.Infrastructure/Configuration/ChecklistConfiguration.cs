@@ -28,23 +28,15 @@ public sealed class ChecklistConfiguration
 
         builder.HasIndex(x => x.TaskId);
 
-        // Ánh xạ quan hệ Task -> Checklists
+        // Task -> Checklist
         builder.HasOne(x => x.Task)
-            .WithMany("_checklists")
+            .WithMany(x => x.Checklists)
             .HasForeignKey(x => x.TaskId)
             .OnDelete(DeleteBehavior.Cascade);
 
-      // ChecklistConfiguration.cs
-
-        // Ánh xạ quan hệ giữa Checklist và ChecklistItem
-        builder.HasMany(x => x.Items)
-            .WithOne(x => x.Checklist)
-            .HasForeignKey(x => x.ChecklistId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        // Khai báo _items là backing field cho Items
+        // Checklist -> ChecklistItem
         builder.Navigation(x => x.Items)
             .HasField("_items")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
-            }
+    }
 }

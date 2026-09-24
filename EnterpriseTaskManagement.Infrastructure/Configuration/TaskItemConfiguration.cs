@@ -147,9 +147,6 @@ public sealed class TaskItemConfiguration
         // Aggregate
         // ========================
 
-        builder.HasMany(x => x.Checklists)
-            .WithOne()
-            .HasForeignKey(x => x.TaskId)
-            .OnDelete(DeleteBehavior.Cascade);
+        
     }
 }

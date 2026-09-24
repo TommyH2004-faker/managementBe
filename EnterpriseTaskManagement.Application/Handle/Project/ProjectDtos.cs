@@ -7,22 +7,28 @@ using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 namespace EnterpriseTaskManagement.Application.Features.Projects;
 
 // ─── Project Summary (dùng trong list) ───────────────────────────────────────
-public sealed record ProjectSummary(
+public record ProjectSummary(
     Guid Id,
     string Code,
     string Name,
     string Description,
-    Guid DepartmentId,
-    Guid ManagerId,
+    Guid? DepartmentId,
+    Guid? ManagerId,
     string DepartmentName,
     string ManagerName,
-    DateTime StartDate,
+    DateTime? StartDate,
     DateTime? EndDate,
     string Priority,
     string Status,
     bool IsActive,
     DateTime CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    
+    // Thêm 3 trường này vào cuối
+    int MemberCount = 0,
+    int TaskCount = 0,
+    int Progress = 0
+);
 
 // ─── Project Detail (GET /projects/{id}) ─────────────────────────────────────
 public  class ProjectDetail
