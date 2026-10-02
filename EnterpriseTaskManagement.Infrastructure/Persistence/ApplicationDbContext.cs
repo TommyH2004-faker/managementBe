@@ -48,11 +48,6 @@ public class ApplicationDbContext : DbContext
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
 
     public DbSet<Message> Messages => Set<Message>();
-    public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
-    public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
-    public DbSet<MessageMention> MessageMentions => Set<MessageMention>();
-    public DbSet<MessageDraft> MessageDrafts => Set<MessageDraft>();
-    public DbSet<MessageRead> MessageReads => Set<MessageRead>();
     public DbSet<FileAttachment> FileAttachments => Set<FileAttachment>();
     public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
     public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();

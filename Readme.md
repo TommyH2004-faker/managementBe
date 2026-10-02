@@ -296,15 +296,19 @@ dotnet ef database update --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add InitialCreate --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixKanbanNew --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add FixPermission --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixForeiginKey --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddUsernameInUser --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixConversation --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddPasswordCredentialColumns --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add RemoveRowVersion --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixConfigTask --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBase --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService2 --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixTaskComment --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add fixDb --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 

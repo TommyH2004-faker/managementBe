@@ -2,6 +2,8 @@
 using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
 
 namespace EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 
@@ -49,7 +51,7 @@ public sealed class TaskComment : BaseEntity
 
     public IReadOnlyCollection<CommentMention> Mentions
         => _mentions.AsReadOnly();
-  
+    public User User { get; private set; } = default!;
     public static Result<TaskComment> Create(
         Guid taskId,
         Guid employeeId,

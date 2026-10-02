@@ -12,7 +12,13 @@ public sealed class CreateAttachmentHandler
     private readonly ITaskAttachmentRepository _repository;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _unitOfWork;
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"
+    };
 
+    private const long MaxFileSize = 20 * 1024 * 1024;
     public CreateAttachmentHandler(
         ITaskAttachmentRepository repository,
         IFileStorageService fileStorage,
@@ -22,15 +28,19 @@ public sealed class CreateAttachmentHandler
         _fileStorage = fileStorage;
         _unitOfWork = unitOfWork;
     }
-
+    
     public async Task<Result<Guid>> Handle(
         CreateAttachmentCommand request,
         CancellationToken cancellationToken)
     {
-        if (request.FileSize <= 0)
-            return Result.Failure<Guid>(
-                CommonErrors.Validation);
+    var extension = Path.GetExtension(request.OriginalFileName);
 
+    if (request.FileSize <= 0
+        || request.FileSize > MaxFileSize
+        || !AllowedExtensions.Contains(extension))
+    {
+        return Result.Failure<Guid>(CommonErrors.Validation);
+    }
         var uploadResult =
             await _fileStorage.UploadAsync(
                 request.FileStream,

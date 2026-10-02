@@ -30,6 +30,7 @@ public sealed class GetTaskCommentsHandler
                 x.Id,
                 x.TaskId,
                 x.EmployeeId,
+                x.User.FirstName + " " + x.User.LastName,
                 x.Content,
                 x.CreatedAt,
                 x.UpdatedAt,

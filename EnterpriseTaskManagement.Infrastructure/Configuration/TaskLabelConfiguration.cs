@@ -16,38 +16,63 @@ public sealed class TaskLabelConfiguration
         builder.Property(x => x.Id)
             .ValueGeneratedNever();
 
+        // ========================
+        // Foreign Keys
+        // ========================
+
         builder.Property(x => x.TaskId)
             .IsRequired();
 
         builder.Property(x => x.LabelId)
             .IsRequired();
 
+        // ========================
+        // Properties
+        // ========================
+
         builder.Property(x => x.AssignedAt)
             .IsRequired();
 
         builder.Property(x => x.IsActive)
-            .HasDefaultValue(true);
+            .HasDefaultValue(true)
+            .IsRequired();
+
+        // ========================
+        // Indexes
+        // ========================
 
         builder.HasIndex(x => x.TaskId);
 
         builder.HasIndex(x => x.LabelId);
 
-        builder.HasIndex(x => new
-        {
-            x.TaskId,
-            x.LabelId
-        }).IsUnique();
+        // ========================
+        // TaskLabel -> TaskItem
+        // ========================
 
-        // TaskLabel -> Task
         builder.HasOne<TaskItem>()
             .WithMany()
             .HasForeignKey(x => x.TaskId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // ========================
         // TaskLabel -> Label
+        // ========================
+
         builder.HasOne<Label>()
             .WithMany()
             .HasForeignKey(x => x.LabelId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // ========================
+        // Unique Active Label
+        // ========================
+
+       builder.HasIndex(x => new
+        {
+            x.TaskId,
+            x.LabelId
+        })
+        .IsUnique()
+        .HasFilter("\"IsActive\" = true");
     }
 }

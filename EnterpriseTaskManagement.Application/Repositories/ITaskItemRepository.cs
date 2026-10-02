@@ -1,3 +1,5 @@
+using EnterpriseTaskManagement.Application.Features.Projects;
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 
 namespace EnterpriseTaskManagement.Application.Repositories;
@@ -7,11 +9,22 @@ public interface ITaskItemRepository
     Task AddAsync(
         TaskItem task,
         CancellationToken cancellationToken = default);
-
+    Task<PagedList<TaskCard>> GetAllTasksAsync(
+    int page,
+    int pageSize,
+    string? search,
+    string? status,
+    Guid? projectId,
+    Guid? assigneeId,
+    string sortBy,
+    string sortDirection,
+    CancellationToken cancellationToken = default);
     Task<TaskItem?> GetByIdAsync(
         Guid taskId,
         CancellationToken cancellationToken = default);
-
+    Task DeleteAsync(
+    TaskItem task,
+    CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(
         Guid taskId,
         CancellationToken cancellationToken = default);
@@ -32,5 +45,6 @@ public interface ITaskItemRepository
         Guid columnId,
         Guid taskId,
         int position,
+        Domain.Enums.TaskManagementEnum.TaskStatus? newStatus,
         CancellationToken cancellationToken = default);
 }

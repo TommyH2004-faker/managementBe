@@ -42,11 +42,7 @@ public sealed class TaskAssignmentConfiguration
 
         builder.HasIndex(x => x.IsActive);
 
-        // Một Task có nhiều Assignment
-        builder.HasOne<Task>()
-            .WithMany()
-            .HasForeignKey(x => x.TaskId)
-            .OnDelete(DeleteBehavior.Cascade);
+       
 
         // Không cho phép một nhân viên được assign nhiều lần
         // trong cùng một Task

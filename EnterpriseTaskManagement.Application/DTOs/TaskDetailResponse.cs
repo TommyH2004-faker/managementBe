@@ -45,4 +45,6 @@ public sealed class TaskDetailResponse
     public bool IsArchived { get; init; }
 
     public DateTime CreatedAt { get; init; }
+    public List<Guid> AssigneeIds { get; init; } = new();
+    public List<Guid> LabelIds { get; init; } = new();
 }

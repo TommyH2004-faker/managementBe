@@ -1,8 +1,10 @@
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.BoardTasks;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.AssignTaskCommand;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.DeleteTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetAllTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
@@ -85,7 +87,19 @@ public sealed class TaskController(IMediator mediator) : ApiController
 
         return HandleResult(result);
     }
+    [HttpDelete("tasks/{taskId:guid}")]
+    public async Task<IActionResult> DeleteTask(
+        Guid taskId,
+        CancellationToken cancellationToken)
+    {
+        var command = new DeleteTaskCommand(taskId);
 
+        var result = await mediator.Send(
+            command,
+            cancellationToken);
+
+        return HandleResult(result);
+    }
     /// <summary>
     /// Body cho PUT /api/v1/tasks/{taskId}/move
     /// </summary>
@@ -149,5 +163,32 @@ public sealed class TaskController(IMediator mediator) : ApiController
 
         return HandleResult(result);
     }
-    
+    [HttpGet("getalltasks")]
+    public async Task<IActionResult> GetAllTasks(
+        [FromQuery] int page,
+        [FromQuery] int pageSize,
+        [FromQuery] string? search,
+        [FromQuery] string? status,
+        [FromQuery] Guid? projectId,
+        [FromQuery] Guid? assigneeId,
+        [FromQuery] string sortBy = "CreatedAt",
+        [FromQuery] string sortDirection = "desc",
+        CancellationToken cancellationToken = default)
+    {
+        var query = new GetAllTasksQuery(
+            page,
+            pageSize,
+            search,
+            status,
+            projectId,
+            assigneeId,
+            sortBy,
+            sortDirection);
+
+        var result = await mediator.Send(
+            query,
+            cancellationToken);
+
+        return HandleResult(result);
+    }
 }

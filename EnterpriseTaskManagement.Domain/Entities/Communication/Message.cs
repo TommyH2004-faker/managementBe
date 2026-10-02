@@ -3,17 +3,18 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
 
-
 namespace EnterpriseTaskManagement.Domain.Entities.Communication;
 
 /// <summary>
-/// Tin nhắn trong cuộc hội thoại.
+/// Tin nhắn. Cố ý kế thừa BaseEntity (không phải AuditableEntity): nếu có global query filter cho ISoftDelete
+/// thì tin đã xóa sẽ biến mất khỏi lịch sử, trong khi chat cần hiển thị "Tin nhắn đã bị thu hồi".
+/// Vì vậy Message tự quản lý DeletedAt/DeletedBy và DTO phải ẩn nội dung khi IsDeleted.
+/// Không có navigation tới Conversation/Reply/collections để tránh vô tình load dữ liệu lớn;
+/// quan hệ chỉ được khai báo bằng FK trong configuration, đọc dữ liệu bằng query/projection.
 /// </summary>
 public sealed class Message : BaseEntity
 {
-    private readonly List<MessageAttachment> _attachments = new();
-
-    private readonly List<MessageRead> _reads = new();
+    public const int ContentMaxLength = 4000;
 
     private Message()
     {
@@ -23,175 +24,145 @@ public sealed class Message : BaseEntity
         Guid conversationId,
         Guid senderId,
         string content,
-        MessageType messageType)
+        MessageType messageType,
+        Guid? replyToMessageId,
+        Guid? clientMessageId)
     {
         ConversationId = conversationId;
-
         SenderId = senderId;
-
-        Content = content.Trim();
-
+        Content = content;
         MessageType = messageType;
-
+        ReplyToMessageId = replyToMessageId;
+        ClientMessageId = clientMessageId;
         SentAt = DateTime.UtcNow;
-
-        IsEdited = false;
-
-        IsDeleted = false;
     }
 
-    /// <summary>
-    /// Cuộc hội thoại.
-    /// </summary>
     public Guid ConversationId { get; private set; }
 
-    /// <summary>
-    /// Người gửi.
-    /// </summary>
+    /// <summary>User.Id của người gửi.</summary>
     public Guid SenderId { get; private set; }
 
-    /// <summary>
-    /// Nội dung.
-    /// </summary>
-    public string Content { get; private set; } = default!;
+    public string Content { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// Loại tin nhắn.
-    /// </summary>
     public MessageType MessageType { get; private set; }
 
     /// <summary>
-    /// Tin nhắn trả lời.
+    /// Id do client sinh ra cho mỗi lần gửi. Retry cùng ClientMessageId sẽ không tạo tin trùng.
     /// </summary>
+    public Guid? ClientMessageId { get; private set; }
+
+    /// <summary>Tin được trả lời (phải cùng conversation – handler kiểm tra). Chỉ đặt lúc tạo.</summary>
     public Guid? ReplyToMessageId { get; private set; }
-    public Conversation Conversation { get; private set; } = default!;
-    public Conversation Conversations { get; private set; } = default!;
-    public IReadOnlyCollection<MessageAttachment> Attachments
-    => _attachments.AsReadOnly();
 
-    public IReadOnlyCollection<MessageRead> Reads
-        => _reads.AsReadOnly();
-
-        public Message? ReplyToMessage { get; private set; }
-
-        public Message? ForwardFromMessage { get; private set; }
-    /// <summary>
-    /// Thời điểm gửi.
-    /// </summary>
     public DateTime SentAt { get; private set; }
-    public Guid? ForwardFromMessageId { get; private set; }
 
-    public Guid? ForwardFromConversationId { get; private set; }
-
-    public int ReactionCount { get; private set; }
-
-    public bool IsPinned { get; private set; }
-
-    /// <summary>
-    /// Thời điểm sửa.
-    /// </summary>
     public DateTime? EditedAt { get; private set; }
 
-    /// <summary>
-    /// Đã chỉnh sửa.
-    /// </summary>
-    public bool IsEdited { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
 
-    /// <summary>
-    /// Xóa mềm.
-    /// </summary>
-    public bool IsDeleted { get; private set; }
+    public Guid? DeletedBy { get; private set; }
 
+    // Property chỉ có getter -> EF không map (suy ra từ EditedAt/DeletedAt).
+    public bool IsEdited => EditedAt.HasValue;
 
-    private readonly List<MessageReaction> _reactions = new();
+    public bool IsDeleted => DeletedAt.HasValue;
 
-    private readonly List<MessageMention> _mentions = new();
-    public IReadOnlyCollection<MessageReaction> Reactions
-    => _reactions.AsReadOnly();
-
-    public IReadOnlyCollection<MessageMention> Mentions
-        => _mentions.AsReadOnly();
-    private readonly List<MessageDraft> _drafts = new();
-
-    public IReadOnlyCollection<MessageDraft> Drafts
-        => _drafts.AsReadOnly();
     public static Result<Message> Create(
         Guid conversationId,
         Guid senderId,
-        string content,
-        MessageType messageType)
+        string? content,
+        MessageType messageType,
+        Guid? replyToMessageId = null,
+        Guid? clientMessageId = null)
     {
-        if (conversationId == Guid.Empty)
-            return Result.Failure<Message>(
-                CommonErrors.Validation);
-
-        if (senderId == Guid.Empty)
-            return Result.Failure<Message>(
-                CommonErrors.Validation);
-
-        if (messageType == MessageType.Text &&
-            string.IsNullOrWhiteSpace(content))
+        if (conversationId == Guid.Empty ||
+            senderId == Guid.Empty ||
+            replyToMessageId == Guid.Empty ||
+            clientMessageId == Guid.Empty)
         {
-            return Result.Failure<Message>(
-                CommonErrors.Validation);
+            return Result.Failure<Message>(ChatErrors.InvalidMessage);
         }
+
+        var text = content?.Trim() ?? string.Empty;
+
+        // Text và System bắt buộc có nội dung; Image/File/Video/Audio có thể chỉ có đính kèm (content = chú thích).
+        var requiresContent =
+            messageType == MessageType.Text ||
+            messageType == MessageType.System;
+
+        if (requiresContent && text.Length == 0)
+            return Result.Failure<Message>(ChatErrors.InvalidMessage);
+
+        if (text.Length > ContentMaxLength)
+            return Result.Failure<Message>(ChatErrors.MessageTooLong);
 
         return Result.Success(
             new Message(
                 conversationId,
                 senderId,
-                content ?? string.Empty,
-                messageType));
+                text,
+                messageType,
+                replyToMessageId,
+                clientMessageId));
     }
 
     /// <summary>
-    /// Chỉnh sửa nội dung.
+    /// Tin hệ thống, ví dụ "A đã thêm B vào nhóm".
     /// </summary>
-    public Result Edit(string content)
+    public static Result<Message> CreateSystem(
+        Guid conversationId,
+        Guid actorUserId,
+        string content)
+        => Create(conversationId, actorUserId, content, MessageType.System);
+
+    /// <summary>
+    /// Sửa tin: chỉ người gửi, chỉ tin Text, chưa bị xóa.
+    /// </summary>
+    public Result Edit(Guid editorUserId, string? content)
     {
-        if (string.IsNullOrWhiteSpace(content))
-            return Result.Failure(
-                CommonErrors.Validation);
+        if (IsDeleted)
+            return Result.Failure(ChatErrors.MessageDeleted);
 
-        Content = content.Trim();
+        if (MessageType != MessageType.Text)
+            return Result.Failure(ChatErrors.MessageNotEditable);
 
+        if (editorUserId != SenderId)
+            return Result.Failure(ChatErrors.MessageNotOwned);
+
+        var text = content?.Trim() ?? string.Empty;
+
+        if (text.Length == 0)
+            return Result.Failure(ChatErrors.InvalidMessage);
+
+        if (text.Length > ContentMaxLength)
+            return Result.Failure(ChatErrors.MessageTooLong);
+
+        if (text == Content)
+            return Result.Success();
+
+        Content = text;
         EditedAt = DateTime.UtcNow;
 
-        IsEdited = true;
-
         return Result.Success();
     }
 
     /// <summary>
-    /// Trả lời tin nhắn.
+    /// Xóa mềm. Người gửi tự xóa được; người khác chỉ xóa được khi canDeleteOthers = true
+    /// (handler tính: ConversationMember.IsManager = Owner/Administrator). Nội dung được giữ để audit, DTO phải ẩn khi IsDeleted.
     /// </summary>
-    public Result Reply(Guid messageId)
+    public Result Delete(Guid deletedBy, bool canDeleteOthers)
     {
-        if (messageId == Guid.Empty)
-            return Result.Failure(
-                CommonErrors.Validation);
+        if (deletedBy == Guid.Empty)
+            return Result.Failure(ChatErrors.InvalidUser);
 
-        ReplyToMessageId = messageId;
+        if (IsDeleted)
+            return Result.Success();
 
-        return Result.Success();
-    }
+        if (deletedBy != SenderId && !canDeleteOthers)
+            return Result.Failure(ChatErrors.MessageNotOwned);
 
-    /// <summary>
-    /// Thu hồi/Xóa mềm.
-    /// </summary>
-    public Result Delete()
-    {
-        IsDeleted = true;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Khôi phục.
-    /// </summary>
-    public Result Restore()
-    {
-        IsDeleted = false;
+        DeletedAt = DateTime.UtcNow;
+        DeletedBy = deletedBy;
 
         return Result.Success();
     }

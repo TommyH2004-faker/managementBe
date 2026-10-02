@@ -13,7 +13,7 @@ public sealed class KanbanColumn : BaseEntity
     private KanbanColumn()
     {
     }
-
+ 
     private KanbanColumn(
         Guid boardId,
         string name,

@@ -5,15 +5,11 @@ namespace EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 /// </summary>
 public enum TaskPriority
 {
-    Lowest = 1,
+    
+    Low = 1,
 
-    Low = 2,
+    Medium = 2,
 
-    Medium = 3,
+    High = 3,
 
-    High = 4,
-
-    Highest = 5,
-
-    Critical = 6
 }

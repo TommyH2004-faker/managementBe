@@ -1,14 +1,17 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Command.CreateAttachment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Command.DeleteAttachment;
+using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAllAttachments;
+using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAttachmentContentQuery;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAttachments;
-using EnterpriseTaskManagement.Infrastructure.Authentication;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
+
 [Route("api/v1")]
 public sealed class TaskAttachmentController : ApiController
 {
@@ -35,8 +38,48 @@ public sealed class TaskAttachmentController : ApiController
         return HandleResult(result);
     }
 
+    [HttpGet("tasks/{taskId:guid}/attachments/{attachmentId:guid}/content")]
+    public async Task<IActionResult> GetContent(
+        Guid taskId,
+        Guid attachmentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new GetAttachmentContentQuery(taskId, attachmentId),
+            cancellationToken);
+
+        if (result.IsFailure)
+            return HandleResult(result);
+
+        var dto = result.Value;
+
+        // Không tin ContentType do client gửi lúc upload.
+        // Chỉ PDF và ảnh được hiển thị inline, còn lại ép tải về.
+        var extension = Path.GetExtension(dto.FileName).ToLowerInvariant();
+
+        var safeContentType = extension switch
+        {
+            ".pdf" => "application/pdf",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".bmp" => "image/bmp",
+            _ => null
+        };
+
+        var disposition = safeContentType is null ? "attachment" : "inline";
+
+        Response.Headers["Content-Disposition"] =
+            $"{disposition}; filename*=UTF-8''{Uri.EscapeDataString(dto.FileName)}";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Cache-Control"] = "private, no-store";
+
+        return File(dto.Content, safeContentType ?? "application/octet-stream");
+    }
+
     [HttpPost("tasks/{taskId:guid}/attachments")]
-    [RequestSizeLimit(50 * 1024 * 1024)]
+    [RequestSizeLimit(20 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
         Guid taskId,
         IFormFile file,
@@ -74,6 +117,15 @@ public sealed class TaskAttachmentController : ApiController
         var result = await _mediator.Send(
             new DeleteAttachmentCommand(id),
             cancellationToken);
+
+        return HandleResult(result);
+    }
+    [HttpGet("attachments")]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] GetAllAttachmentsQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(query, cancellationToken);
 
         return HandleResult(result);
     }

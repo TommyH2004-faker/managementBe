@@ -1,4 +1,6 @@
+using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +30,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
         CancellationToken cancellationToken = default)
     {
         return _db.TaskItems
+            .Include(x => x.Assignees)
+            .Include(x => x.TaskLabels)
             .FirstOrDefaultAsync(
                 x =>
                     x.Id == taskId &&
@@ -89,11 +93,19 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
         return (maxPosition ?? -1) + 1;
     }
+    public  Task DeleteAsync(
+    TaskItem task,
+    CancellationToken cancellationToken = default)
+{
+       _db.TaskItems.Update(task);
 
+    return Task.CompletedTask;
+}
         public async Task<TaskItem?> ReorderAsync(
         Guid columnId,
         Guid taskId,
         int position,
+        Domain.Enums.TaskManagementEnum.TaskStatus? newStatus,
         CancellationToken cancellationToken = default)
     {
         if (columnId == Guid.Empty ||
@@ -206,10 +218,24 @@ public sealed class TaskItemRepository : ITaskItemRepository
         // Handler sẽ xử lý status theo ColumnType sau.
         // =========================================================
 
+        // var moveResult = task.MoveToColumn(
+        //     columnId,
+        //     newPosition,
+        //     task.Status);
+
+        // if (moveResult.IsFailure)
+        // {
+        //     return null;
+        // }
+        // =========================================================
+// 4. Đổi column + position + status
+// Column không map ra status (Custom) thì giữ nguyên status cũ
+// =========================================================
+
         var moveResult = task.MoveToColumn(
             columnId,
             newPosition,
-            task.Status);
+            newStatus ?? task.Status);
 
         if (moveResult.IsFailure)
         {
@@ -227,4 +253,462 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
         return task;
     }
+        public async Task<PagedList<TaskCard>> GetAllTasksAsync(
+    int page,
+    int pageSize,
+    string? search,
+    string? status,
+    Guid? projectId,
+    Guid? assigneeId,
+    string sortBy,
+    string sortDirection,
+    CancellationToken cancellationToken = default)
+{
+    // =========================================================
+    // 1. NORMALIZE PAGINATION
+    // =========================================================
+
+    page = page < 1 ? 1 : page;
+    pageSize = pageSize < 1 ? 12 : pageSize;
+    pageSize = pageSize > 100 ? 100 : pageSize;
+
+
+    // =========================================================
+    // 2. BASE QUERY
+    // =========================================================
+
+    var query = _db.TaskItems
+        .AsNoTracking()
+        .Where(t => !t.IsDeleted)
+        .AsQueryable();
+
+
+    // =========================================================
+    // 3. SEARCH
+    // =========================================================
+
+    if (!string.IsNullOrWhiteSpace(search))
+    {
+        search = search.Trim();
+
+        query = query.Where(t =>
+            t.Title.Contains(search) ||
+            (t.Description != null &&
+             t.Description.Contains(search)));
+    }
+
+
+    // =========================================================
+    // 4. FILTER PROJECT
+    // =========================================================
+
+    if (projectId.HasValue)
+    {
+        query = query.Where(t =>
+            t.ProjectId == projectId.Value);
+    }
+
+
+    // =========================================================
+    // 5. FILTER STATUS
+    // =========================================================
+
+    if (!string.IsNullOrWhiteSpace(status) &&
+        Enum.TryParse<
+            EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus>(
+                status,
+                true,
+                out var parsedStatus))
+    {
+        // So sánh underlying int để tránh xung đột
+        // giữa các type TaskStatus khác nhau.
+        var statusValue = (int)parsedStatus;
+
+        query = query.Where(t =>
+            (int)t.Status == statusValue);
+    }
+
+
+    // =========================================================
+    // 6. FILTER ASSIGNEE
+    // =========================================================
+
+    if (assigneeId.HasValue)
+    {
+        query = query.Where(t =>
+            _db.TaskAssignments.Any(a =>
+                a.TaskId == t.Id &&
+                a.IsActive &&
+                a.EmployeeId == assigneeId.Value));
+    }
+
+
+    // =========================================================
+    // 7. TOTAL COUNT
+    // =========================================================
+
+    var totalCount = await query.CountAsync(
+        cancellationToken);
+
+
+    // =========================================================
+    // 8. SORT
+    // =========================================================
+
+    var descending =
+        string.Equals(
+            sortDirection,
+            "desc",
+            StringComparison.OrdinalIgnoreCase);
+
+    query = sortBy.ToLowerInvariant() switch
+    {
+        "title" => descending
+            ? query.OrderByDescending(t => t.Title)
+            : query.OrderBy(t => t.Title),
+
+        "priority" => descending
+            ? query.OrderByDescending(t => t.Priority)
+            : query.OrderBy(t => t.Priority),
+
+        "status" => descending
+            ? query.OrderByDescending(t => t.Status)
+            : query.OrderBy(t => t.Status),
+
+        "position" => descending
+            ? query.OrderByDescending(t => t.Position)
+            : query.OrderBy(t => t.Position),
+
+        "progress" => descending
+            ? query.OrderByDescending(t => t.Progress)
+            : query.OrderBy(t => t.Progress),
+
+        "duedate" => descending
+            ? query.OrderByDescending(t => t.DueDate)
+            : query.OrderBy(t => t.DueDate),
+
+        "startdate" => descending
+            ? query.OrderByDescending(t => t.StartDate)
+            : query.OrderBy(t => t.StartDate),
+
+        _ => descending
+            ? query.OrderByDescending(t => t.CreatedAt)
+            : query.OrderBy(t => t.CreatedAt)
+    };
+
+
+    // =========================================================
+    // 9. PAGINATION
+    // =========================================================
+
+    var tasks = await query
+        .Skip((page - 1) * pageSize)
+        .Take(pageSize)
+        .ToListAsync(cancellationToken);
+
+
+    // Không có task
+    if (tasks.Count == 0)
+    {
+        return PagedList<TaskCard>.Create(
+            new List<TaskCard>(),
+            page,
+            pageSize,
+            totalCount);
+    }
+
+
+    // =========================================================
+    // 10. TASK IDS
+    // =========================================================
+
+    var taskIds = tasks
+        .Select(t => t.Id)
+        .ToList();
+
+
+    // =========================================================
+    // 11. ASSIGNMENTS
+    // =========================================================
+
+    var assignments = await _db.TaskAssignments
+        .AsNoTracking()
+        .Where(a =>
+            taskIds.Contains(a.TaskId) &&
+            a.IsActive)
+        .Select(a => new
+        {
+            a.TaskId,
+            a.EmployeeId
+        })
+        .ToListAsync(cancellationToken);
+
+
+    // =========================================================
+    // 12. EMPLOYEE IDS
+    // =========================================================
+
+    var employeeIds = assignments
+        .Select(a => a.EmployeeId)
+        .Distinct()
+        .ToList();
+
+
+    // =========================================================
+    // 13. EMPLOYEE PROFILES
+    // =========================================================
+
+    var employees = await _db.EmployeeProfiles
+        .AsNoTracking()
+        .Where(e => employeeIds.Contains(e.UserId))
+        .Select(e => new
+        {
+            e.UserId,
+            e.FullName,
+        })
+        .ToListAsync(cancellationToken);
+
+    var usernames = await _db.Users
+        .AsNoTracking()
+        .Where(u => employeeIds.Contains(u.Id))
+        .Select(u => new
+        {
+            u.Id,
+            Username = u.Username.Value
+        })
+        .ToDictionaryAsync(
+            x => x.Id,
+            x => x.Username,
+            cancellationToken);
+
+
+    // =========================================================
+    // 14. LABELS
+    // =========================================================
+
+    var taskLabels = await _db.TaskLabels
+        .AsNoTracking()
+        .Where(x => taskIds.Contains(x.TaskId))
+        .Select(x => new
+        {
+            x.TaskId,
+            x.LabelId
+        })
+        .ToListAsync(cancellationToken);
+
+
+    // =========================================================
+    // 15. LABEL IDS
+    // =========================================================
+
+    var labelIds = taskLabels
+        .Select(x => x.LabelId)
+        .Distinct()
+        .ToList();
+
+
+    // =========================================================
+    // 16. LABEL INFORMATION
+    // =========================================================
+
+    var labels = await _db.Labels
+        .AsNoTracking()
+        .Where(l => labelIds.Contains(l.Id))
+        .Select(l => new
+        {
+            l.Id,
+            l.Name
+        })
+        .ToListAsync(cancellationToken);
+
+
+    // =========================================================
+    // 17. COMMENT COUNT
+    // =========================================================
+
+    var commentCounts = await _db.TaskComments
+        .AsNoTracking()
+        .Where(c => taskIds.Contains(c.TaskId))
+        .GroupBy(c => c.TaskId)
+        .Select(g => new
+        {
+            TaskId = g.Key,
+            Count = g.Count()
+        })
+        .ToDictionaryAsync(
+            x => x.TaskId,
+            x => x.Count,
+            cancellationToken);
+
+
+    // =========================================================
+    // 18. ATTACHMENT COUNT
+    // =========================================================
+
+    var attachmentCounts = await _db.TaskAttachments
+        .AsNoTracking()
+        .Where(a => taskIds.Contains(a.TaskId))
+        .GroupBy(a => a.TaskId)
+        .Select(g => new
+        {
+            TaskId = g.Key,
+            Count = g.Count()
+        })
+        .ToDictionaryAsync(
+            x => x.TaskId,
+            x => x.Count,
+            cancellationToken);
+
+
+    // =========================================================
+    // 19. LOOKUP EMPLOYEE
+    // =========================================================
+
+    var employeeLookup = employees
+        .ToDictionary(
+            x => x.UserId,
+            x => new
+            {
+                FullName = x.FullName ?? string.Empty
+            });
+
+
+    // =========================================================
+    // 20. LOOKUP LABEL
+    // =========================================================
+
+    var labelLookup = labels
+        .ToDictionary(
+            x => x.Id,
+            x => x.Name);
+
+
+    // =========================================================
+    // 21. BUILD TASK CARD
+    // =========================================================
+
+    var items = tasks
+        .Select(task =>
+        {
+            // -------------------------
+            // Assignees
+            // -------------------------
+
+            var assigneeCards = assignments
+                .Where(a => a.TaskId == task.Id)
+                .Where(a => employeeLookup.ContainsKey(a.EmployeeId))
+                .Select(a =>
+                {
+                    var employee =
+                        employeeLookup[a.EmployeeId];
+
+                    return new TaskAssigneeCard
+                    {
+                        Id = a.EmployeeId,
+                        FullName = employee.FullName,
+                        Username = usernames.TryGetValue(
+                            a.EmployeeId,
+                            out var username)
+                            ? username
+                            : string.Empty
+                    };
+                })
+                .ToList();
+
+
+            // -------------------------
+            // Labels
+            // -------------------------
+
+            var labelCards = taskLabels
+                .Where(x => x.TaskId == task.Id)
+                .Where(x => labelLookup.ContainsKey(x.LabelId))
+                .Select(x => new TaskLabelCard
+                {
+                    Id = x.LabelId,
+                    Name = labelLookup[x.LabelId]
+                })
+                .ToList();
+
+
+            // -------------------------
+            // TaskCard
+            // -------------------------
+
+            return new TaskCard
+            {
+                Id = task.Id,
+
+                ProjectId = task.ProjectId,
+
+                BoardId = task.BoardId,
+
+                ColumnId = task.ColumnId,
+
+                Title = task.Title,
+
+                Description =
+                    task.Description ?? string.Empty,
+
+                TaskType =
+                    task.TaskType.ToString(),
+
+                Priority =
+                    task.Priority.ToString(),
+
+                Status =
+                    task.Status.ToString(),
+
+                Position = task.Position,
+
+                Progress = task.Progress,
+
+                StoryPoint = task.StoryPoint,
+
+                EstimateHour = task.EstimateHour,
+
+                StartDate = task.StartDate,
+
+                DueDate = task.DueDate,
+
+                ReporterId = task.ReporterId,
+
+                ReporterName = string.Empty,
+
+                IsArchived = task.IsArchived,
+
+                CreatedAt = task.CreatedAt,
+
+                Assignees = assigneeCards,
+
+                Labels = labelCards,
+
+                CommentCount =
+                    commentCounts.TryGetValue(
+                        task.Id,
+                        out var commentCount)
+                        ? commentCount
+                        : 0,
+
+                AttachmentCount =
+                    attachmentCounts.TryGetValue(
+                        task.Id,
+                        out var attachmentCount)
+                        ? attachmentCount
+                        : 0
+            };
+        })
+        .ToList();
+
+
+    // =========================================================
+    // 22. RETURN
+    // =========================================================
+
+    return PagedList<TaskCard>.Create(
+        items,
+        page,
+        pageSize,
+        totalCount);
+}
 }

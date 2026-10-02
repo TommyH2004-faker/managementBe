@@ -48,7 +48,10 @@ public sealed class TaskCommentConfiguration
             .WithOne(x => x.TaskComment)
             .HasForeignKey(x => x.TaskCommentId)
             .OnDelete(DeleteBehavior.Cascade);
-
+        builder.HasOne(x => x.User)
+    .WithMany()
+    .HasForeignKey(x => x.EmployeeId)
+    .OnDelete(DeleteBehavior.Restrict);
         builder.Navigation(x => x.Mentions)
             .HasField("_mentions")
             .UsePropertyAccessMode(PropertyAccessMode.Field);

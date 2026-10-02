@@ -30,13 +30,26 @@ public sealed class TaskItemConfiguration
             .IsRequired();
 
         // ========================
-        // Relations
+        // Parent Task
         // ========================
 
         builder.Property(x => x.ParentTaskId);
 
+        builder.HasOne<TaskItem>()
+            .WithMany()
+            .HasForeignKey(x => x.ParentTaskId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // ========================
+        // Reporter
+        // ========================
+
         builder.Property(x => x.ReporterId)
             .IsRequired();
+
+        // ========================
+        // Milestone
+        // ========================
 
         builder.Property(x => x.MilestoneId);
 
@@ -86,7 +99,6 @@ public sealed class TaskItemConfiguration
             .HasDefaultValue(0)
             .IsRequired();
 
-        // Vị trí task trong Kanban column
         builder.Property(x => x.Position)
             .HasDefaultValue(0)
             .IsRequired();
@@ -135,18 +147,12 @@ public sealed class TaskItemConfiguration
 
         builder.HasIndex(x => x.IsDeleted);
 
-        // Quan trọng cho Kanban:
-        // lấy task của một column theo đúng thứ tự
         builder.HasIndex(x => new
         {
             x.ColumnId,
             x.Position
         });
 
-        // ========================
-        // Aggregate
-        // ========================
 
-        
     }
 }

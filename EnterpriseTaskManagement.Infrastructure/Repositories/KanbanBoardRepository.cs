@@ -213,50 +213,154 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 cancellationToken);
     }
 
+    //     public async Task<IReadOnlyList<TaskCard>> GetBoardTasksAsync(
+    //     Guid projectId,
+    //     Guid boardId,
+    //     CancellationToken cancellationToken = default)
+    // {
+    //     var tasks = await _db.TaskItems
+    //         .AsNoTracking()
+    //         .Where(t =>
+    //             t.ProjectId == projectId &&
+    //             t.BoardId == boardId &&
+    //             !t.IsArchived &&
+    //             !t.IsDeleted)
+    //         .OrderBy(t => t.ColumnId)
+    //         .ThenBy(t => t.Position)
+    //         .Select(t => new TaskCard
+    //         {
+    //             Id = t.Id,
+    //             ProjectId = t.ProjectId,
+    //             BoardId = t.BoardId,
+    //             ColumnId = t.ColumnId,
+
+    //             Title = t.Title,
+    //             Description = t.Description,
+
+    //             TaskType = t.TaskType.ToString(),
+    //             Priority = t.Priority.ToString(),
+    //             Status = t.Status.ToString(),
+
+    //             Position = t.Position,
+    //             Progress = t.Progress,
+    //             StoryPoint = t.StoryPoint,
+    //             EstimateHour = t.EstimateHour,
+
+    //             StartDate = t.StartDate,
+    //             DueDate = t.DueDate,
+
+    //             ReporterId = t.ReporterId,
+
+    //             IsArchived = t.IsArchived,
+    //             CreatedAt = t.CreatedAt,
+
+    //             Assignees = t.Assignees
+    //             .Where(a => a.IsActive)
+    //             .Select(a => new TaskAssigneeCard
+    //             {
+    //                 Id = a.EmployeeId,
+
+    //                 FullName = _db.EmployeeProfiles
+    //                     .Where(e => e.UserId == a.EmployeeId)
+    //                     .Select(e => e.FullName)
+    //                     .FirstOrDefault() ?? string.Empty,
+
+    //                 Username = _db.EmployeeProfiles
+    //                     .Where(e => e.UserId == a.EmployeeId)
+    //                     .Select(e => e.User.FullName)
+    //                     .FirstOrDefault() ?? string.Empty
+    //             })
+    //             .ToList(),
+
+    //             Labels = t.TaskLabels
+    //                 .Where(l => l.IsActive)
+    //                 .Select(l => new TaskLabelCard
+    //                 {
+    //                     Id = l.LabelId
+    //                 })
+    //                 .ToList()
+    //         })
+    //         .ToListAsync(cancellationToken);
+
+    //     return tasks;
+    // }
     public async Task<IReadOnlyList<TaskCard>> GetBoardTasksAsync(
-        Guid projectId,
-        Guid boardId,
-        CancellationToken cancellationToken = default)
-    {
-        var tasks = await _db.TaskItems
-            .AsNoTracking()
-            .Where(t =>
-                t.ProjectId == projectId &&
-                t.BoardId == boardId &&
-                !t.IsArchived &&
-                !t.IsDeleted)
-            .OrderBy(t => t.ColumnId)
-            .ThenBy(t => t.Position)
-            .Select(t => new TaskCard
+    Guid projectId,
+    Guid boardId,
+    CancellationToken cancellationToken = default)
+{
+    var tasks = await _db.TaskItems
+        .AsNoTracking()
+        .Where(t =>
+            t.ProjectId == projectId &&
+            t.BoardId == boardId &&
+            !t.IsArchived &&
+            !t.IsDeleted)
+        .OrderBy(t => t.ColumnId)
+        .ThenBy(t => t.Position)
+        .Select(t => new TaskCard
+        {
+            Id = t.Id,
+            ProjectId = t.ProjectId,
+            BoardId = t.BoardId,
+            ColumnId = t.ColumnId,
+
+            Title = t.Title,
+            Description = t.Description,
+
+            TaskType = t.TaskType.ToString(),
+            Priority = t.Priority.ToString(),
+            Status = t.Status.ToString(),
+
+            Position = t.Position,
+            Progress = t.Progress,
+            StoryPoint = t.StoryPoint,
+            EstimateHour = t.EstimateHour,
+
+            StartDate = t.StartDate,
+            DueDate = t.DueDate,
+
+            ReporterId = t.ReporterId,
+
+            IsArchived = t.IsArchived,
+            CreatedAt = t.CreatedAt,
+            Assignees = _db.TaskAssignments
+            .Where(a =>
+                a.TaskId == t.Id &&
+                a.IsActive)
+            .Select(a => new TaskAssigneeCard
             {
-                Id = t.Id,
-                ProjectId = t.ProjectId,
-                BoardId = t.BoardId,
-                ColumnId = t.ColumnId,
+                // Đây chính là Users.Id
+                Id = a.EmployeeId,
 
-                Title = t.Title,
-                Description = t.Description,
+                // EmployeeProfiles.UserId = Users.Id
+                FullName = _db.EmployeeProfiles
+                    .Where(e => e.UserId == a.EmployeeId)
+                    .Select(e => e.FullName)
+                    .FirstOrDefault() ?? string.Empty,
 
-                TaskType = t.TaskType.ToString(),
-                Priority = t.Priority.ToString(),
-                Status = t.Status.ToString(),
+                // Users.Id = TaskAssignments.EmployeeId
+                Username = _db.Users
+                .Where(u => u.Id == a.EmployeeId)
+                .Select(u => u.Username.Value)
+                .FirstOrDefault() ?? string.Empty
+                })
+                .ToList(),
 
-                Position = t.Position,
-                Progress = t.Progress,
-                StoryPoint = t.StoryPoint,
-                EstimateHour = t.EstimateHour,
+            Labels = _db.TaskLabels
+                .Where(l =>
+                    l.TaskId == t.Id &&
+                    l.IsActive)
+                .Select(l => new TaskLabelCard
+                {
+                    Id = l.LabelId
+                })
+                .ToList()
+        })
+        .ToListAsync(cancellationToken);
 
-                StartDate = t.StartDate,
-                DueDate = t.DueDate,
-
-                IsArchived = t.IsArchived,
-                CreatedAt = t.CreatedAt
-            })
-            .ToListAsync(cancellationToken);
-
-        return tasks;
-    }
-
+    return tasks;
+}
         public async Task<IReadOnlyList<TaskCard>> GetProjectTasksAsync(
         Guid projectId,
         CancellationToken cancellationToken = default)

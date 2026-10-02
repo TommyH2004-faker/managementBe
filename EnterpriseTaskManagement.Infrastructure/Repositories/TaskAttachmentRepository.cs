@@ -1,5 +1,7 @@
 
+using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -48,5 +50,69 @@ public sealed class TaskAttachmentRepository
         await _context.TaskAttachments.AddAsync(
             attachment,
             cancellationToken);
+    }
+     public async Task<PagedList<TaskAttachmentResponse>> GetPagedAsync(
+        AttachmentFilter f,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.TaskAttachments
+            .AsNoTracking()
+            .Where(a => !a.IsDeleted);
+ 
+        if (!string.IsNullOrWhiteSpace(f.Keyword))
+        {
+            var kw = f.Keyword;
+            // PostgreSQL không phân biệt hoa thường: EF.Functions.ILike(a.OriginalFileName, $"%{kw}%")
+            query = query.Where(a => a.OriginalFileName.Contains(kw));
+        }
+ 
+        if (f.TaskId.HasValue)
+            query = query.Where(a => a.TaskId == f.TaskId);
+ 
+        if (f.UploadedBy.HasValue)
+            query = query.Where(a => a.UploadedBy == f.UploadedBy);
+ 
+        if (!string.IsNullOrWhiteSpace(f.ContentType))
+        {
+            var ct = f.ContentType;
+            query = query.Where(a => a.ContentType.StartsWith(ct));
+        }
+ 
+        if (f.UploadedFrom.HasValue)
+            query = query.Where(a => a.UploadedAt >= f.UploadedFrom);
+ 
+        if (f.UploadedTo.HasValue)
+            query = query.Where(a => a.UploadedAt <= f.UploadedTo);
+ 
+        var totalCount = await query.CountAsync(cancellationToken);
+ 
+        // Sort whitelist + ThenBy Id để phân trang ổn định
+        query = (f.SortBy, f.Descending) switch
+        {
+            (AttachmentSortBy.OriginalFileName, true)  => query.OrderByDescending(a => a.OriginalFileName).ThenBy(a => a.Id),
+            (AttachmentSortBy.OriginalFileName, false) => query.OrderBy(a => a.OriginalFileName).ThenBy(a => a.Id),
+            (AttachmentSortBy.FileSize, true)          => query.OrderByDescending(a => a.FileSize).ThenBy(a => a.Id),
+            (AttachmentSortBy.FileSize, false)         => query.OrderBy(a => a.FileSize).ThenBy(a => a.Id),
+            (_, false)                                 => query.OrderBy(a => a.UploadedAt).ThenBy(a => a.Id),
+            _                                          => query.OrderByDescending(a => a.UploadedAt).ThenBy(a => a.Id)
+        };
+ 
+        var items = await query
+            .Skip((f.PageNumber - 1) * f.PageSize)
+            .Take(f.PageSize)
+            .Select(a => new TaskAttachmentResponse(
+                a.Id,
+                a.TaskId,
+                a.FileName,
+                a.OriginalFileName,
+                a.FileUrl,
+                a.ContentType,
+                a.FileSize,
+                a.UploadedBy,
+                a.UploadedAt))
+            .ToListAsync(cancellationToken);
+ 
+        return PagedList<TaskAttachmentResponse>.Create(
+            items, f.PageNumber, f.PageSize, totalCount);
     }
 }

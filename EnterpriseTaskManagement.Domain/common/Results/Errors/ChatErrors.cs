@@ -1,0 +1,94 @@
+using EnterpriseTaskManagement.Domain.Enums;
+
+namespace EnterpriseTaskManagement.Domain.Common.Results.Errors;
+
+/// <summary>
+/// Mã lỗi riêng của module Chat. API có thể map Type -> HTTP status
+/// (Validation=400, NotFound=404, Forbidden=403, Conflict=409).
+/// LƯU Ý: các giá trị ErrorType dùng ở đây là Validation, NotFound, Forbidden, Conflict.
+/// Nếu enum ErrorType của bạn đặt tên khác thì đổi lại cho khớp (chỉ cần sửa trong file này).
+/// </summary>
+public static class ChatErrors
+{
+    // ---- Validation ----
+    public static readonly Error InvalidUser =
+        new("Chat.InvalidUser", "UserId không hợp lệ.", ErrorType.Validation);
+
+    public static readonly Error CannotChatWithSelf =
+        new("Chat.CannotChatWithSelf", "Không thể tạo cuộc trò chuyện với chính mình.", ErrorType.Validation);
+
+    public static readonly Error InvalidName =
+        new("Chat.InvalidName", "Tên cuộc hội thoại không hợp lệ.", ErrorType.Validation);
+
+    public static readonly Error InvalidMembers =
+        new("Chat.InvalidMembers", "Danh sách thành viên không hợp lệ.", ErrorType.Validation);
+
+    public static readonly Error InvalidScope =
+        new("Chat.InvalidScope", "ProjectId/DepartmentId không khớp với loại cuộc hội thoại.", ErrorType.Validation);
+
+    public static readonly Error InvalidRole =
+        new("Chat.InvalidRole", "Vai trò không hợp lệ cho thao tác này.", ErrorType.Validation);
+
+    public static readonly Error TooManyMembers =
+        new("Chat.TooManyMembers", "Vượt quá số thành viên tối đa của cuộc hội thoại.", ErrorType.Validation);
+
+    public static readonly Error NotApplicableToDirect =
+        new("Chat.NotApplicableToDirect", "Thao tác không áp dụng cho chat 1-1.", ErrorType.Validation);
+
+    public static readonly Error InvalidMessage =
+        new("Chat.InvalidMessage", "Nội dung tin nhắn không hợp lệ.", ErrorType.Validation);
+
+    public static readonly Error MessageTooLong =
+        new("Chat.MessageTooLong", "Tin nhắn vượt quá độ dài cho phép.", ErrorType.Validation);
+
+    public static readonly Error ReplyTargetInvalid =
+        new("Chat.ReplyTargetInvalid", "Tin nhắn được trả lời không tồn tại hoặc không thuộc cuộc hội thoại này.", ErrorType.Validation);
+
+    public static readonly Error UsersNotFound =
+        new("Chat.UsersNotFound", "Có người dùng không tồn tại hoặc không còn hoạt động.", ErrorType.Validation);
+
+    // ---- Forbidden ----
+    public static readonly Error NotMember =
+        new("Chat.NotMember", "Bạn không phải thành viên của cuộc hội thoại này.", ErrorType.Forbidden);
+
+    public static readonly Error NotManager =
+        new("Chat.NotManager", "Chỉ Owner hoặc Administrator được thực hiện thao tác này.", ErrorType.Forbidden);
+
+    public static readonly Error OnlyOwner =
+        new("Chat.OnlyOwner", "Chỉ Owner được thực hiện thao tác này.", ErrorType.Forbidden);
+
+    public static readonly Error InsufficientRole =
+        new("Chat.InsufficientRole", "Bạn không đủ quyền với thành viên này.", ErrorType.Forbidden);
+
+    public static readonly Error CannotModifyOwner =
+        new("Chat.CannotModifyOwner", "Không thể xóa hoặc đổi vai trò của Owner (hãy chuyển quyền Owner).", ErrorType.Forbidden);
+
+    public static readonly Error MessageNotOwned =
+        new("Chat.MessageNotOwned", "Bạn không có quyền sửa/xóa tin nhắn này.", ErrorType.Forbidden);
+
+    public static readonly Error NotAllowed =
+        new("Chat.NotAllowed", "Bạn không có quyền thực hiện thao tác này.", ErrorType.Forbidden);
+
+    // ---- NotFound ----
+    public static readonly Error ConversationNotFound =
+        new("Chat.ConversationNotFound", "Không tìm thấy cuộc hội thoại.", ErrorType.NotFound);
+
+    public static readonly Error MessageNotFound =
+        new("Chat.MessageNotFound", "Không tìm thấy tin nhắn.", ErrorType.NotFound);
+
+    public static readonly Error MemberNotFound =
+        new("Chat.MemberNotFound", "Không tìm thấy thành viên.", ErrorType.NotFound);
+
+    // ---- Conflict ----
+    public static readonly Error AlreadyMember =
+        new("Chat.AlreadyMember", "Người dùng đã là thành viên.", ErrorType.Conflict);
+
+    public static readonly Error ConversationArchived =
+        new("Chat.ConversationArchived", "Cuộc hội thoại đã được lưu trữ.", ErrorType.Conflict);
+
+    public static readonly Error MessageDeleted =
+        new("Chat.MessageDeleted", "Tin nhắn đã bị xóa.", ErrorType.Conflict);
+
+    public static readonly Error MessageNotEditable =
+        new("Chat.MessageNotEditable", "Chỉ tin nhắn văn bản mới được sửa.", ErrorType.Conflict);
+}

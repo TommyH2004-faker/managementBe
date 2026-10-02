@@ -27,6 +27,9 @@ using EnterpriseTaskManagement.Infrastructure.Storages;
 using Microsoft.Extensions.Configuration;
 using EnterpriseTaskManagement.Application.Storages;
 using EnterpriseTaskManagement.Infrastructure.Repositories.TaskManagement;
+using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.API.Hubs;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -94,6 +97,17 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                context.Token = accessToken;
+            return Task.CompletedTask;
+        }
+    };
     options.TokenValidationParameters =
         new Microsoft.IdentityModel.Tokens.TokenValidationParameters
         {
@@ -127,6 +141,9 @@ builder.Services.AddScoped<ITemporaryPasswordGenerator,TemporaryPasswordGenerato
 builder.Services.AddScoped<IAuditLogger, AuditLogger>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddScoped<IChatRepository, ChatRepository>();
+builder.Services.AddScoped<IChatNotifier, ChatNotifier>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ChatUserIdProvider>();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<IUserSessionRepository, UserSessionRepository>();
 builder.Services.AddScoped<ILoginHistoryRepository, LoginHistoryRepository>();
@@ -167,6 +184,7 @@ builder.Services.AddScoped<IActivityLogRepository, ActivityLogRepository>();
 // ============================================================
 // OUTBOX
 // ============================================================
+builder.Services.AddHttpClient();
 //==================
 //Cloundinary
 //==================
@@ -207,6 +225,7 @@ builder.Services.AddControllers(options =>
 {
     options.Filters.Add<GlobalExceptionFilter>();
 });
+builder.Services.AddSignalR();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
@@ -247,4 +266,5 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat");
 app.Run();

@@ -80,9 +80,19 @@ public sealed class GetTaskDetailQueryHandler
 
             IsArchived = task.IsArchived,
 
-            CreatedAt = task.CreatedAt
-        };
+            CreatedAt = task.CreatedAt,
+              // Người được giao task
+            AssigneeIds = task.Assignees
+                .Where(a => a.IsActive)
+                .Select(a => a.EmployeeId)
+                .ToList(),
 
+            // Label của task
+            LabelIds = task.TaskLabels
+                .Where(l => l.IsActive)
+                .Select(l => l.LabelId)
+                .ToList()
+        };
         return Result.Success(response);
     }
 }

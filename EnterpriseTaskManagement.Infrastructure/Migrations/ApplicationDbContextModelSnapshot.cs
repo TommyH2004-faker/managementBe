@@ -148,10 +148,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<string>("ConversationType")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                    b.Property<int>("ConversationType")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -169,21 +167,24 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DirectKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<bool>("IsArchived")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsDeleted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("LastActivityAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LastMessageId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -204,13 +205,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationType");
-
                     b.HasIndex("DepartmentId");
 
-                    b.HasIndex("IsArchived");
-
-                    b.HasIndex("IsDeleted");
+                    b.HasIndex("DirectKey")
+                        .IsUnique();
 
                     b.HasIndex("LastActivityAt");
 
@@ -227,26 +225,17 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("InvitedBy")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsMuted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsPinned")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("JoinedAt")
                         .HasColumnType("timestamp with time zone");
@@ -260,23 +249,18 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<DateTime?>("LeftAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationId");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.HasIndex("IsActive");
-
-                    b.HasIndex("Role");
-
-                    b.HasIndex("ConversationId", "EmployeeId")
+                    b.HasIndex("ConversationId", "UserId")
                         .IsUnique();
+
+                    b.HasIndex("UserId", "IsActive");
 
                     b.ToTable("ConversationMembers", (string)null);
                 });
@@ -286,50 +270,28 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ClientMessageId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Content")
                         .IsRequired()
-                        .HasMaxLength(5000)
-                        .HasColumnType("character varying(5000)");
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ConversationsId")
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("EditedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("ForwardFromConversationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ForwardFromMessageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsDeleted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<bool>("IsEdited")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<bool>("IsPinned")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<string>("MessageType")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<int>("ReactionCount")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0);
+                    b.Property<int>("MessageType")
+                        .HasColumnType("integer");
 
                     b.Property<Guid?>("ReplyToMessageId")
                         .HasColumnType("uuid");
@@ -342,221 +304,14 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConversationId");
-
-                    b.HasIndex("ConversationsId");
-
-                    b.HasIndex("ForwardFromMessageId");
-
-                    b.HasIndex("IsDeleted");
-
-                    b.HasIndex("IsPinned");
-
-                    b.HasIndex("MessageType");
-
                     b.HasIndex("ReplyToMessageId");
 
-                    b.HasIndex("SenderId");
+                    b.HasIndex("ConversationId", "SentAt");
 
-                    b.HasIndex("SentAt");
+                    b.HasIndex("ConversationId", "SenderId", "ClientMessageId")
+                        .IsUnique();
 
                     b.ToTable("Messages", (string)null);
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageAttachment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ContentType")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<TimeSpan?>("Duration")
-                        .HasColumnType("interval");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
-                    b.Property<long>("FileSize")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("FileUrl")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<int?>("Height")
-                        .HasColumnType("integer");
-
-                    b.Property<bool>("IsDeleted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false);
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("OriginalFileName")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
-                    b.Property<string>("ThumbnailUrl")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<DateTime>("UploadedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("UploadedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("Width")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ContentType");
-
-                    b.HasIndex("IsDeleted");
-
-                    b.HasIndex("MessageId");
-
-                    b.HasIndex("UploadedAt");
-
-                    b.HasIndex("UploadedBy");
-
-                    b.ToTable("MessageAttachments", (string)null);
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageDraft", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasMaxLength(5000)
-                        .HasColumnType("character varying(5000)");
-
-                    b.Property<Guid>("ConversationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("LastModifiedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ConversationId");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.HasIndex("LastModifiedAt");
-
-                    b.HasIndex("MessageId");
-
-                    b.HasIndex("ConversationId", "EmployeeId");
-
-                    b.ToTable("MessageDrafts", (string)null);
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageMention", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("MentionedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("MentionedEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MentionedAt");
-
-                    b.HasIndex("MentionedEmployeeId");
-
-                    b.HasIndex("MessageId");
-
-                    b.HasIndex("MessageId", "MentionedEmployeeId")
-                        .IsUnique();
-
-                    b.ToTable("MessageMentions", (string)null);
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageReaction", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("ReactedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("ReactionType")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.HasIndex("MessageId");
-
-                    b.HasIndex("ReactedAt");
-
-                    b.HasIndex("ReactionType");
-
-                    b.HasIndex("MessageId", "EmployeeId")
-                        .IsUnique();
-
-                    b.ToTable("MessageReactions", (string)null);
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageRead", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("DeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsRead")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("MessageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ReadAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MessageId");
-
-                    b.ToTable("MessageReads");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.FileManagement.FileAttachment", b =>
@@ -2594,6 +2349,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("TaskItemId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UnassignedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2606,6 +2364,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("IsActive");
 
                     b.HasIndex("TaskId");
+
+                    b.HasIndex("TaskItemId");
 
                     b.HasIndex("TaskId", "EmployeeId")
                         .IsUnique();
@@ -2942,14 +2702,20 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("TaskItemId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LabelId");
 
                     b.HasIndex("TaskId");
 
+                    b.HasIndex("TaskItemId");
+
                     b.HasIndex("TaskId", "LabelId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsActive\" = true");
 
                     b.ToTable("TaskLabels", (string)null);
                 });
@@ -3088,117 +2854,25 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.ConversationMember", b =>
                 {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", "Conversation")
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", null)
                         .WithMany("Members")
                         .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.EmployeeProfile", "Employee")
-                        .WithMany()
-                        .HasForeignKey("EmployeeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Conversation");
-
-                    b.Navigation("Employee");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Message", b =>
                 {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", "Conversation")
-                        .WithMany("Messages")
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", null)
+                        .WithMany()
                         .HasForeignKey("ConversationId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", "Conversations")
-                        .WithMany()
-                        .HasForeignKey("ConversationsId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "ForwardFromMessage")
-                        .WithMany()
-                        .HasForeignKey("ForwardFromMessageId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "ReplyToMessage")
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", null)
                         .WithMany()
                         .HasForeignKey("ReplyToMessageId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.Navigation("Conversation");
-
-                    b.Navigation("Conversations");
-
-                    b.Navigation("ForwardFromMessage");
-
-                    b.Navigation("ReplyToMessage");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageAttachment", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
-                        .WithMany("Attachments")
-                        .HasForeignKey("MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Message");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageDraft", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", "Conversation")
-                        .WithMany("Drafts")
-                        .HasForeignKey("ConversationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
-                        .WithMany("Drafts")
-                        .HasForeignKey("MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Conversation");
-
-                    b.Navigation("Message");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageMention", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
-                        .WithMany("Mentions")
-                        .HasForeignKey("MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Message");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageReaction", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
-                        .WithMany("Reactions")
-                        .HasForeignKey("MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Message");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageRead", b =>
-                {
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
-                        .WithMany("Reads")
-                        .HasForeignKey("MessageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Message");
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.FileManagement.FileAttachment", b =>
@@ -3632,6 +3306,32 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskAssignment", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
+                        .WithMany("Assignees")
+                        .HasForeignKey("TaskItemId");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("ParentTaskId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskLabel", b =>
                 {
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Label", null)
@@ -3645,28 +3345,15 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
+                        .WithMany("TaskLabels")
+                        .HasForeignKey("TaskItemId");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", b =>
                 {
-                    b.Navigation("Drafts");
-
                     b.Navigation("Members");
-
-                    b.Navigation("Messages");
-                });
-
-            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Message", b =>
-                {
-                    b.Navigation("Attachments");
-
-                    b.Navigation("Drafts");
-
-                    b.Navigation("Mentions");
-
-                    b.Navigation("Reactions");
-
-                    b.Navigation("Reads");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Identity.Permission", b =>
@@ -3735,7 +3422,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", b =>
                 {
+                    b.Navigation("Assignees");
+
                     b.Navigation("Checklists");
+
+                    b.Navigation("TaskLabels");
                 });
 #pragma warning restore 612, 618
         }

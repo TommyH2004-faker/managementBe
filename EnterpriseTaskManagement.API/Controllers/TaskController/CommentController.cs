@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.API.Controllers;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.CreateComment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.DeleteComment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.UpdateComment;
@@ -10,10 +11,12 @@ using Microsoft.AspNetCore.Mvc;
 public class CommentController : ApiController
 {
     private readonly IMediator _mediator;
+    private readonly ICurrentUser _currentUser;
 
-    public CommentController(IMediator mediator)
+    public CommentController(IMediator mediator, ICurrentUser currentUser)
     {
         _mediator = mediator;
+        _currentUser = currentUser;
     }
 
     [HttpGet("tasks/{taskId:guid}/comments")]
@@ -28,16 +31,23 @@ public class CommentController : ApiController
         return HandleResult(result);
     }
 
-    [HttpPost("tasks/{taskId:guid}/comments")]
+  [HttpPost("tasks/{taskId:guid}/comments")]
     public async Task<IActionResult> Create(
         Guid taskId,
         [FromBody] CreateCommentRequest request,
         CancellationToken cancellationToken)
     {
+        var employeeId = _currentUser.UserId;
+
+        if (employeeId is null)
+        {
+            return Unauthorized();
+        }
+
         var result = await _mediator.Send(
             new CreateCommentCommand(
                 taskId,
-                request.EmployeeId,
+                employeeId.Value,
                 request.Content),
             cancellationToken);
 
@@ -72,7 +82,6 @@ public class CommentController : ApiController
     }
 
 public sealed record CreateCommentRequest(
-    Guid EmployeeId,
     string Content);
 
 public sealed record UpdateCommentRequest(

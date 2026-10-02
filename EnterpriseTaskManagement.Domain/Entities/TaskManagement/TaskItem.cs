@@ -143,7 +143,13 @@ public sealed class TaskItem : AggregateRoot
 
     public IReadOnlyCollection<Checklist> Checklists
         => _checklists.AsReadOnly();
+    private readonly List<TaskAssignment> _assignees = new();
+    public IReadOnlyCollection<TaskAssignment> Assignees
+        => _assignees.AsReadOnly();
+    private readonly List<TaskLabel> _taskLabels = new();
 
+    public IReadOnlyCollection<TaskLabel> TaskLabels
+        => _taskLabels.AsReadOnly();
         public static Result<TaskItem> Create(
         Guid projectId,
         Guid boardId,
@@ -206,7 +212,75 @@ public sealed class TaskItem : AggregateRoot
 
         return Result.Success();
     }
-    public Result Update(
+    public Result AddAssignee(Guid employeeId, Guid assignedBy)
+{
+    if (employeeId == Guid.Empty)
+        return Result.Failure(CommonErrors.Validation);
+
+    if (assignedBy == Guid.Empty)
+        return Result.Failure(CommonErrors.Validation);
+
+    // Tìm assignment đã tồn tại của nhân viên này
+    var existingAssignment = _assignees
+        .FirstOrDefault(a => a.EmployeeId == employeeId);
+
+    // Đã tồn tại
+    if (existingAssignment != null)
+    {
+        // Đang active -> không làm gì
+        if (existingAssignment.IsActive)
+            return Result.Success();
+
+        // Đã bị remove -> khôi phục assignment cũ
+        return existingAssignment.Restore();
+    }
+
+    // Chưa từng được assign -> tạo mới
+    var assignmentResult = TaskAssignment.Create(
+        this.Id,
+        employeeId,
+        assignedBy);
+
+    if (assignmentResult.IsFailure)
+        return Result.Failure(assignmentResult.Error);
+
+    _assignees.Add(assignmentResult.Value!);
+
+    return Result.Success();
+}
+public Result AddLabel(Guid labelId)
+{
+    if (labelId == Guid.Empty)
+        return Result.Failure(CommonErrors.Validation);
+
+    // Tìm label đã từng được gắn vào task
+    var existingLabel = _taskLabels
+        .FirstOrDefault(x => x.LabelId == labelId);
+
+    // Đã tồn tại
+    if (existingLabel != null)
+    {
+        // Đang active -> không làm gì
+        if (existingLabel.IsActive)
+            return Result.Success();
+
+        // Đã bị remove -> khôi phục label cũ
+        return existingLabel.Restore();
+    }
+
+    // Chưa từng có -> tạo mới
+    var taskLabelResult = TaskLabel.Create(
+        this.Id,
+        labelId);
+
+    if (taskLabelResult.IsFailure)
+        return Result.Failure(taskLabelResult.Error);
+
+    _taskLabels.Add(taskLabelResult.Value!);
+
+    return Result.Success();
+}
+public Result Update(
         string title,
         string description)
     {
@@ -227,48 +301,72 @@ public sealed class TaskItem : AggregateRoot
         return Result.Success();
     }
 
-    public Result ChangeStatus(Enums.TaskManagementEnum.TaskStatus status)
+  public Result ChangeStatus(Enums.TaskManagementEnum.TaskStatus status)
+{
+    return ApplyStatus(status);
+}
+private Result ApplyStatus(Enums.TaskManagementEnum.TaskStatus status)
+{
+    Status = status;
+
+    Progress = status switch
     {
-        Status = status;
+        Enums.TaskManagementEnum.TaskStatus.Todo       => 0,
+        Enums.TaskManagementEnum.TaskStatus.InProgress => 25,
+        Enums.TaskManagementEnum.TaskStatus.Review     => 50,
+        Enums.TaskManagementEnum.TaskStatus.Done       => 100,
+        _                                              => Progress
+    };
 
-        if(status == Enums.TaskManagementEnum.TaskStatus.Done)
-        {
-            Progress = 100;
+    CompletedDate = status == Enums.TaskManagementEnum.TaskStatus.Done
+        ? CompletedDate ?? DateTime.UtcNow
+        : null;
 
-            CompletedDate = DateTime.UtcNow;
-        }
+    return Result.Success();
+}
+    // public Result MoveToColumn(
+    //     Guid columnId,
+    //     int position,
+    //     Enums.TaskManagementEnum.TaskStatus status)
+    // {
+    //     if (columnId == Guid.Empty)
+    //         return Result.Failure(CommonErrors.Validation);
 
-        return Result.Success();
-    }
+    //     if (position < 0)
+    //         return Result.Failure(CommonErrors.Validation);
 
+    //     ColumnId = columnId;
+    //     Position = position;
+    //     Status = status;
+
+    //     if (status == Enums.TaskManagementEnum.TaskStatus.Done)
+    //     {
+    //         Progress = 100;
+    //         CompletedDate = DateTime.UtcNow;
+    //     }
+    //     else
+    //     {
+    //         CompletedDate = null;
+    //     }
+
+    //     return Result.Success();
+    // }
     public Result MoveToColumn(
-        Guid columnId,
-        int position,
-        Enums.TaskManagementEnum.TaskStatus status)
-    {
-        if (columnId == Guid.Empty)
-            return Result.Failure(CommonErrors.Validation);
+    Guid columnId,
+    int position,
+    Enums.TaskManagementEnum.TaskStatus status)
+{
+    if (columnId == Guid.Empty)
+        return Result.Failure(CommonErrors.Validation);
 
-        if (position < 0)
-            return Result.Failure(CommonErrors.Validation);
+    if (position < 0)
+        return Result.Failure(CommonErrors.Validation);
 
-        ColumnId = columnId;
-        Position = position;
-        Status = status;
+    ColumnId = columnId;
+    Position = position;
 
-        if (status == Enums.TaskManagementEnum.TaskStatus.Done)
-        {
-            Progress = 100;
-            CompletedDate = DateTime.UtcNow;
-        }
-        else
-        {
-            CompletedDate = null;
-        }
-
-        return Result.Success();
-    }
-
+    return ApplyStatus(status);
+}
     public Result SetPosition(int position)
     {
         if (position < 0)

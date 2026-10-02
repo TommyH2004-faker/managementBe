@@ -191,10 +191,19 @@ public sealed class CreateTaskCommandHandler
         };
 
         // =========================================================
+        // 11.5. FIX: Ép kiểu DateTime sang UTC cho PostgreSQL
+        // =========================================================
+
+        DateTime? startDateUtc = request.StartDate.HasValue 
+            ? DateTime.SpecifyKind(request.StartDate.Value, DateTimeKind.Utc) 
+            : null;
+
+        DateTime? dueDateUtc = request.DueDate.HasValue 
+            ? DateTime.SpecifyKind(request.DueDate.Value, DateTimeKind.Utc) 
+            : null;
+
+        // =========================================================
         // 12. Tạo Task
-        //
-        // ReporterId lấy từ JWT
-        // StartDate / DueDate lấy từ request
         // =========================================================
 
         var taskResult = TaskItem.Create(
@@ -206,8 +215,8 @@ public sealed class CreateTaskCommandHandler
             request.TaskType,
             request.Priority,
             reporterId,
-            request.StartDate,
-            request.DueDate);
+            startDateUtc,
+            dueDateUtc);
 
         if (taskResult.IsFailure)
         {
@@ -224,24 +233,6 @@ public sealed class CreateTaskCommandHandler
         _logger.LogInformation(
             "[CREATE TASK] ReporterId = {ReporterId}",
             reporterId);
-
-        _logger.LogInformation(
-            "[CREATE TASK] StartDate = {StartDate}, Kind = {Kind}",
-            request.StartDate,
-            request.StartDate?.Kind);
-
-        _logger.LogInformation(
-            "[CREATE TASK] DueDate = {DueDate}, Kind = {Kind}",
-            request.DueDate,
-            request.DueDate?.Kind);
-
-        _logger.LogInformation(
-            "[CREATE TASK] StoryPoint = {StoryPoint}",
-            request.StoryPoint);
-
-        _logger.LogInformation(
-            "[CREATE TASK] EstimateHour = {EstimateHour}",
-            request.EstimateHour);
 
         // =========================================================
         // 14. Set Story Point
@@ -294,6 +285,37 @@ public sealed class CreateTaskCommandHandler
             return Result.Failure<TaskCard>(
                 statusResult.Error);
         }
+        // =========================================================
+        // 18. Add Assignees
+        // =========================================================
+
+        foreach (var employeeId in request.AssigneeIds ?? Array.Empty<Guid>())
+        {
+            var assigneeResult = task.AddAssignee(
+                employeeId,
+                reporterId);
+
+            if (assigneeResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(
+                    assigneeResult.Error);
+            }
+        }
+
+        // =========================================================
+        // 19. Add Labels
+        // =========================================================
+
+        foreach (var labelId in request.LabelIds ?? Array.Empty<Guid>())
+        {
+            var labelResult = task.AddLabel(labelId);
+
+            if (labelResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(
+                    labelResult.Error);
+            }
+        }
 
         // =========================================================
         // 18. Add Task
@@ -307,18 +329,7 @@ public sealed class CreateTaskCommandHandler
         // 19. Save Database
         // =========================================================
 
-        _logger.LogInformation(
-            "[CREATE TASK] Before Save");
-        
-        _logger.LogInformation(
-            "[CREATE TASK] StartDate = {StartDate}, Kind = {Kind}",
-            task.StartDate,
-            task.StartDate?.Kind);
-
-        _logger.LogInformation(
-            "[CREATE TASK] DueDate = {DueDate}, Kind = {Kind}",
-            task.DueDate,
-            task.DueDate?.Kind);
+        _logger.LogInformation("[CREATE TASK] Before Save");
 
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
@@ -330,29 +341,21 @@ public sealed class CreateTaskCommandHandler
         var result = new TaskCard
         {
             Id = task.Id,
-
             ProjectId = task.ProjectId,
             BoardId = task.BoardId,
             ColumnId = task.ColumnId,
-
             Title = task.Title,
             Description = task.Description,
-
             TaskType = task.TaskType.ToString(),
             Priority = task.Priority.ToString(),
             Status = task.Status.ToString(),
-
             Position = task.Position,
             Progress = task.Progress,
-
             StoryPoint = task.StoryPoint,
             EstimateHour = task.EstimateHour,
-
             StartDate = task.StartDate,
             DueDate = task.DueDate,
-
             ReporterId = reporterId,
-
             IsArchived = task.IsArchived,
             CreatedAt = task.CreatedAt
         };

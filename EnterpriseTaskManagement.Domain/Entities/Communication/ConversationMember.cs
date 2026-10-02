@@ -1,15 +1,14 @@
-
 using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
-
 
 namespace EnterpriseTaskManagement.Domain.Entities.Communication;
 
 /// <summary>
-/// Thành viên của cuộc hội thoại.
+/// Thành viên của cuộc hội thoại. Đây là nơi duy nhất xác định "ai thuộc conversation".
+/// UserId = User.Id = EmployeeProfile.UserId = JWT sub.
+/// Tên/avatar/phòng ban lấy bằng cách join EmployeeProfile theo UserId (không đặt navigation ở đây).
 /// </summary>
 public sealed class ConversationMember : BaseEntity
 {
@@ -19,134 +18,103 @@ public sealed class ConversationMember : BaseEntity
 
     private ConversationMember(
         Guid conversationId,
-        Guid employeeId,
+        Guid userId,
         ConversationMemberRole role,
         Guid invitedBy)
     {
         ConversationId = conversationId;
-
-        EmployeeId = employeeId;
-
+        UserId = userId;
         Role = role;
-
         InvitedBy = invitedBy;
-
         JoinedAt = DateTime.UtcNow;
-
-        IsMuted = false;
-
-        IsPinned = false;
-
         IsActive = true;
+        IsMuted = false;
+        IsPinned = false;
     }
 
-    /// <summary>
-    /// Cuộc hội thoại.
-    /// </summary>
     public Guid ConversationId { get; private set; }
 
-    /// <summary>
-    /// Nhân viên tham gia.
-    /// </summary>
-    public Guid EmployeeId { get; private set; }
-    public EmployeeProfile Employee { get; private set; } = default!;
-    /// <summary>
-    /// Vai trò.
-    /// </summary>
+    /// <summary>User.Id của người tham gia.</summary>
+    public Guid UserId { get; private set; }
+
     public ConversationMemberRole Role { get; private set; }
 
-    /// <summary>
-    /// Người mời.
-    /// </summary>
+    /// <summary>Người mời (người tạo group tự mời chính mình).</summary>
     public Guid InvitedBy { get; private set; }
-    public Conversation Conversation { get; private set; } = default!;
+
     /// <summary>
-    /// Thời điểm tham gia.
+    /// Thời điểm vào nhóm. Quy ước: chỉ thấy tin có SentAt >= JoinedAt.
     /// </summary>
     public DateTime JoinedAt { get; private set; }
 
-    /// <summary>
-    /// Rời nhóm lúc.
-    /// </summary>
     public DateTime? LeftAt { get; private set; }
 
+    public bool IsActive { get; private set; }
+
     /// <summary>
-    /// Tắt thông báo.
-    /// </summary>
-    public bool IsMuted { get; private set; }
-    /// <summary>
-    /// Thời điểm đọc cuối cùng.
+    /// SentAt của tin nhắn đọc cuối cùng (KHÔNG phải thời điểm bấm đọc).
+    /// Dùng để tính unread: SentAt > COALESCE(LastReadAt, JoinedAt).
     /// </summary>
     public DateTime? LastReadAt { get; private set; }
-    /// <summary>
-    /// Tin nhắn đọc cuối cùng.
-    /// </summary>
+
     public Guid? LastReadMessageId { get; private set; }
 
+    public bool IsMuted { get; private set; }
 
-
-
-    /// <summary>
-    /// Ghim cuộc hội thoại.
-    /// </summary>
     public bool IsPinned { get; private set; }
 
     /// <summary>
-    /// Còn trong cuộc hội thoại.
+    /// Owner hoặc Administrator. Property chỉ có getter nên EF không map.
+    /// Handler có thể dùng để quyết định canDeleteOthers khi xóa tin mà không cần load cả aggregate.
     /// </summary>
-    public bool IsActive { get; private set; }
+    public bool IsManager =>
+        Role == ConversationMemberRole.Owner ||
+        Role == ConversationMemberRole.Administrator;
 
-    public static Result<ConversationMember> Create(
+    /// <summary>
+    /// Chỉ Conversation (aggregate root) được tạo member.
+    /// </summary>
+    internal static Result<ConversationMember> Create(
         Guid conversationId,
-        Guid employeeId,
+        Guid userId,
         ConversationMemberRole role,
         Guid invitedBy)
     {
-        if (conversationId == Guid.Empty)
-            return Result.Failure<ConversationMember>(
-                CommonErrors.Validation);
-
-        if (employeeId == Guid.Empty)
-            return Result.Failure<ConversationMember>(
-                CommonErrors.Validation);
-
-        if (invitedBy == Guid.Empty)
-            return Result.Failure<ConversationMember>(
-                CommonErrors.Validation);
+        if (conversationId == Guid.Empty ||
+            userId == Guid.Empty ||
+            invitedBy == Guid.Empty)
+        {
+            return Result.Failure<ConversationMember>(ChatErrors.InvalidUser);
+        }
 
         return Result.Success(
-            new ConversationMember(
-                conversationId,
-                employeeId,
-                role,
-                invitedBy));
+            new ConversationMember(conversationId, userId, role, invitedBy));
     }
 
-    /// <summary>
-    /// Thay đổi vai trò.
-    /// </summary>
-    public Result ChangeRole(
-        ConversationMemberRole role)
+    internal Result ChangeRole(ConversationMemberRole role)
     {
         Role = role;
 
         return Result.Success();
     }
+
     /// <summary>
-    ///     Cập nhật tin nhắn đọc cuối cùng.
+    /// Đánh dấu đã đọc đến tin có SentAt = messageSentAt. Chỉ cho tiến lên, không lùi.
     /// </summary>
-    /// <param name="messageId"></param>
-    /// <returns></returns>
-    public Result UpdateLastRead(Guid messageId)
+    public Result UpdateLastRead(Guid messageId, DateTime messageSentAt)
     {
+        if (messageId == Guid.Empty)
+            return Result.Failure(ChatErrors.InvalidMessage);
+
+        if (LastReadAt.HasValue && messageSentAt <= LastReadAt.Value)
+            return Result.Success(); // không lùi
+
         LastReadMessageId = messageId;
-        LastReadAt = DateTime.UtcNow;
+        LastReadAt = messageSentAt;
 
         return Result.Success();
     }
-    /// <summary>
-    /// Tắt/Bật thông báo.
-    /// </summary>
+
     public Result SetMuted(bool muted)
     {
         IsMuted = muted;
@@ -154,9 +122,6 @@ public sealed class ConversationMember : BaseEntity
         return Result.Success();
     }
 
-    /// <summary>
-    /// Ghim/Bỏ ghim.
-    /// </summary>
     public Result SetPinned(bool pinned)
     {
         IsPinned = pinned;
@@ -164,26 +129,31 @@ public sealed class ConversationMember : BaseEntity
         return Result.Success();
     }
 
-    /// <summary>
-    /// Rời cuộc hội thoại.
-    /// </summary>
-    public Result Leave()
+    internal Result Leave()
     {
-        IsActive = false;
+        if (!IsActive)
+            return Result.Failure(ChatErrors.NotMember);
 
+        IsActive = false;
         LeftAt = DateTime.UtcNow;
 
         return Result.Success();
     }
 
     /// <summary>
-    /// Tham gia lại.
+    /// Vào lại nhóm: reset JoinedAt và trạng thái đọc, quay về vai trò Member.
     /// </summary>
-    public Result Rejoin()
+    internal Result Rejoin()
     {
-        IsActive = true;
+        if (IsActive)
+            return Result.Failure(ChatErrors.AlreadyMember);
 
+        IsActive = true;
         LeftAt = null;
+        JoinedAt = DateTime.UtcNow;
+        Role = ConversationMemberRole.Member;
+        LastReadAt = null;
+        LastReadMessageId = null;
 
         return Result.Success();
     }
