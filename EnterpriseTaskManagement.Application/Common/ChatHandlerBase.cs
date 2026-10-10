@@ -1,0 +1,103 @@
+
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Features.ConversationChat.Queries.GetMessageQuery;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.Communication;
+using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
+
+namespace EnterpriseTaskManagement.Application.Common;
+
+public abstract class ChatHandlerBase
+{
+    protected readonly IChatRepository Chats;
+    protected readonly ICurrentUser CurrentUser;
+    protected readonly IUnitOfWork UnitOfWork;
+
+    protected ChatHandlerBase(
+        IChatRepository chats,
+        ICurrentUser currentUser,
+        IUnitOfWork unitOfWork)
+    {
+        Chats = chats;
+        CurrentUser = currentUser;
+        UnitOfWork = unitOfWork;
+    }
+
+    protected Guid UserId => CurrentUser.UserId ?? Guid.Empty;
+
+    protected async Task<ConversationDetail> ToDetailAsync(
+        Conversation conversation,
+        Guid viewerUserId,
+        CancellationToken cancellationToken)
+    {
+        // Lấy tên cuộc trò chuyện.
+        // Với chat trực tiếp, hiển thị tên người còn lại.
+        var name = conversation.ConversationType == ConversationType.Direct
+            ? await Chats.GetOtherMemberNameAsync(
+                conversation.Id,
+                viewerUserId,
+                cancellationToken) ?? conversation.Name
+            : conversation.Name;
+
+        // Lấy danh sách ID thành viên trong cuộc trò chuyện.
+        var memberUserIds = conversation.Members
+            .Select(member => member.UserId)
+            .Distinct()
+            .ToArray();
+
+        // Lấy tên tất cả thành viên trong một lần gọi repository.
+        var userNames = await Chats.GetUserNamesAsync(
+            memberUserIds,
+            cancellationToken);
+
+        return new ConversationDetail(
+            conversation.Id,
+            name,
+            conversation.ConversationType,
+            conversation.ProjectId,
+            conversation.DepartmentId,
+            conversation.Description,
+            conversation.AvatarUrl,
+            conversation.LastActivityAt,
+            conversation.Members
+                .Select(member =>
+                {
+                    var fullName = userNames.TryGetValue(
+                        member.UserId,
+                        out var resolvedName)
+                        && !string.IsNullOrWhiteSpace(resolvedName)
+                            ? resolvedName
+                            : "Thành viên";
+
+                    return new ConversationMemberDetail(
+                        member.UserId,
+                        fullName,
+                        member.Role,
+                        member.IsActive,
+                        member.JoinedAt,
+                        member.IsMuted,
+                        member.IsPinned);
+                })
+                .ToList());
+    }
+
+    protected static MessageListItem ToMessageItem(Message message)
+        => new(
+            message.Id,
+            message.SenderId,
+            message.IsDeleted ? null : message.Content,
+            (int)message.MessageType,
+            message.ClientMessageId,
+            message.ReplyToMessageId,
+            message.SentAt,
+            message.EditedAt,
+            message.IsDeleted,
+            null,
+            Array.Empty<MessageReactionItem>());
+
+    protected static Result<T> InvalidUser<T>()
+        => Result.Failure<T>(ChatErrors.InvalidUser);
+}

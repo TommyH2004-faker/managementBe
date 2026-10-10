@@ -83,7 +83,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<TaskHistory> TaskHistories => Set<TaskHistory>();
     public DbSet<TaskItem> TaskItems => Set<TaskItem>();
     public DbSet<TaskTag> TaskTags => Set<TaskTag>();
-
+    public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
+    public DbSet<MessageMention> MessageMentions => Set<MessageMention>();
+    public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
     public DbSet<TaskWatcher> TaskWatchers => Set<TaskWatcher>();
     public DbSet<WorkLog> WorkLogs => Set<WorkLog>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)

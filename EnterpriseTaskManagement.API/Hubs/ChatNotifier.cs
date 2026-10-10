@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Repositories;
 using Microsoft.AspNetCore.SignalR;
 
 namespace EnterpriseTaskManagement.API.Hubs;

@@ -48,7 +48,9 @@ public sealed class ConversationMember : BaseEntity
     public DateTime JoinedAt { get; private set; }
 
     public DateTime? LeftAt { get; private set; }
+    public bool IsHidden { get; private set; } = false;
 
+    public DateTime? HiddenAt { get; private set; }
     public bool IsActive { get; private set; }
 
     /// <summary>
@@ -128,7 +130,17 @@ public sealed class ConversationMember : BaseEntity
 
         return Result.Success();
     }
+        public void Hide()
+    {
+        IsHidden = true;
+        HiddenAt = DateTime.UtcNow;
+    }
 
+    public void Unhide()
+    {
+        IsHidden = false;
+        HiddenAt = null;
+    }
     internal Result Leave()
     {
         if (!IsActive)

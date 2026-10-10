@@ -180,7 +180,9 @@ builder.Services.AddScoped<ITaskCommentRepository, TaskCommentRepository>();
 builder.Services.AddScoped<ITaskAttachmentRepository, TaskAttachmentRepository>();
 builder.Services.AddScoped<ITaskLabelRepository, TaskLabelRepository>();
 builder.Services.AddScoped<IActivityLogRepository, ActivityLogRepository>();
-
+builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
+builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
+builder.Services.AddScoped<INotificationNotifier, NotificationNotifier>();
 // ============================================================
 // OUTBOX
 // ============================================================

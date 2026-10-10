@@ -91,4 +91,12 @@ public static class ChatErrors
 
     public static readonly Error MessageNotEditable =
         new("Chat.MessageNotEditable", "Chỉ tin nhắn văn bản mới được sửa.", ErrorType.Conflict);
+
+    public static readonly Error AttachmentNotFound = new("Chat.AttachmentNotFound", "Tệp đính kèm không tồn tại.", ErrorType.NotFound);
+public static readonly Error AttachmentAlreadyUsed = new("Chat.AttachmentAlreadyUsed", "Tệp đã được dùng cho tin nhắn khác.", ErrorType.Conflict);
+public static readonly Error FileTooLarge = new("Chat.FileTooLarge", "Tệp vượt quá dung lượng cho phép.", ErrorType.Validation);
+public static readonly Error FileTypeNotAllowed = new("Chat.FileTypeNotAllowed", "Loại tệp không được phép.", ErrorType.Validation);
+public static readonly Error MentionInvalid = new("Chat.MentionInvalid", "Người được tag không thuộc hội thoại.", ErrorType.Validation);
+public static readonly Error MessageNotReactable = new("Chat.MessageNotReactable", "Không thể thả cảm xúc cho tin này.", ErrorType.Validation);
+public static readonly Error NotConversationMember =new("Chat.NotConversationMember","Người dùng không phải thành viên của cuộc trò chuyện.");
 }

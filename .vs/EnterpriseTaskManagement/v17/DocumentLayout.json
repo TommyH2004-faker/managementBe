@@ -3,12 +3,16 @@
   "WorkspaceRootPath": "D:\\EnterpriseTaskManagement\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|d:\\enterprisetaskmanagement\\enterprisetaskmanagement.application\\handle\\employee\\command\\createemployee\\createemployeecommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|solutionrelative:enterprisetaskmanagement.application\\handle\\employee\\command\\createemployee\\createemployeecommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
-    },
-    {
       "AbsoluteMoniker": "D:0:0:{A4B7C0D6-8B8A-4E36-A26D-2A0B0E8D9D21}|EnterpriseTaskManagement.API\\EnterpriseTaskManagement.API.csproj|d:\\enterprisetaskmanagement\\enterprisetaskmanagement.api\\filters\\globalexceptionfilter.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
       "RelativeMoniker": "D:0:0:{A4B7C0D6-8B8A-4E36-A26D-2A0B0E8D9D21}|EnterpriseTaskManagement.API\\EnterpriseTaskManagement.API.csproj|solutionrelative:enterprisetaskmanagement.api\\filters\\globalexceptionfilter.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|d:\\enterprisetaskmanagement\\enterprisetaskmanagement.application\\features\\conversationchat\\command\\addreaction\\addreactioncommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|solutionrelative:enterprisetaskmanagement.application\\features\\conversationchat\\command\\addreaction\\addreactioncommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|d:\\enterprisetaskmanagement\\enterprisetaskmanagement.application\\handle\\employee\\command\\createemployee\\createemployeecommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|solutionrelative:enterprisetaskmanagement.application\\handle\\employee\\command\\createemployee\\createemployeecommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
       "AbsoluteMoniker": "D:0:0:{B8EB8BB6-FED7-4BF7-8A90-538203E7190E}|EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj|d:\\enterprisetaskmanagement\\enterprisetaskmanagement.application\\features\\auth\\logout\\logoutsingledevicecommandhandler.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
@@ -58,7 +62,7 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": 1,
+          "SelectedChildIndex": 5,
           "Children": [
             {
               "$type": "Bookmark",
@@ -66,20 +70,19 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 0,
-              "Title": "CreateEmployeeCommandHandler.cs",
-              "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
-              "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
-              "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
-              "RelativeToolTip": "EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
-              "ViewState": "AgIAALoAAAAAAAAAAAAAwNkAAAAbAAAAAAAAAA==",
+              "DocumentIndex": 1,
+              "Title": "AddReactionCommandHandler.cs",
+              "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Features\\ConversationChat\\Command\\AddReaction\\AddReactionCommandHandler.cs",
+              "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Features\\ConversationChat\\Command\\AddReaction\\AddReactionCommandHandler.cs",
+              "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Features\\ConversationChat\\Command\\AddReaction\\AddReactionCommandHandler.cs",
+              "RelativeToolTip": "EnterpriseTaskManagement.Application\\Features\\ConversationChat\\Command\\AddReaction\\AddReactionCommandHandler.cs",
+              "ViewState": "AgIAABcAAAAAAAAAAAAgwCMAAAAIAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-09-08T02:11:55.782Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-10-08T13:57:25.871Z"
             },
             {
               "$type": "Document",
-              "DocumentIndex": 2,
+              "DocumentIndex": 3,
               "Title": "LogoutSingleDeviceCommandHandler.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommandHandler.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommandHandler.cs",
@@ -91,7 +94,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 4,
+              "DocumentIndex": 5,
               "Title": "LogoutSingleDeviceCommand.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommand.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Features\\Auth\\Logout\\LogoutSingleDeviceCommand.cs",
@@ -103,7 +106,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 11,
+              "DocumentIndex": 12,
               "Title": "CreateUserCommandHandler.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Features\\Users\\Command\\CreateUser\\CreateUserCommandHandler.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Features\\Users\\Command\\CreateUser\\CreateUserCommandHandler.cs",
@@ -115,19 +118,32 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 1,
+              "DocumentIndex": 0,
               "Title": "GlobalExceptionFilter.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "RelativeToolTip": "EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
-              "ViewState": "AgIAAFQAAAAAAAAAAAAUwF0AAAAEAAAAAAAAAA==",
+              "ViewState": "AgIAAFUAAAAAAAAAAAAYwF0AAAAEAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-08-20T14:13:32.493Z"
+              "WhenOpened": "2026-08-20T14:13:32.493Z",
+              "EditorCaption": ""
             },
             {
               "$type": "Document",
-              "DocumentIndex": 5,
+              "DocumentIndex": 2,
+              "Title": "CreateEmployeeCommandHandler.cs",
+              "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
+              "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
+              "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
+              "RelativeToolTip": "EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
+              "ViewState": "AgIAALoAAAAAAAAAAAAAwMAAAAAoAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-09-08T02:11:55.782Z"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 6,
               "Title": "EnterpriseTaskManagement.Domain.csproj",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Domain\\EnterpriseTaskManagement.Domain.csproj",
@@ -139,7 +155,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 10,
+              "DocumentIndex": 11,
               "Title": "AuthController.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.API\\Controllers\\AuthController.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.API\\Controllers\\AuthController.cs",
@@ -150,7 +166,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 6,
+              "DocumentIndex": 7,
               "Title": "CurrentUser.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Infrastructure\\Authentication\\CurrentUser.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Infrastructure\\Authentication\\CurrentUser.cs",
@@ -162,7 +178,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 3,
+              "DocumentIndex": 4,
               "Title": "EnterpriseTaskManagement.API.csproj",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.API\\EnterpriseTaskManagement.API.csproj",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.API\\EnterpriseTaskManagement.API.csproj",
@@ -174,7 +190,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 8,
+              "DocumentIndex": 9,
               "Title": "EnterpriseTaskManagement.Application.csproj",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Application\\EnterpriseTaskManagement.Application.csproj",
@@ -186,7 +202,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 7,
+              "DocumentIndex": 8,
               "Title": "EmailVerification.cs",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Domain\\Entities\\Identity\\EmailVerification.cs",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Domain\\Entities\\Identity\\EmailVerification.cs",
@@ -198,7 +214,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 9,
+              "DocumentIndex": 10,
               "Title": "EnterpriseTaskManagement.Infrastructure.csproj",
               "DocumentMoniker": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.Infrastructure\\EnterpriseTaskManagement.Infrastructure.csproj",
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.Infrastructure\\EnterpriseTaskManagement.Infrastructure.csproj",

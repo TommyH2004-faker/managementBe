@@ -1,115 +1,191 @@
 using EnterpriseTaskManagement.Application.Features.Chat;
-using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
+using EnterpriseTaskManagement.Application.Features.Chat.Commands.UploadAttachment;
+using EnterpriseTaskManagement.Application.Features.Chat.Queries.DownloadAttachmentQuery;
+using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.HideConversation;
+using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.Communication;
 
-[ApiController]
 [Authorize]
 [Route("api/v1/conversations")]
-public sealed class ConversationController : ControllerBase
+public sealed class ConversationController : ApiController
 {
     private readonly IMediator _mediator;
+
     public ConversationController(IMediator mediator) => _mediator = mediator;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? search, CancellationToken cancellationToken)
-        => await Send(new GetConversationsQuery(search), cancellationToken);
+    public Task<IActionResult> List([FromQuery] string? search, CancellationToken cancellationToken)
+        => Dispatch(new GetConversationsQuery(search), cancellationToken);
 
     [HttpGet("{conversationId:guid}")]
-    public async Task<IActionResult> Get(Guid conversationId, CancellationToken cancellationToken)
-        => await Send(new GetConversationQuery(conversationId), cancellationToken);
+    public Task<IActionResult> Get(Guid conversationId, CancellationToken cancellationToken)
+        => Dispatch(new GetConversationQuery(conversationId), cancellationToken);
 
     [HttpGet("{conversationId:guid}/messages")]
-    public async Task<IActionResult> Messages(Guid conversationId, [FromQuery] DateTime? before, [FromQuery] int limit = 30, CancellationToken cancellationToken = default)
-        => await Send(new GetMessagesQuery(conversationId, before, limit), cancellationToken);
+    public Task<IActionResult> Messages(
+        Guid conversationId,
+        [FromQuery] DateTime? before,
+        [FromQuery] int limit = 30,
+        CancellationToken cancellationToken = default)
+        => Dispatch(new GetMessagesQuery(conversationId, before, limit), cancellationToken);
 
     [HttpPost("direct")]
-    public async Task<IActionResult> Direct([FromBody] CreateDirectRequest request, CancellationToken cancellationToken)
-        => await Send(new CreateDirectCommand(request.TargetUserId), cancellationToken);
+    public Task<IActionResult> Direct([FromBody] CreateDirectRequest request, CancellationToken cancellationToken)
+        => Dispatch(new CreateDirectCommand(request.TargetUserId), cancellationToken);
 
     [HttpPost("group")]
-    public async Task<IActionResult> Group([FromBody] CreateGroupRequest request, CancellationToken cancellationToken)
-        => await Send(new CreateGroupCommand(request), cancellationToken);
+    public Task<IActionResult> Group([FromBody] CreateGroupRequest request, CancellationToken cancellationToken)
+        => Dispatch(new CreateGroupCommand(request), cancellationToken);
 
     [HttpPost("{conversationId:guid}/messages")]
-    public async Task<IActionResult> Send(Guid conversationId, [FromBody] SendMessageRequest request, CancellationToken cancellationToken)
-        => await Send(new SendMessageCommand(conversationId, request.Content, request.ClientMessageId, request.ReplyToMessageId), cancellationToken);
-
+    public Task<IActionResult> SendMessage(
+        Guid conversationId,
+        [FromBody] SendMessageRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(
+            new SendMessageCommand(
+                conversationId,
+                request.Content ?? string.Empty,
+                request.ClientMessageId,
+                request.ReplyToMessageId,
+                request.MentionedUserIds ?? new List<Guid>(),
+                request.AttachmentIds ?? new List<Guid>()),
+            cancellationToken);
     [HttpPut("messages/{messageId:guid}")]
-    public async Task<IActionResult> EditMessage(Guid messageId, [FromBody] EditMessageRequest request, CancellationToken cancellationToken)
-        => await Send(new EditMessageCommand(messageId, request.Content), cancellationToken);
+    public Task<IActionResult> EditMessage(
+        Guid messageId,
+        [FromBody] EditMessageRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new EditMessageCommand(messageId, request.Content), cancellationToken);
 
     [HttpDelete("messages/{messageId:guid}")]
-    public async Task<IActionResult> DeleteMessage(Guid messageId, CancellationToken cancellationToken)
-        => await Send(new DeleteMessageCommand(messageId), cancellationToken);
+    public Task<IActionResult> DeleteMessage(Guid messageId, CancellationToken cancellationToken)
+        => Dispatch(new DeleteMessageCommand(messageId), cancellationToken);
 
     [HttpPost("{conversationId:guid}/read")]
-    public async Task<IActionResult> Read(Guid conversationId, [FromBody] MarkReadRequest request, CancellationToken cancellationToken)
-        => await Send(new MarkReadCommand(conversationId, request.LastMessageId), cancellationToken);
+    public Task<IActionResult> Read(
+        Guid conversationId,
+        [FromBody] MarkReadRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new MarkReadCommand(conversationId, request.LastMessageId), cancellationToken);
 
     [HttpPost("{conversationId:guid}/members")]
-    public async Task<IActionResult> AddMembers(Guid conversationId, [FromBody] AddMembersRequest request, CancellationToken cancellationToken)
-        => await Send(new AddMembersCommand(conversationId, request.UserIds), cancellationToken);
+    public Task<IActionResult> AddMembers(
+        Guid conversationId,
+        [FromBody] AddMembersRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new AddMembersCommand(conversationId, request.UserIds), cancellationToken);
 
     [HttpDelete("{conversationId:guid}/members/{userId:guid}")]
-    public async Task<IActionResult> RemoveMember(Guid conversationId, Guid userId, CancellationToken cancellationToken)
-        => await Send(new RemoveMemberCommand(conversationId, userId), cancellationToken);
+    public Task<IActionResult> RemoveMember(Guid conversationId, Guid userId, CancellationToken cancellationToken)
+        => Dispatch(new RemoveMemberCommand(conversationId, userId), cancellationToken);
 
     [HttpPut("{conversationId:guid}/members/{userId:guid}/role")]
-    public async Task<IActionResult> ChangeRole(Guid conversationId, Guid userId, [FromBody] ChangeRoleRequest request, CancellationToken cancellationToken)
-        => await Send(new ChangeMemberRoleCommand(conversationId, userId, request.Role), cancellationToken);
+    public Task<IActionResult> ChangeRole(
+        Guid conversationId,
+        Guid userId,
+        [FromBody] ChangeRoleRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new ChangeMemberRoleCommand(conversationId, userId, request.Role), cancellationToken);
 
     [HttpPost("{conversationId:guid}/transfer-ownership")]
-    public async Task<IActionResult> TransferOwnership(Guid conversationId, [FromBody] TransferOwnershipRequest request, CancellationToken cancellationToken)
-        => await Send(new TransferOwnershipCommand(conversationId, request.NewOwnerUserId), cancellationToken);
+    public Task<IActionResult> TransferOwnership(
+        Guid conversationId,
+        [FromBody] TransferOwnershipRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new TransferOwnershipCommand(conversationId, request.NewOwnerUserId), cancellationToken);
 
     [HttpPut("{conversationId:guid}")]
-    public async Task<IActionResult> Update(Guid conversationId, [FromBody] UpdateConversationRequest request, CancellationToken cancellationToken)
-        => await Send(new UpdateConversationCommand(conversationId, request), cancellationToken);
+    public Task<IActionResult> Update(
+        Guid conversationId,
+        [FromBody] UpdateConversationRequest request,
+        CancellationToken cancellationToken)
+        => Dispatch(new UpdateConversationCommand(conversationId, request), cancellationToken);
 
     [HttpPost("{conversationId:guid}/archive")]
-    public async Task<IActionResult> Archive(Guid conversationId, CancellationToken cancellationToken)
-        => await Send(new ArchiveConversationCommand(conversationId, true), cancellationToken);
+    public Task<IActionResult> Archive(Guid conversationId, CancellationToken cancellationToken)
+        => Dispatch(new ArchiveConversationCommand(conversationId, true), cancellationToken);
 
     [HttpPost("{conversationId:guid}/unarchive")]
-    public async Task<IActionResult> Unarchive(Guid conversationId, CancellationToken cancellationToken)
-        => await Send(new ArchiveConversationCommand(conversationId, false), cancellationToken);
+    public Task<IActionResult> Unarchive(Guid conversationId, CancellationToken cancellationToken)
+        => Dispatch(new ArchiveConversationCommand(conversationId, false), cancellationToken);
 
     [HttpPut("{conversationId:guid}/preferences")]
-    public async Task<IActionResult> Preferences(Guid conversationId, [FromBody] SetConversationPreferenceCommand request, CancellationToken cancellationToken)
-        => await Send(request with { ConversationId = conversationId }, cancellationToken);
+    public Task<IActionResult> Preferences(
+        Guid conversationId,
+        [FromBody] SetConversationPreferenceCommand request,
+        CancellationToken cancellationToken)
+        => Dispatch(request with { ConversationId = conversationId }, cancellationToken);
 
-    private async Task<IActionResult> Send<T>(IRequest<T> request, CancellationToken cancellationToken) where T : class
+    // ----- helpers -----
+
+    // Request trả về Result<T>
+    private async Task<IActionResult> Dispatch<T>(
+        IRequest<Result<T>> request,
+        CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(request, cancellationToken);
-        return result switch
-        {
-            EnterpriseTaskManagement.Domain.Common.Results.Result<ConversationDetail> detail => Handle(detail),
-            EnterpriseTaskManagement.Domain.Common.Results.Result<IReadOnlyList<ConversationListItem>> list => Handle(list),
-            EnterpriseTaskManagement.Domain.Common.Results.Result<IReadOnlyList<MessageListItem>> messages => Handle(messages),
-            EnterpriseTaskManagement.Domain.Common.Results.Result<IReadOnlyList<EmployeeSearchItem>> employees => Handle(employees),
-            EnterpriseTaskManagement.Domain.Common.Results.Result<MessageListItem> message => Handle(message),
-            EnterpriseTaskManagement.Domain.Common.Results.Result success => Handle(success),
-            _ => StatusCode(500)
-        };
+        return HandleResult(result);
     }
 
-    private IActionResult Handle(EnterpriseTaskManagement.Domain.Common.Results.Result result)
-        => result.IsSuccess ? Ok(result) : Problem(result.Error.Description, statusCode: StatusCodeFor(result.Error.Type));
-
-    private IActionResult Handle<T>(EnterpriseTaskManagement.Domain.Common.Results.Result<T> result)
-        => result.IsSuccess ? Ok(result) : Problem(result.Error.Description, statusCode: StatusCodeFor(result.Error.Type));
-
-    private static int StatusCodeFor(EnterpriseTaskManagement.Domain.Enums.ErrorType type) => type switch
+    // Request trả về Result (không có data)
+    private async Task<IActionResult> Dispatch(
+        IRequest<Result> request,
+        CancellationToken cancellationToken)
     {
-        EnterpriseTaskManagement.Domain.Enums.ErrorType.Validation => 400,
-        EnterpriseTaskManagement.Domain.Enums.ErrorType.NotFound => 404,
-        EnterpriseTaskManagement.Domain.Enums.ErrorType.Conflict => 409,
-        EnterpriseTaskManagement.Domain.Enums.ErrorType.Forbidden => 403,
-        EnterpriseTaskManagement.Domain.Enums.ErrorType.Unauthorized => 401,
-        _ => 500
-    };
+        var result = await _mediator.Send(request, cancellationToken);
+        return HandleResult(result);
+    }
+    [HttpPost("{conversationId:guid}/attachments")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(21 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 21 * 1024 * 1024)]
+    public async Task<IActionResult> UploadAttachment(
+        Guid conversationId,
+        [FromForm] UploadAttachmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var file = request.File;
+
+        if (file is null || file.Length == 0)
+            return BadRequest(new { message = "File is required." });
+
+        await using var stream = file.OpenReadStream();
+
+        var result = await _mediator.Send(
+            new UploadAttachmentCommand(
+                conversationId,
+                stream,
+                file.FileName,
+                file.Length),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+    public sealed class UploadAttachmentRequest
+{
+    public IFormFile? File { get; set; }
+}
+[HttpGet("/api/v1/attachments/{attachmentId:guid}/download")]
+public async Task<IActionResult> DownloadAttachment(Guid attachmentId, CancellationToken cancellationToken)
+{
+    var result = await _mediator.Send(new DownloadAttachmentQuery(attachmentId), cancellationToken);
+    if (result.IsFailure) return HandleResult(result);
+
+    var file = result.Value;
+    return File(file.Content, file.ContentType, file.FileName);
+}
+[HttpDelete("{conversationId:guid}")]
+public Task<IActionResult> HideConversation(
+    Guid conversationId,
+    CancellationToken cancellationToken)
+{
+    return Dispatch(
+        new HideConversationCommand(conversationId),
+        cancellationToken);
+}
 }

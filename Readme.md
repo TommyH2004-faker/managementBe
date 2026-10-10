@@ -310,11 +310,15 @@ dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add fixDb --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add addConversationDb --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add FixConversation --startup-project ../EnterpriseTaskManagement.API 
  dotnet ef database drop --startup-project ../EnterpriseTaskManagement.API
 dotnet ef database update --startup-project ../EnterpriseTaskManagement.API 
+dotnet ef migrations add AddChatReferenceToNotification --startup-project ../EnterpriseTaskManagement.API  
 dotnet ef migrations list --startup-project ../EnterpriseTaskManagement.API   
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API  
+dotnet ef migrations add NotificationRecipientUseUserId --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add FixProjectMemberUserRelationship --startup-project ../EnterpriseTaskManagement.API  
  dotnet ef migrations add RestartProject --startup-project ../EnterpriseTaskManagement.API 
   dotnet ef migrations add fixproject --startup-project ../EnterpriseTaskManagement.API 

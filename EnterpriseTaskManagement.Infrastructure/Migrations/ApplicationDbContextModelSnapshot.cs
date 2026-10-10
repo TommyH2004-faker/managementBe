@@ -225,10 +225,16 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("HiddenAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("InvitedBy")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsMuted")
@@ -312,6 +318,118 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Messages", (string)null);
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("DurationSeconds")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("Height")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ThumbnailPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UploadedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("Width")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.HasIndex("MessageId");
+
+                    b.ToTable("MessageAttachments", (string)null);
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageMention", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("MentionedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MentionedUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId", "MentionedUserId")
+                        .IsUnique();
+
+                    b.ToTable("MessageMentions", (string)null);
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageReaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReactedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ReactionType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("MessageReactions", (string)null);
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.FileManagement.FileAttachment", b =>
@@ -1383,6 +1501,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("character varying(5000)");
 
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("CorrelationId")
                         .HasColumnType("uuid");
 
@@ -1400,6 +1521,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Priority")
                         .HasColumnType("integer");
@@ -1454,9 +1578,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<DateTime>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
                     b.Property<bool>("IsArchived")
                         .HasColumnType("boolean");
 
@@ -1472,11 +1593,12 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DeliveredAt");
-
-                    b.HasIndex("EmployeeId");
 
                     b.HasIndex("IsArchived");
 
@@ -1488,7 +1610,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("ReadAt");
 
-                    b.HasIndex("NotificationId", "EmployeeId")
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("NotificationId", "UserId")
                         .IsUnique();
 
                     b.ToTable("NotificationRecipients", (string)null);
@@ -2875,6 +2999,44 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageAttachment", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
+                        .WithMany("Attachments")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageMention", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
+                        .WithMany("Mentions")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.MessageReaction", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Communication.Message", "Message")
+                        .WithMany("Reactions")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.FileManagement.FileAttachment", b =>
                 {
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.FileManagement.StoredFile", null)
@@ -3354,6 +3516,15 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", b =>
                 {
                     b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Message", b =>
+                {
+                    b.Navigation("Attachments");
+
+                    b.Navigation("Mentions");
+
+                    b.Navigation("Reactions");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Identity.Permission", b =>

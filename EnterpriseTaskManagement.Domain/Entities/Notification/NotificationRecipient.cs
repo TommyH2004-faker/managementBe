@@ -1,5 +1,4 @@
 using EnterpriseTaskManagement.Domain.Common;
-
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 
@@ -14,130 +13,73 @@ public sealed class NotificationRecipient : BaseEntity
     {
     }
 
-    private NotificationRecipient(
-        Guid notificationId,
-        Guid employeeId)
+    private NotificationRecipient(Guid notificationId, Guid userId)
     {
         NotificationId = notificationId;
-
-        EmployeeId = employeeId;
-
+        UserId = userId;
         DeliveredAt = DateTime.UtcNow;
-
         IsRead = false;
-
         IsArchived = false;
-
         IsDeleted = false;
     }
 
-    /// <summary>
-    /// Thông báo.
-    /// </summary>
     public Guid NotificationId { get; private set; }
     public Notification Notification { get; private set; } = default!;
-    /// <summary>
-    /// Nhân viên nhận thông báo.
-    /// </summary>
-    public Guid EmployeeId { get; private set; }
 
     /// <summary>
-    /// Thời điểm gửi đến người nhận.
+    /// Tài khoản đăng nhập nhận thông báo (Users.Id), không phải EmployeeProfile.Id.
     /// </summary>
+    public Guid UserId { get; private set; }
+
     public DateTime DeliveredAt { get; private set; }
-
-    /// <summary>
-    /// Thời điểm đọc.
-    /// </summary>
     public DateTime? ReadAt { get; private set; }
-
-    /// <summary>
-    /// Đã đọc.
-    /// </summary>
     public bool IsRead { get; private set; }
-
-    /// <summary>
-    /// Lưu trữ thông báo.
-    /// </summary>
     public bool IsArchived { get; private set; }
-
-    /// <summary>
-    /// Xóa mềm.
-    /// </summary>
     public bool IsDeleted { get; private set; }
 
-    public static Result<NotificationRecipient> Create(
-        Guid notificationId,
-        Guid employeeId)
+    public static Result<NotificationRecipient> Create(Guid notificationId, Guid userId)
     {
         if (notificationId == Guid.Empty)
-            return Result.Failure<NotificationRecipient>(
-                CommonErrors.Validation);
+            return Result.Failure<NotificationRecipient>(CommonErrors.Validation);
 
-        if (employeeId == Guid.Empty)
-            return Result.Failure<NotificationRecipient>(
-                CommonErrors.Validation);
+        if (userId == Guid.Empty)
+            return Result.Failure<NotificationRecipient>(CommonErrors.Validation);
 
-        return Result.Success(
-            new NotificationRecipient(
-                notificationId,
-                employeeId));
+        return Result.Success(new NotificationRecipient(notificationId, userId));
     }
 
-    /// <summary>
-    /// Đánh dấu đã đọc.
-    /// </summary>
     public Result MarkAsRead()
     {
         if (IsRead)
             return Result.Success();
 
         IsRead = true;
-
         ReadAt = DateTime.UtcNow;
-
         return Result.Success();
     }
 
-    /// <summary>
-    /// Đánh dấu chưa đọc.
-    /// </summary>
     public Result MarkAsUnread()
     {
         IsRead = false;
-
         ReadAt = null;
-
         return Result.Success();
     }
 
-    /// <summary>
-    /// Lưu trữ thông báo.
-    /// </summary>
     public Result Archive()
     {
         IsArchived = true;
-
         return Result.Success();
     }
 
-    /// <summary>
-    /// Bỏ lưu trữ.
-    /// </summary>
     public Result Restore()
     {
         IsArchived = false;
-
         return Result.Success();
     }
 
-    /// <summary>
-    /// Xóa mềm.
-    /// </summary>
     public Result Delete()
     {
         IsDeleted = true;
-
         return Result.Success();
     }
 }

@@ -1,8 +1,6 @@
-
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
-
 
 namespace EnterpriseTaskManagement.Domain.Entities.Notification;
 
@@ -64,12 +62,20 @@ public sealed class Notification : AggregateRoot
     /// </summary>
     public NotificationStatus Status { get; private set; }
 
- 
     /// <summary>
-    ///   dùng để liên kết các thông báo cùng một transaction.
+    /// Dùng để liên kết các thông báo cùng một transaction.
     /// </summary>
     public Guid? CorrelationId { get; private set; }
- 
+
+    /// <summary>
+    /// Cuộc trò chuyện liên quan (thông báo @mention trong chat).
+    /// </summary>
+    public Guid? ConversationId { get; private set; }
+
+    /// <summary>
+    /// Tin nhắn liên quan (thông báo @mention trong chat).
+    /// </summary>
+    public Guid? MessageId { get; private set; }
 
     /// <summary>
     /// Thời điểm phát hành.
@@ -131,6 +137,21 @@ public sealed class Notification : AggregateRoot
     }
 
     /// <summary>
+    /// Gắn liên kết tới cuộc trò chuyện và tin nhắn.
+    /// </summary>
+    public Result SetChatReference(Guid conversationId, Guid messageId)
+    {
+        if (conversationId == Guid.Empty || messageId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        ConversationId = conversationId;
+
+        MessageId = messageId;
+
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Phát hành.
     /// </summary>
     public Result Publish()
@@ -151,25 +172,26 @@ public sealed class Notification : AggregateRoot
 
         return Result.Success();
     }
-        public Result AddRecipient(NotificationRecipient recipient)
-    {
-        if (_recipients.Any(x => x.EmployeeId == recipient.EmployeeId))
-            return Result.Failure(CommonErrors.Validation);
 
-        _recipients.Add(recipient);
+   public Result AddRecipient(NotificationRecipient recipient)
+{
+    if (_recipients.Any(x => x.UserId == recipient.UserId))
+        return Result.Failure(CommonErrors.Validation);
 
-        return Result.Success();
-    }
+    _recipients.Add(recipient);
 
-    public Result RemoveRecipient(Guid employeeId)
-    {
-        var recipient = _recipients.FirstOrDefault(x => x.EmployeeId == employeeId);
+    return Result.Success();
+}
 
-        if (recipient is null)
-            return Result.Failure(CommonErrors.NotFound);
+public Result RemoveRecipient(Guid userId)
+{
+    var recipient = _recipients.FirstOrDefault(x => x.UserId == userId);
 
-        _recipients.Remove(recipient);
+    if (recipient is null)
+        return Result.Failure(CommonErrors.NotFound);
 
-        return Result.Success();
-    }
+    _recipients.Remove(recipient);
+
+    return Result.Success();
+}
 }

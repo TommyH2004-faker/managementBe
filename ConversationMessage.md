@@ -222,6 +222,7 @@ Nếu `LastMessage.DeletedAt != null` thì hiển thị "Tin nhắn đã bị th
 | `ConversationUpdated` | `user:{id}` | Cuộc mới, tin mới ở cuộc không mở, đổi tên/avatar |
 | `UnreadChanged` | `user:{id}` | Đọc/nhận tin |
 | `MemberAdded` / `MemberRemoved` | `conversation:{id}` | Thay đổi thành viên |
+| `ReactionChanged` | `user:{memberId}` của các active member | Thêm, đổi hoặc gỡ reaction |
 | `ConversationRemoved` | `user:{id}` | Bị xóa khỏi nhóm |
 | `Typing` | `conversation:{id}` | Đang nhập |
 | `PresenceChanged` | `user:{id}` của người liên quan | Online/offline |
@@ -258,3 +259,149 @@ Dùng `modelBuilder.ApplyConfigurationsFromAssembly(...)` nếu chưa có. Kiể
 5. Interceptor audit có thể ghi đè `CreatedBy/UpdatedAt` khi `SaveChanges`; không ảnh hưởng vì cùng giá trị.
 
 **Giá trị mặc định đang dùng (đổi ở hằng số/ rule domain):** người vào sau chỉ thấy tin từ `JoinedAt`; Manager được thêm thành viên; tối đa 200 thành viên; nội dung tối đa 4000 ký tự.
+
+
+
+
+ 
+### Giai đoạn 0: Nền tảng (0.5 ngày) 
+ 
+1. Làm 3 việc ở mục "Việc cần làm ngay" bên trên. 
+2. Thêm `DbSet<MessageAttachment>`, `DbSet<MessageReaction>`, `DbSet<MessageMention>` vào `ApplicationDbContext`. 
+3. Viết EF configuration: 
+ 
+- **Attachment:** index `MessageId`, index `(ConversationId, MessageId)`, `HasMaxLength` cho các chuỗi, FK tới `Message` với `OnDelete(Restrict)` hoặc `ClientSetNull`. 
+- **Reaction:** unique `(MessageId, UserId)`, index `MessageId`. 
+- **Mention:** unique `(MessageId, MentionedUserId)`, index `(MentionedUserId, MentionedAt)`. 
+4. Chạy `dotnet ef migrations add AddMessageExtras`, rồi mở file migration kiểm tra 3 unique index có đủ trước khi `database update`. 
+ 
+### Giai đoạn 1: Thả cảm xúc (1 ngày) 
+ 
+**Quy tắc:** 
+ 
+- Mỗi người một reaction trên mỗi tin; bấm loại khác thì đổi, bấm lại cùng loại thì gỡ (tuỳ UI, backend có `PUT` và `DELETE`). 
+- Chỉ thả được khi bạn là active member, tin chưa xóa, không phải tin `System`. 
+ 
+**Backend:** 
+ 
+- `PUT /api/v1/conversations/messages/{messageId}/reaction`, body `{ reactionType }`. 
+- `DELETE /api/v1/conversations/messages/{messageId}/reaction`. 
+- Thêm `SetReactionCommand` và `RemoveReactionCommand`. Handler: lấy message, kiểm tra member của `message.ConversationId`, rồi tạo, đổi hoặc bỏ qua. 
+- Race condition khi bấm 2 lần cùng lúc: bắt `DbUpdateException` (vi phạm unique) rồi thử lại một lần. 
+ 
+**Hiển thị:** 
+ 
+- `MessageListItem` thêm `Reactions: IReadOnlyList<ReactionSummary(ReactionType, Count, ReactedByMe)>`. 
+- Trong `GetMessagesAsync`, lấy reaction **một lần cho cả trang** (`Where(r => messageIds.Contains(r.MessageId))` rồi `GroupBy`), không query trong vòng lặp. 
+ 
+**Realtime:** `ReactionChanged` gửi payload gồm `conversationId`, `messageId`, `userId`, `reactionType`, `removed`, `reactedAt` tới mọi connection của các active member. Client cập nhật reaction của message theo `messageId`; không phụ thuộc vào việc connection đã gọi `JoinConversation`.
+ 
+### Giai đoạn 2: Tag người (@mention) (1 ngày) 
+ 
+**Quy tắc:** 
+ 
+- Client gửi `mentionedUserIds[]` cùng `content`, server không tự parse `@` từ text. 
+- Tối đa 20 người, loại trùng, tất cả phải là active member của hội thoại, bỏ chính mình. 
+- Người bị tag vẫn nhận thông báo kể cả khi `IsMuted`. 
+ 
+**Backend:** 
+ 
+- `SendMessageRequest` và `SendMessageCommand` thêm `MentionedUserIds`. 
+- Trong `SendMessageCommandHandler`: validate, rồi tạo `MessageMention` cùng transaction với `Message`. 
+- `EditMessageCommand` thêm `MentionedUserIds` để đồng bộ lại (xóa mention cũ, thêm mới). 
+- API gợi ý khi gõ `@`: `GET /api/v1/conversations/{id}/members?search=` trả `UserId`, tên, avatar (join `EmployeeProfile`, và nhớ dùng `FirstName + " " + LastName` thay `FullName` như lỗi lúc trước). 
+ 
+**Hiển thị:** 
+ 
+- `content` lưu dạng token đơn giản, ví dụ `@[Nguyễn Văn A](userId)`, để client dựng highlight. 
+- `MessageListItem` thêm `Mentions` (danh sách `UserId`, tên). 
+- `ConversationListItem` thêm `HasUnreadMention`, tính bằng mention của `me` có `MentionedAt` sau `LastReadAt ?? JoinedAt`. 
+ 
+**Realtime:** `MentionReceived(conversationId, messageId)` gửi tới `user:{id}` của người bị tag. 
+ 
+### Giai đoạn 3: Gửi file từ máy tính (2–3 ngày) 
+ 
+**Luồng 2 bước:** 
+ 
+1. Người dùng chọn file trên máy, React gửi `POST /api/v1/conversations/{id}/attachments` (`multipart/form-data`) và hiện thanh tiến trình. Server trả `[{ attachmentId, originalFileName, size, contentType, thumbnailUrl }]`. 
+2. Người dùng bấm gửi, client gọi `SendMessage` kèm `attachmentIds[]`. Handler gọi `AttachToMessage` cho từng file. 
+ 
+**Backend:** 
+ 
+- `IFileStorage` (ở Application): `SaveAsync`, `OpenReadAsync`, `DeleteAsync`. Ban đầu cài bằng ổ đĩa local ngoài `wwwroot`, sau này đổi S3 hoặc Azure Blob mà không sửa handler. 
+- `UploadAttachmentCommand`: kiểm tra active member, giới hạn dung lượng, whitelist loại file, lưu file, tạo `MessageAttachment` với `MessageId = null`. 
+- `GET /api/v1/attachments/{id}/download`: kiểm tra `me` là active member của `ConversationId`, rồi trả stream. 
+- `SendMessageCommand` thêm `AttachmentIds`. Cho phép `Content` rỗng nếu có ít nhất 1 file; đặt `MessageType` là `Image` nếu toàn ảnh, ngược lại là `File`. 
+- Ảnh: tạo thumbnail và lấy `Width/Height` (ImageSharp) rồi gọi `SetMediaInfo`. 
+ 
+**Bảo mật (bắt buộc):** 
+ 
+- Giới hạn ví dụ 25 MB/file, tối đa 10 file/tin; cấu hình `RequestSizeLimit` và `FormOptions.MultipartBodyLengthLimit`. 
+- Whitelist đuôi file **và** kiểm tra magic bytes, không tin `ContentType` từ client. Chặn `.exe`, `.bat`, `.js`, `.html`, `.svg`... 
+- Tên lưu là GUID ngẫu nhiên, tránh path traversal. 
+- Header tải về: `Content-Disposition: attachment` và `X-Content-Type-Options: nosniff`. 
+- Ảnh có thể cho xem inline qua endpoint riêng có kiểm tra quyền, vẫn không đặt public. 
+ 
+**Dọn rác:** hosted service chạy mỗi giờ, xóa attachment có `MessageId == null` và `UploadedAt` quá 24 giờ, kèm xóa file vật lý. 
+ 
+**Hiển thị:** `MessageListItem` thêm `Attachments` (lấy theo batch như reaction). Tin đã xóa thì không trả attachment. 
+ 
+### Giai đoạn 4: SignalR và giao diện React (1–2 ngày) 
+ 
+- Hub: mở rộng `SendMessage(conversationId, content, clientMessageId, replyToMessageId, attachmentIds, mentionedUserIds)`, thêm `React(messageId, type)` và `Unreact(messageId)` (nếu muốn thả qua hub thay vì REST). 
+- Event mới: `ReactionChanged`, `MentionReceived`. 
+- Giao diện: 
+ 
+- Thả cảm xúc: popup chọn emoji khi hover tin, chip reaction dưới tin. 
+- Tag: gõ `@` hiện danh sách thành viên. 
+- File: nút kẹp giấy, kéo thả, xem trước, thanh tiến trình, nút huỷ. 
+ 
+### Giai đoạn 5: Kiểm thử (1 ngày) 
+ 
+- **Domain:** `AttachToMessage` (đã gắn rồi, sai người upload, sai hội thoại), `ChangeReaction` cùng loại. 
+- **Handler:** người ngoài nhóm không thả reaction, không tag, không tải file được; tag người ngoài nhóm bị từ chối; gửi lại cùng `clientMessageId` không nhân đôi file. 
+- **Upload:** file quá lớn, đuôi bị chặn, đổi tên `.exe` thành `.jpg`. 
+ 
+### Thứ tự và việc tiếp theo 
+ 
+Làm **0 → 1 → 2 → 3 → 4 → 5**. Sau giai đoạn 2 bạn đã có reaction và tag, chưa cần file. 
+ 
+Khi bắt đầu từng giai đoạn, gửi mình các file liên quan để viết code khớp với dự án: 
+ 
+- **Giai đoạn 0 và 1:** `BaseEntity`, `Message.cs`, `MessageReactionType`, `MessageListItem`. 
+- **Giai đoạn 2:** `SendMessageCommandHandler`, `SendMessageRequest`. 
+- **Giai đoạn 3:** cách bạn đang cấu hình đường dẫn lưu file, và `Program.cs` phần đăng ký service.  nhu nao 
+
+
+
+Mình đã xác định điểm dễ gây mất đồng bộ: reaction hiện chỉ phát vào conversation:{id}, trong khi nhóm này chỉ được thêm khi client gọi JoinConversation. Vì vậy nếu một phía chưa join hoặc vừa reconnect thì cả hai không nhận được event. Mình sẽ chuyển reaction event sang gửi tới toàn bộ active member qua SignalR user targets, vẫn giữ payload hiện tại để không phá client.
+
+
+Nhưng client chỉ được thêm vào group này sau khi gọi JoinConversation. Khi một bên chưa join hoặc vừa reconnect, event ReactionChanged không được nhận nên reaction không hiển thị ở cả hai phía.
+
+Thay đổi
+Lấy danh sách toàn bộ active member của conversation.
+Gửi ReactionChanged đến tất cả connection của các member bằng Clients.Users(...).
+Áp dụng cho:
+Thêm reaction
+Đổi reaction
+Xóa reaction
+Giữ nguyên payload hiện tại để không phá client.
+Xóa Console.WriteLine debug.
+Cập nhật tài liệu realtime.
+Các file đã sửa:
+
+AddReactionCommandHandler.cs
+RemoveReactionCommandHandler.cs
+IChatRealtimeNotifier.cs
+SignalRChatRealtimeNotifier.cs
+ConversationMessage.md
+Đã kiểm tra bằng:
+
+
+Kết quả: Build succeeded, 0 errors.
+
+Frontend vẫn cần đăng ký listener:
+
+
+Nếu frontend chưa lắng nghe đúng event ReactionChanged, backend đã gửi thành công nhưng giao diện vẫn không cập nhật.

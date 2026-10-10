@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Repositories;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -42,9 +43,24 @@ public sealed class ChatHub : Hub
     public Task LeaveConversation(Guid conversationId)
         => Groups.RemoveFromGroupAsync(Context.ConnectionId, ConversationGroup(conversationId), Context.ConnectionAborted);
 
-    public async Task<MessageListItem> SendMessage(Guid conversationId, string content, Guid? clientMessageId = null, Guid? replyToMessageId = null)
+       public async Task<MessageListItem> SendMessage(
+        Guid conversationId,
+        string content,
+        Guid? clientMessageId = null,
+        Guid? replyToMessageId = null,
+        List<Guid>? mentionedUserIds = null,
+        List<Guid>? attachmentIds = null)
     {
-        var result = await _mediator.Send(new SendMessageCommand(conversationId, content, clientMessageId, replyToMessageId), Context.ConnectionAborted);
+        var result = await _mediator.Send(
+            new SendMessageCommand(
+                conversationId,
+                content ?? string.Empty,
+                clientMessageId,
+                replyToMessageId,
+                mentionedUserIds ?? new List<Guid>(),
+                attachmentIds ?? new List<Guid>()),
+            Context.ConnectionAborted);
+
         if (result.IsFailure) throw new HubException(result.Error.Description);
         return result.Value;
     }

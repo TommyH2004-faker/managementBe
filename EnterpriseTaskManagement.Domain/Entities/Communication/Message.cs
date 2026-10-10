@@ -66,7 +66,9 @@ public sealed class Message : BaseEntity
     public bool IsEdited => EditedAt.HasValue;
 
     public bool IsDeleted => DeletedAt.HasValue;
-
+    public ICollection<MessageAttachment> Attachments { get; private set; } = new List<MessageAttachment>();
+    public ICollection<MessageReaction> Reactions { get; private set; } = new List<MessageReaction>();
+    public ICollection<MessageMention> Mentions { get; private set; } = new List<MessageMention>();
     public static Result<Message> Create(
         Guid conversationId,
         Guid senderId,
