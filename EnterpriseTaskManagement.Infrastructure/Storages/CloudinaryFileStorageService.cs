@@ -98,7 +98,34 @@ public sealed class CloudinaryFileStorageService : IFileStorageService
 
         return null;
     }
+    // Thêm vào class CloudinaryFileStorageService (Infrastructure/Storages).
+// KHÔNG dùng lại UploadAsync cho avatar: UploadAsync upload dạng raw + authenticated,
+// URL đó không hiển thị được trong thẻ <img>. Avatar cần ảnh public.
 
+public async Task<string> UploadImageAsync(
+    Stream stream,
+    string publicId,
+    CancellationToken cancellationToken = default)
+{
+    var uploadParams = new ImageUploadParams
+    {
+        File = new FileDescription("avatar", stream),
+        PublicId = publicId,          // vd: avatars/{userId} -> mỗi user chỉ có 1 ảnh, upload lại là ghi đè
+        Overwrite = true,
+        Invalidate = true,            // xóa cache CDN của ảnh cũ
+        // Thu nhỏ khi upload: 512x512, cắt quanh khuôn mặt, tự chọn chất lượng
+        Transformation = new Transformation()
+            .Width(512).Height(512).Crop("fill").Gravity("face")
+            .Quality("auto")
+    };
+
+    var result = await _cloudinary.UploadAsync(uploadParams);
+
+    if (result.Error is not null)
+        throw new InvalidOperationException(result.Error.Message);
+
+    return result.SecureUrl.ToString(); // có kèm /v<version>/ nên mỗi lần upload là URL mới
+}
     public async Task DeleteAsync(
         string publicId,
         CancellationToken cancellationToken = default)

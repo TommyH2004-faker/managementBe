@@ -44,4 +44,12 @@ public interface IEmployeeProfileRepository
         string employeeCode,
         Guid excludeId,
         CancellationToken cancellationToken = default);
+    Task<EmployeeProfile?> GetByUserIdWithDetailsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsByEmailAsync(
+        string email,
+        Guid excludeId,
+        CancellationToken cancellationToken = default);
 }

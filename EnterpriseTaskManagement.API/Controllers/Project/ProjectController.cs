@@ -12,6 +12,7 @@ using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectList
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectProgress;
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectStatistics;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
+using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetCountProject;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberByProjectId;
 
 using MediatR;
@@ -194,7 +195,15 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
             return HandleResult(result);
         }
-
+        [HttpGet("count")]
+        public async Task<IActionResult> GetProjectCount(
+            CancellationToken cancellationToken)
+        {
+            var result = await mediator.Send(
+                new GetProjectCountQuery(),
+                cancellationToken);
+            return HandleResult(result);    
+        }
 
 
 }

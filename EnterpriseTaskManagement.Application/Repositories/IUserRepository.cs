@@ -24,4 +24,18 @@ public interface IUserRepository
     
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<User?> GetByIdWithRolesAndPermissionsAsync(Guid userId, CancellationToken cancellationToken);
+    Task<bool> ExistsByUsernameAsync(
+    string username,
+    Guid? excludeUserId = null,
+    CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsByEmailAsync(
+        string email,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsByPhoneNumberAsync(
+        string phoneNumber,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default);
 }

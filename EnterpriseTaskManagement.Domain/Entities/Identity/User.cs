@@ -449,17 +449,71 @@ public sealed class User : AggregateRoot
 
         return Result.Success();
     }
-    public Result RemoveRole(Guid roleId)
+        public Result RemoveRole(Guid roleId)
+    {
+        var userRole = _userRoles
+            .FirstOrDefault(x => x.RoleId == roleId);
+
+        if (userRole is null)
+            return Result.Failure(
+                UserErrors.RoleNotAssigned);
+
+        _userRoles.Remove(userRole);
+
+        return Result.Success();
+    }
+        public Result ChangeAvatar(string? avatarUrl)
+    {
+        AvatarUrl = string.IsNullOrWhiteSpace(avatarUrl)
+            ? null
+            : avatarUrl.Trim();
+
+        return Result.Success();
+    }
+
+    public Result UpdatePersonalDetails(
+        string firstName,
+        string lastName,
+        Gender gender,
+        DateTime? dateOfBirth,
+        string? phoneNumber)
+    {
+        firstName = firstName?.Trim() ?? string.Empty;
+        lastName = lastName?.Trim() ?? string.Empty;
+        phoneNumber = string.IsNullOrWhiteSpace(phoneNumber)
+            ? null
+            : phoneNumber.Trim();
+
+        if (string.IsNullOrWhiteSpace(firstName) ||
+            string.IsNullOrWhiteSpace(lastName))
+        {
+            return Result.Failure(CommonErrors.Validation);
+        }
+
+        if (dateOfBirth.HasValue &&
+            dateOfBirth.Value.Date > DateTime.UtcNow.Date)
+        {
+            return Result.Failure(CommonErrors.Validation);
+        }
+
+        FirstName = firstName;
+        LastName = lastName;
+        Gender = gender;
+        DateOfBirth = dateOfBirth;
+        PhoneNumber = phoneNumber;
+
+        return Result.Success();
+    }
+    public Result UpdateAvatar(string avatarUrl)
 {
-    var userRole = _userRoles
-        .FirstOrDefault(x => x.RoleId == roleId);
-
-    if (userRole is null)
-        return Result.Failure(
-            UserErrors.RoleNotAssigned);
-
-    _userRoles.Remove(userRole);
-
+    if (string.IsNullOrWhiteSpace(avatarUrl))
+    {
+        return Result.Failure(CommonErrors.Validation);
+    }
+ 
+    AvatarUrl = avatarUrl;
+    // UpdatedAt = DateTime.UtcNow; // nếu entity của bạn có
+ 
     return Result.Success();
 }
 

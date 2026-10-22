@@ -121,13 +121,43 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
                 x => x.Id != excludeId && x.EmployeeCode == employeeCode,
                 cancellationToken);
     }
+   public Task<EmployeeProfile?> GetByUserIdWithDetailsAsync(
+    Guid userId,
+    CancellationToken cancellationToken = default)
+{
+    return _context.EmployeeProfiles
+        .Include(e => e.Department)
+        .Include(e => e.Position)
+        .FirstOrDefaultAsync(
+            e => e.UserId == userId,
+            cancellationToken);
+}
 
     public Task<bool> ExistsByEmailAsync(
         string email,
         CancellationToken cancellationToken = default)
     {
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+
         return _context.EmployeeProfiles
             .AsNoTracking()
-            .AnyAsync(x => x.Email == email, cancellationToken);
+            .AnyAsync(
+                e => e.Email.ToLower() == normalizedEmail,
+                cancellationToken);
+    }
+
+    public Task<bool> ExistsByEmailAsync(
+        string email,
+        Guid excludeId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+
+        return _context.EmployeeProfiles
+            .AsNoTracking()
+            .AnyAsync(
+                e => e.Id != excludeId
+                    && e.Email.ToLower() == normalizedEmail,
+                cancellationToken);
     }
 }

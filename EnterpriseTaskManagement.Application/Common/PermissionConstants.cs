@@ -106,8 +106,14 @@ public static class PermissionConstants
         public const string Update = "EMPLOYEE.UPDATE";
         public const string Delete = "EMPLOYEE.DELETE";
     }
+    public static class Chat
+{
+    public const string View = "CHAT.VIEW";
+    public const string CreateGroup = "CHAT.CREATE_GROUP";
+    public const string CreateDepartmentGroup = "CHAT.CREATE_DEPARTMENT_GROUP";
+    public const string AddCrossDepartmentMembers =
+        "CHAT.ADD_CROSS_DEPARTMENT_MEMBERS";
+    public const string ManageConversations = "CHAT.MANAGE_CONVERSATIONS";
 }
- // Department...
-    // Project...
-    // ProjectMember...
-    // Permission...
+}
+ 

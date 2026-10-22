@@ -183,4 +183,50 @@ public class UserRepository : IUserRepository
             pageSize,
             totalCount);
     }
+        public Task<bool> ExistsByUsernameAsync(
+        string username,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedUsername = username.Trim().ToLowerInvariant();
+
+        return _context.Users
+            .AsNoTracking()
+            .AnyAsync(
+                u => u.Username.Value.ToLower() == normalizedUsername
+                    && (!excludeUserId.HasValue
+                        || u.Id != excludeUserId.Value),
+                cancellationToken);
+    }
+
+    public Task<bool> ExistsByEmailAsync(
+        string email,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+
+        return _context.Users
+            .AsNoTracking()
+            .AnyAsync(
+                u => u.Email.Value.ToLower() == normalizedEmail
+                    && (!excludeUserId.HasValue
+                        || u.Id != excludeUserId.Value),
+                cancellationToken);
+    }
+        public Task<bool> ExistsByPhoneNumberAsync(
+        string phoneNumber,
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedPhoneNumber = phoneNumber.Trim();
+
+        return _context.Users
+            .AsNoTracking()
+            .AnyAsync(
+                u => u.PhoneNumber == normalizedPhoneNumber
+                    && (!excludeUserId.HasValue
+                        || u.Id != excludeUserId.Value),
+                cancellationToken);
+    }
 }

@@ -84,12 +84,20 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid?>("AffectedUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CorrelationId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasPrecision(3)
                         .HasColumnType("timestamp(3) with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<Guid>("EntityId")
                         .HasColumnType("uuid");
@@ -102,6 +110,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<string>("IpAddress")
                         .HasMaxLength(45)
                         .HasColumnType("character varying(45)");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<string>("NewValues")
                         .HasColumnType("jsonb");
@@ -120,6 +133,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("Action");
 
+                    b.HasIndex("AffectedUserId");
+
                     b.HasIndex("CorrelationId");
 
                     b.HasIndex("CreatedAt");
@@ -128,11 +143,17 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("EntityType");
 
+                    b.HasIndex("Module");
+
                     b.HasIndex("UserId");
 
                     b.HasIndex("CorrelationId", "CreatedAt");
 
                     b.HasIndex("EntityType", "EntityId");
+
+                    b.HasIndex("Module", "Action");
+
+                    b.HasIndex("Module", "CreatedAt");
 
                     b.HasIndex("UserId", "CreatedAt");
 

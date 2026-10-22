@@ -6,11 +6,24 @@ namespace EnterpriseTaskManagement.Application.Repositories;
 public interface IUserSessionRepository 
 {
     Task<UserSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<(int Active, int Expired, int Revoked)> GetStatusCountsForManagementAsync(
+    string? username,
+    DateTime now,
+    CancellationToken cancellationToken);
     
+    Task<IReadOnlyList<UserSession>> GetAllActiveSessionsAsync(
+        CancellationToken cancellationToken = default);
+
     Task<IEnumerable<UserSession>> GetAllActiveSessionsByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken);
-    
+    Task<(
+    IReadOnlyList<UserSession> Items,
+    int TotalCount)> GetPagedForManagementAsync(
+        string? username,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
     Task<IEnumerable<UserSession>> GetByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken);

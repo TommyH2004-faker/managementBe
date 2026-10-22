@@ -462,4 +462,10 @@ public sealed class ProjectRepository : IProjectRepository
             member,
             cancellationToken);
     }
+        public async Task<int> CountAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _db.Projects
+            .CountAsync(cancellationToken);
+    }
 }

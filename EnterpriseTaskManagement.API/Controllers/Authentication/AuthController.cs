@@ -1,3 +1,4 @@
+
 using EnterpriseTaskManagement.Application.Features.Auth.Login;
 using EnterpriseTaskManagement.Application.Features.Users.Command.CreateUser;
 using MediatR;
@@ -20,6 +21,9 @@ namespace EnterpriseTaskManagement.API.Controllers;
 [Route("auth")]
 public sealed class AuthController : ApiController
 {
+    private const string RefreshTokenCookie = "refresh_token";
+    private const string XsrfTokenCookie = "XSRF-TOKEN";
+
     private readonly IMediator _mediator;
     private readonly IConfiguration _configuration;
     private readonly ICurrentUser _currentUserService;
@@ -34,6 +38,41 @@ public sealed class AuthController : ApiController
         _configuration = configuration;
     }
 
+    // ------------------------------------------------------------
+    // Cookie helpers: set và delete PHẢI dùng cùng thuộc tính,
+    // nếu không trình duyệt có thể không xóa được cookie.
+    // ------------------------------------------------------------
+
+    private DateTimeOffset RefreshCookieExpiry() =>
+        DateTimeOffset.UtcNow.AddDays(
+            int.Parse(_configuration["JwtOptions:RefreshTokenExpirationInDays"] ?? "7"));
+
+    private static CookieOptions RefreshCookieOptions(DateTimeOffset? expires = null) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        Expires = expires
+    };
+
+    private static CookieOptions XsrfCookieOptions(DateTimeOffset? expires = null) => new()
+    {
+        HttpOnly = false,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        Expires = expires
+    };
+
+    private void DeleteAuthCookies()
+    {
+        Response.Cookies.Delete(RefreshTokenCookie, RefreshCookieOptions());
+        Response.Cookies.Delete(XsrfTokenCookie, XsrfCookieOptions());
+    }
+
+    // ------------------------------------------------------------
+
     [HttpPost("login")]
     public async Task<IActionResult> Login(
         [FromBody] LoginCommand command,
@@ -45,30 +84,18 @@ public sealed class AuthController : ApiController
             return HandleResult(result);
 
         var login = result.Value!;
+        var expires = RefreshCookieExpiry();
 
-        var refreshCookieOptions = new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(int.Parse(_configuration["JwtOptions:RefreshTokenExpirationInDays"] ?? "7"))
-        };
+        Response.Cookies.Append(
+            RefreshTokenCookie,
+            login.RawRefreshToken ?? string.Empty,
+            RefreshCookieOptions(expires));
 
-        Response.Cookies.Append("refresh_token", login.RawRefreshToken ?? string.Empty, refreshCookieOptions);
+        Response.Cookies.Append(
+            XsrfTokenCookie,
+            login.AntiCsrfToken,
+            XsrfCookieOptions(expires));
 
-        var xsrfOptions = new CookieOptions
-        {
-            HttpOnly = false,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(int.Parse(_configuration["JwtOptions:RefreshTokenExpirationInDays"] ?? "7"))
-        };
-
-        Response.Cookies.Append("XSRF-TOKEN", login.AntiCsrfToken, xsrfOptions);
-
-    
-
-        // Return response
         var responseData = new
         {
             AccessToken = login.AccessToken,
@@ -88,20 +115,20 @@ public sealed class AuthController : ApiController
             errors = Array.Empty<string>()
         });
     }
-    
+
     [HttpPost("refresh")]
     [AllowAnonymous]
     public async Task<IActionResult> RefreshToken(
         [FromBody] RefreshTokenRequest request,
         CancellationToken cancellationToken)
     {
-        var refreshToken =
-            Request.Cookies["refresh_token"];
+        var refreshToken = Request.Cookies[RefreshTokenCookie];
 
         if (string.IsNullOrWhiteSpace(refreshToken))
         {
             return Unauthorized(new
             {
+                errorCode = "Auth.InvalidRefreshToken",
                 message = "Refresh token is missing."
             });
         }
@@ -119,12 +146,14 @@ public sealed class AuthController : ApiController
             request.AccessToken,
             refreshToken);
 
-        var result = await _mediator.Send(
-            command,
-            cancellationToken);
+        var result = await _mediator.Send(command, cancellationToken);
 
         if (result.IsFailure)
         {
+            // Refresh thất bại (session bị revoke, token hết hạn...):
+            // xóa cookie để client không thử lại vô ích.
+            DeleteAuthCookies();
+
             return Unauthorized(new
             {
                 errorCode = result.Error.Code,
@@ -133,15 +162,9 @@ public sealed class AuthController : ApiController
         }
 
         Response.Cookies.Append(
-            "refresh_token",
+            RefreshTokenCookie,
             result.Value.RawRefreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict,
-                Expires = DateTimeOffset.UtcNow.AddDays(7)
-            });
+            RefreshCookieOptions(RefreshCookieExpiry()));
 
         return Ok(new
         {
@@ -149,6 +172,7 @@ public sealed class AuthController : ApiController
             accessTokenExpiresAt = result.Value.AccessTokenExpiresAt
         });
     }
+
     [HttpPost("logout")]
     [Authorize]
     public async Task<IActionResult> Logout(
@@ -158,6 +182,7 @@ public sealed class AuthController : ApiController
         if (_currentUserService.UserId is not Guid userId ||
             userId == Guid.Empty)
         {
+            DeleteAuthCookies();
             return Unauthorized(new
             {
                 message = "User not authenticated"
@@ -167,6 +192,7 @@ public sealed class AuthController : ApiController
         if (_currentUserService.SessionToken is not Guid sessionToken ||
             sessionToken == Guid.Empty)
         {
+            DeleteAuthCookies();
             return Unauthorized(new
             {
                 message = "Session not found in access token"
@@ -178,9 +204,10 @@ public sealed class AuthController : ApiController
             sessionToken,
             request?.Reason);
 
-        var result = await _mediator.Send(
-            command,
-            cancellationToken);
+        var result = await _mediator.Send(command, cancellationToken);
+
+        // Dù kết quả thế nào, thiết bị này cũng phải bị xóa cookie.
+        DeleteAuthCookies();
 
         if (!result.IsSuccess)
         {
@@ -189,9 +216,6 @@ public sealed class AuthController : ApiController
                 error = result.Error
             });
         }
-
-        Response.Cookies.Delete("refresh_token");
-        Response.Cookies.Delete("session_token");
 
         return Ok(new
         {
@@ -199,10 +223,8 @@ public sealed class AuthController : ApiController
         });
     }
 
-
     /// <summary>
-    /// Logout user from all devices.
-    /// UserId is extracted from JWT.
+    /// Logout user from all devices. UserId is extracted from JWT.
     /// </summary>
     [HttpPost("logout-all-devices")]
     [Authorize]
@@ -210,24 +232,23 @@ public sealed class AuthController : ApiController
         [FromBody] LogoutAllDevicesRequest? request,
         CancellationToken cancellationToken)
     {
-        // Lấy UserId trực tiếp từ JWT
         if (_currentUserService.UserId is not Guid userId ||
             userId == Guid.Empty)
         {
+            DeleteAuthCookies();
             return Unauthorized(new
             {
                 message = "User not authenticated"
             });
         }
 
-        // Logout tất cả session của user
         var command = new LogoutAllDevicesCommand(
             userId,
             request?.Reason);
 
-        var result = await _mediator.Send(
-            command,
-            cancellationToken);
+        var result = await _mediator.Send(command, cancellationToken);
+
+        DeleteAuthCookies();
 
         if (!result.IsSuccess)
         {
@@ -237,15 +258,12 @@ public sealed class AuthController : ApiController
             });
         }
 
-        // Xóa cookies trên device hiện tại
-        Response.Cookies.Delete("refresh_token");
-        Response.Cookies.Delete("session_token");
-
         return Ok(new
         {
             message = "Logged out from all devices successfully"
         });
     }
+
     [HttpPost("register")]
     public async Task<IActionResult> Register(
         [FromBody] CreateUserCommand command,
@@ -254,30 +272,27 @@ public sealed class AuthController : ApiController
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
+
     [HttpGet("verify-email")]
     public async Task<IActionResult> VerifyEmail(
         [FromQuery] string email,
         [FromQuery] string code,
         CancellationToken cancellationToken)
     {
-        var command = new VerifyEmailCommand(
-            email,
-            code);
-
-        var result = await _mediator.Send(
-            command,
-            cancellationToken);
-
+        var command = new VerifyEmailCommand(email, code);
+        var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
+
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword(
         [FromBody] ForgotPasswordCommand command,
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);
-        return HandleResult(result);    
+        return HandleResult(result);
     }
+
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(
         [FromBody] ChangePasswordCommand command,
@@ -285,5 +300,5 @@ public sealed class AuthController : ApiController
     {
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
-    }   
+    }
 }

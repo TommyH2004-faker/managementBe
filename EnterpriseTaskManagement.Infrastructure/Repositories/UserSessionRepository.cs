@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EnterpriseTaskManagement.Infrastructure.Repositories;
 
-public class UserSessionRepository : IUserSessionRepository
+public sealed partial class UserSessionRepository : IUserSessionRepository
 {
     private readonly ApplicationDbContext _dbContext;
 
@@ -26,6 +26,18 @@ public class UserSessionRepository : IUserSessionRepository
             .Where(s => s.UserId == userId 
                 && !s.IsRevoked 
                 && s.ExpiredAt > DateTime.UtcNow)
+            .ToListAsync(cancellationToken);
+    }   
+    
+    public async Task<IReadOnlyList<UserSession>> GetAllActiveSessionsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+
+        return await _dbContext.UserSessions
+            .Where(session =>
+                !session.IsRevoked &&
+                session.ExpiredAt > now)
             .ToListAsync(cancellationToken);
     }
 
@@ -140,5 +152,65 @@ public class UserSessionRepository : IUserSessionRepository
             .CountAsync(s => s.UserId == userId 
                 && !s.IsRevoked 
                 && s.ExpiredAt > DateTime.UtcNow, cancellationToken);
+    }
+    public async Task<(
+        IReadOnlyList<UserSession> Items,
+        int TotalCount)> GetPagedForManagementAsync(
+            string? username,
+            int page,
+            int pageSize,
+            CancellationToken cancellationToken)
+    {
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _dbContext.UserSessions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            var keyword = username.Trim().ToLower();
+
+            query = query.Where(s =>
+                s.User.Username.Value.ToLower().Contains(keyword));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderByDescending(s => s.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+    public async Task<(int Active, int Expired, int Revoked)> GetStatusCountsForManagementAsync(
+        string? username,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        // TODO 1: đổi "_context" và "UserSessions" cho đúng với file gốc của bạn.
+        var query = _dbContext.UserSessions.AsNoTracking().AsQueryable();
+ 
+        // TODO 2: bộ lọc username PHẢI giống hệt trong GetPagedForManagementAsync.
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            var keyword = username.Trim().ToLower();
+            query = query.Where(s => s.User.Username.Value.ToLower().Contains(keyword));
+        }
+ 
+        // 0 = đang hoạt động, 1 = hết hạn, 2 = đã thu hồi
+        // (khớp với UserSession.IsActive / IsExpired / IsRevoked)
+        var rows = await query
+            .GroupBy(s => s.IsRevoked ? 2 : (s.ExpiredAt > now ? 0 : 1))
+            .Select(g => new { State = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+ 
+        int Get(int state) => rows.FirstOrDefault(r => r.State == state)?.Count ?? 0;
+ 
+        return (Get(0), Get(1), Get(2));
     }
 }

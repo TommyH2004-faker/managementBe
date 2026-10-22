@@ -1,3 +1,4 @@
+
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Email;
@@ -106,8 +107,37 @@ builder.Services.AddAuthentication(options =>
             if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
                 context.Token = accessToken;
             return Task.CompletedTask;
+        },
+
+        // JWT là stateless: chữ ký + hạn dùng hợp lệ chưa đủ.
+        // Mỗi request phải kiểm tra thêm session còn sống trong DB
+        // (chưa bị revoke, chưa hết hạn). Nếu không -> 401.
+        OnTokenValidated = async context =>
+        {
+            var sessionIdValue =
+                context.Principal?.FindFirst("session_id")?.Value;
+
+            if (!Guid.TryParse(sessionIdValue, out var sessionId))
+            {
+                context.Fail("Missing session.");
+                return;
+            }
+
+            var sessionRepository = context.HttpContext.RequestServices
+                .GetRequiredService<IUserSessionRepository>();
+
+            var session = await sessionRepository.GetByIdAsync(
+                sessionId,
+                context.HttpContext.RequestAborted);
+
+            // IsActive = !IsRevoked && !IsExpired
+            if (session is null || !session.IsActive)
+            {
+                context.Fail("Session is no longer valid.");
+            }
         }
     };
+
     options.TokenValidationParameters =
         new Microsoft.IdentityModel.Tokens.TokenValidationParameters
         {
@@ -115,6 +145,9 @@ builder.Services.AddAuthentication(options =>
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
+
+            // Mặc định .NET cho lệch 5 phút -> token hết hạn vẫn sống thêm 5 phút.
+            ClockSkew = TimeSpan.Zero,
 
             ValidIssuer = jwtOptions["Issuer"],
             ValidAudience = jwtOptions["Audience"],
@@ -180,6 +213,7 @@ builder.Services.AddScoped<ITaskCommentRepository, TaskCommentRepository>();
 builder.Services.AddScoped<ITaskAttachmentRepository, TaskAttachmentRepository>();
 builder.Services.AddScoped<ITaskLabelRepository, TaskLabelRepository>();
 builder.Services.AddScoped<IActivityLogRepository, ActivityLogRepository>();
+builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<INotificationNotifier, NotificationNotifier>();

@@ -1,8 +1,9 @@
-using EnterpriseTaskManagement.Application.Features.Auth.LogoutAll;
+
+using EnterpriseTaskManagement.Application.Abstractions.Http;
+using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Identity;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Auth.LogoutAll;
@@ -13,18 +14,21 @@ public sealed class LogoutAllDevicesCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUserRepository _userRepository;
-    private readonly ILoginHistoryRepository _loginHistoryRepository;
+    private readonly IAuditLogger _auditLogger;
+    private readonly ICurrentRequestContext _currentRequestContext;
 
     public LogoutAllDevicesCommandHandler(
         IUnitOfWork unitOfWork,
         IUserSessionRepository userSessionRepository,
         IUserRepository userRepository,
-        ILoginHistoryRepository loginHistoryRepository)
+        IAuditLogger auditLogger,
+        ICurrentRequestContext currentRequestContext)
     {
         _unitOfWork = unitOfWork;
         _userSessionRepository = userSessionRepository;
         _userRepository = userRepository;
-        _loginHistoryRepository = loginHistoryRepository;
+        _auditLogger = auditLogger;
+        _currentRequestContext = currentRequestContext;
     }
 
     public async Task<Result> Handle(
@@ -41,26 +45,25 @@ public sealed class LogoutAllDevicesCommandHandler
             return Result.Failure(UserErrors.NotFound);
         }
 
-        // 2. Lấy tất cả active sessions
-        var sessions = await _userSessionRepository
+        // 2. Lấy tất cả session đang hoạt động
+        var sessions = (await _userSessionRepository
             .GetAllActiveSessionsByUserIdAsync(
                 request.UserId,
-                cancellationToken);
+                cancellationToken))
+            .ToList();
 
-        if (!sessions.Any())
+        // Logout phải idempotent: không còn session nào thì coi như đã xong.
+        if (sessions.Count == 0)
         {
-            return Result.Failure(
-                new Error(
-                    "Session.None",
-                    "No active sessions found."));
+            return Result.Success();
         }
 
-        // 3. Xử lý Reason
+        // 3. Lý do
         var reason = string.IsNullOrWhiteSpace(request.Reason)
             ? "User initiated logout all devices"
             : request.Reason.Trim();
 
-        // 4. Revoke tất cả sessions
+        // 4. Thu hồi toàn bộ session
         foreach (var session in sessions)
         {
             var revokeResult = session.Revoke(reason);
@@ -71,28 +74,18 @@ public sealed class LogoutAllDevicesCommandHandler
             }
 
             _userSessionRepository.Update(session);
-
-            // 5. Tạo LoginHistory cho từng session
-            var loginHistoryResult = LoginHistory.Create(
-                userId: request.UserId,
-                sessionId: session.Id,
-                ipAddress: session.IpAddress,
-                userAgent: session.UserAgent,
-                isSuccess: true,
-                failureReason: null);
-
-            if (loginHistoryResult.IsFailure)
-            {
-                return Result.Failure(loginHistoryResult.Error);
-            }
-
-            await _loginHistoryRepository.AddAsync(
-                loginHistoryResult.Value,
-                cancellationToken);
         }
 
-        // 6. Lưu toàn bộ thay đổi
+        // 5. Lưu một lần
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // 6. Ghi audit (không dùng LoginHistory: đó là lịch sử ĐĂNG NHẬP,
+        //    ghi isSuccess=true ở đây sẽ làm sai báo cáo đăng nhập).
+        await _auditLogger.LogAsync(
+            "LOGOUT_ALL_DEVICES",
+            $"User {request.UserId} revoked {sessions.Count} session(s). Reason: {reason}",
+            _currentRequestContext.IpAddress,
+            request.UserId);
 
         return Result.Success();
     }
