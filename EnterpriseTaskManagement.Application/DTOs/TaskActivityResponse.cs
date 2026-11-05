@@ -4,7 +4,7 @@ namespace EnterpriseTaskManagement.Application.DTOs;
 
 public sealed record TaskActivityResponse(
     Guid Id,
-    Guid EmployeeId,
+    Guid? EmployeeId,
     ActivityType ActivityType,
     Guid EntityId,
     string Title,

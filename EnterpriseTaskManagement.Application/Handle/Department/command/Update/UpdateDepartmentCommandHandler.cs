@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Department.command.Update
@@ -10,14 +12,17 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Update
         : IRequestHandler<UpdateDepartmentCommand, Result<DepartmentResponse>>
     {
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IAuditTrail _audit;
         private readonly IDepartmentRepository _departmentRepository;
 
 
         public UpdateDepartmentCommandHandler(
             IUnitOfWork unitOfWork,
+            IAuditTrail audit,
             IDepartmentRepository departmentRepository)
         {
             _unitOfWork = unitOfWork;
+            _audit = audit;
             _departmentRepository = departmentRepository;
         }
 
@@ -64,7 +69,7 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Update
                         new Error("NameAlreadyExists", "Tên phòng ban đã tồn tại"));
                 }
             }
-
+            var oldValues = new { department.Code, department.Name, department.Description, department.IsActive, department.ManagerUserId };
             var updateResult = department.Update(
                 request.Code,
                 request.IsActive,
@@ -73,7 +78,12 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Update
 
             if (updateResult.IsFailure)
                 return Result.Failure<DepartmentResponse>(updateResult.Error);
-
+            await _audit.RecordAsync(
+            AuditModule.HRM, AuditEntityType.Department, department.Id, AuditAction.Update,
+            $"Cập nhật phòng ban '{department.Name}' (mã: {department.Code}).",
+            oldValues,
+            new { department.Code, department.Name, department.Description, department.IsActive, department.ManagerUserId },
+            cancellationToken: cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             var departmentResponse = new DepartmentResponse(

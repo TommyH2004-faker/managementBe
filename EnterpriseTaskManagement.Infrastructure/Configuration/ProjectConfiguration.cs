@@ -80,6 +80,14 @@ public sealed class ProjectConfiguration
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(x => x.StatusReason)
+            .HasMaxLength(1000);
+
+        builder.HasMany(x => x.StatusHistory)
+            .WithOne()
+            .HasForeignKey(x => x.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+
 
 
         /*
@@ -104,5 +112,6 @@ public sealed class ProjectConfiguration
         builder.HasIndex(x => x.Status);
 
         builder.HasIndex(x => x.IsActive);
+        builder.HasQueryFilter(x => !x.IsDeleted);
     }
 }

@@ -1,5 +1,478 @@
+// using EnterpriseTaskManagement.Application.Features.Projects;
+// using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectList;
+// using EnterpriseTaskManagement.Application.Repositories;
+// using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
+// using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
+// using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
+// using EnterpriseTaskManagement.Infrastructure.Persistence;
+// using Microsoft.EntityFrameworkCore;
+// using DomainTaskStatus = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
+
+// namespace EnterpriseTaskManagement.Infrastructure.Repositories;
+
+// public sealed class ProjectRepository : IProjectRepository
+// {
+//     private readonly ApplicationDbContext _db;
+
+//     public ProjectRepository(ApplicationDbContext db)
+//     {
+//         _db = db;
+//     }
+
+//     // ── Write ─────────────────────────────────────────────────────────────────
+
+//     public async Task AddAsync(Project project, CancellationToken cancellationToken = default)
+//     {
+//         await _db.Projects.AddAsync(project, cancellationToken);
+//     }
+
+//     // ── Existence checks ──────────────────────────────────────────────────────
+
+//     public Task<bool> ExistsByCodeAsync(string code, CancellationToken cancellationToken = default)
+//     {
+//         var normalized = code?.Trim().ToUpperInvariant() ?? string.Empty;
+//         return _db.Projects
+//             .AnyAsync(p => p.Code.ToUpper() == normalized, cancellationToken);
+//     }
+
+//     public Task<bool> ExistsAsync(Guid projectId, CancellationToken cancellationToken = default)
+//         => _db.Projects.AnyAsync(p => p.Id == projectId, cancellationToken);
+
+    
+
+//     // ── Entity load ───────────────────────────────────────────────────────────
+
+//    public  async Task<Project?> GetByIdAsync(
+//     Guid projectId,
+//     CancellationToken cancellationToken = default)
+// {
+//     if (projectId == Guid.Empty)
+//         return null;
+
+//     return await _db.Projects
+//         .FirstOrDefaultAsync(
+//             p => p.Id == projectId,
+//             cancellationToken);
+// }
+
+//     // ── Read — projections ────────────────────────────────────────────────────
+
+//     public async Task<ProjectDetail?> GetDetailAsync(
+//         Guid projectId,
+//         CancellationToken cancellationToken = default)
+//     {
+//         var project = await _db.Projects
+//             .AsNoTracking()
+//             .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+        
+//           var departmentName = await _db.Departments
+//             .AsNoTracking()
+//             .Where(d => d.Id == project.DepartmentId)
+//             .Select(d => d.Name)
+//             .FirstOrDefaultAsync(cancellationToken);
+
+//         var managerName = await _db.Users
+//             .AsNoTracking()
+//             .Where(u => u.Id == project.ManagerId)
+//             .Select(u => u.FullName)
+//             .FirstOrDefaultAsync(cancellationToken);
+//             if (project is null)
+//             return null;
+//         var members = await _db.ProjectMembers
+//             .AsNoTracking()
+//             .Where(m => m.ProjectId == projectId)
+//             .Select(m => new ProjectMemberSummary(
+//                 m.EmployeeId,
+//                 m.Role.ToString(),
+//                 m.JoinedDate,
+//                 m.IsActive))
+//             .ToListAsync(cancellationToken);
+
+//         var milestones = await _db.ProjectMilestones
+//             .AsNoTracking()
+//             .Where(m => m.ProjectId == projectId)
+//             .Select(m => new MilestoneSummary(
+//                 m.Id,
+//                 m.Title,
+//                 m.StartDate,
+//                 m.DueDate,
+//                 m.Progress,
+//                 m.Status.ToString()))
+//             .ToListAsync(cancellationToken);
+
+//         var boards = await _db.KanbanBoards
+//             .AsNoTracking()
+//             .Where(b => b.ProjectId == projectId)
+//             .Select(b => new BoardSummary(
+//                 b.Id,
+//                 b.Name,
+//                 b.Description,
+//                 b.BoardType.ToString(),
+//                 b.IsDefault,
+//                 b.IsActive,
+//                 b.Columns.Count(c => c.IsActive),
+//                 _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived)))
+//             .ToListAsync(cancellationToken);
+
+//         return new ProjectDetail
+//         {
+//             Id = project.Id,
+//             Code = project.Code,
+//             Name = project.Name,
+//             Description = project.Description,
+//             DepartmentId = project.DepartmentId,
+//             ManagerId = project.ManagerId,
+//             ManagerName = managerName ?? string.Empty,
+//             DepartmentName = departmentName ?? string.Empty,
+//             StartDate = project.StartDate,
+//             EndDate = project.EndDate,
+//             Priority = project.Priority.ToString(),
+//             Status = project.Status.ToString(),
+//             IsActive = project.IsActive,
+//             CreatedAt = project.CreatedAt,
+//             UpdatedAt = project.UpdatedAt,
+//             Members = members,
+//             Milestones = milestones,
+//             Boards = boards
+//         };
+//     }
+
+//     public async Task<ProjectPage> GetPageAsync(
+//         ProjectListQuery query,
+//         CancellationToken cancellationToken = default)
+//     {
+//         var q = _db.Projects.AsNoTracking().AsQueryable();
+
+//         // ── Filters ──
+//         if (!string.IsNullOrWhiteSpace(query.Search))
+//         {
+//             var s = query.Search.Trim().ToLower();
+//             q = q.Where(p =>
+//                 p.Name.ToLower().Contains(s) ||
+//                 p.Code.ToLower().Contains(s) ||
+//                 p.Description.ToLower().Contains(s));
+//         }
+
+//         if (!string.IsNullOrWhiteSpace(query.Status) &&
+//             Enum.TryParse<ProjectStatus>(query.Status, true, out var status))
+//         {
+//             q = q.Where(p => p.Status == status);
+//         }
+
+//         if (query.DepartmentId.HasValue)
+//             q = q.Where(p => p.DepartmentId == query.DepartmentId.Value);
+
+//         if (query.ManagerId.HasValue)
+//             q = q.Where(p => p.ManagerId == query.ManagerId.Value);
+
+//         var totalCount = await q.CountAsync(cancellationToken);
+
+//         // ── Sort ──
+//         q = (query.SortBy?.ToLower(), query.SortDirection?.ToLower()) switch
+//         {
+//             ("name", "asc")       => q.OrderBy(p => p.Name),
+//             ("name", _)           => q.OrderByDescending(p => p.Name),
+//             ("code", "asc")       => q.OrderBy(p => p.Code),
+//             ("code", _)           => q.OrderByDescending(p => p.Code),
+//             ("startdate", "asc")  => q.OrderBy(p => p.StartDate),
+//             ("startdate", _)      => q.OrderByDescending(p => p.StartDate),
+//             ("status", "asc")     => q.OrderBy(p => p.Status),
+//             ("status", _)         => q.OrderByDescending(p => p.Status),
+//             (_, "asc")            => q.OrderBy(p => p.CreatedAt),
+//             _                     => q.OrderByDescending(p => p.CreatedAt)
+//         };
+
+//         var items = await q
+//             .Skip((query.Page - 1) * query.PageSize)
+//             .Take(query.PageSize)
+//             .Select(p => new ProjectSummary(
+//                 p.Id,
+//                 p.Code,
+//                 p.Name,
+//                 p.Description,
+//                 p.DepartmentId,
+//                 p.ManagerId,
+//                 _db.Departments
+//                     .Where(d => d.Id == p.DepartmentId)
+//                     .Select(d => d.Name)
+//                     .FirstOrDefault() ?? string.Empty,
+//                 _db.Users
+//                     .Where(u => u.Id == p.ManagerId)
+//                     .Select(u => u.FullName)
+//                     .FirstOrDefault() ?? string.Empty,
+//                 p.StartDate,
+//                 p.EndDate,
+//                 p.Priority.ToString(),
+//                 p.Status.ToString(),
+//                 p.IsActive,
+//                 p.CreatedAt,
+//                 p.UpdatedAt,
+                
+//                 // Đếm số thành viên ĐANG HOẠT ĐỘNG trong dự án (thêm && pm.IsActive)
+//                 _db.ProjectMembers.Count(pm => pm.ProjectId == p.Id && pm.IsActive),
+                
+//                 // Đếm tổng số task (nếu Task cũng có IsDeleted thì thêm vào đây)
+//                 _db.TaskItems.Count(t => t.ProjectId == p.Id && !t.IsDeleted),
+                
+//                 // Tính phần trăm tiến độ
+//                 _db.TaskItems.Any(t => t.ProjectId == p.Id) 
+//                     ? (int)Math.Round((double)_db.TaskItems.Count(t => t.ProjectId == p.Id && t.Status == DomainTaskStatus.Done) / _db.TaskItems.Count(t => t.ProjectId == p.Id) * 100) 
+//                     : 0
+//             ))
+//             .ToListAsync(cancellationToken);
+
+//         return new ProjectPage
+//         {
+//             Items = items,
+//             TotalCount = totalCount,
+//             Page = query.Page,
+//             PageSize = query.PageSize
+//         };
+//     }
+
+//     public async Task<ProjectStatistics?> GetStatisticsAsync(
+//         Guid projectId,
+//         CancellationToken cancellationToken = default)
+//     {
+//         var project = await _db.Projects
+//             .AsNoTracking()
+//             .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+
+//         if (project is null)
+//             return null;
+
+//         var totalMembers = await _db.ProjectMembers
+//             .CountAsync(m => m.ProjectId == projectId, cancellationToken);
+
+//         var activeMembers = await _db.ProjectMembers
+//             .CountAsync(m => m.ProjectId == projectId && m.IsActive, cancellationToken);
+
+//         var totalMilestones = await _db.ProjectMilestones
+//             .CountAsync(m => m.ProjectId == projectId, cancellationToken);
+
+//         var completedMilestones = await _db.ProjectMilestones
+//             .CountAsync(
+//                 m => m.ProjectId == projectId && m.Status == MilestoneStatus.Completed,
+//                 cancellationToken);
+
+//         var totalBoards = await _db.KanbanBoards
+//             .CountAsync(b => b.ProjectId == projectId, cancellationToken);
+
+//         var boardIds = await _db.KanbanBoards
+//             .Where(b => b.ProjectId == projectId)
+//             .Select(b => b.Id)
+//             .ToListAsync(cancellationToken);
+
+//         var totalTasks = await _db.TaskItems
+//             .CountAsync(t => boardIds.Contains(t.BoardId) && !t.IsArchived , cancellationToken);
+
+//         var completedTasks = await _db.TaskItems
+//             .CountAsync(
+//                 t => boardIds.Contains(t.BoardId) &&
+//                      !t.IsArchived &&
+//                      t.Status == DomainTaskStatus.Done,
+//                 cancellationToken);
+
+//         return new ProjectStatistics
+//         {
+//             ProjectId = project.Id,
+//             ProjectName = project.Name,
+//             Status = project.Status.ToString(),
+//             TotalMembers = totalMembers,
+//             ActiveMembers = activeMembers,
+//             TotalMilestones = totalMilestones,
+//             CompletedMilestones = completedMilestones,
+//             TotalKanbanBoards = totalBoards,
+//             TotalTasks = totalTasks,
+//             CompletedTasks = completedTasks,
+//             CreatedDate = project.CreatedAt,
+//             StartDate = project.StartDate,
+//             EndDate = project.EndDate
+//         };
+//     }
+
+//     // public async Task<ProjectProgress?> GetProgressAsync(
+//     //     Guid projectId,
+//     //     CancellationToken cancellationToken = default)
+//     // {
+//     //     var project = await _db.Projects
+//     //         .AsNoTracking()
+//     //         .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+
+//     //     if (project is null)
+//     //         return null;
+
+//     //     var boardIds = await _db.KanbanBoards
+//     //         .Where(b => b.ProjectId == projectId)
+//     //         .Select(b => b.Id)
+//     //         .ToListAsync(cancellationToken);
+
+//     //     var tasks = await _db.TaskItems
+//     //         .AsNoTracking()
+//     //         .Where(t => boardIds.Contains(t.BoardId) && !t.IsArchived)
+//     //         .Select(t => new { t.Status, t.Progress })
+//     //         .ToListAsync(cancellationToken);
+
+//     //     var totalTasks = tasks.Count;
+//     //     var completedTasks = tasks.Count(t => t.Status == DomainTaskStatus.Done);
+//     //     var inProgressTasks = tasks.Count(t => t.Status == DomainTaskStatus.InProgress);
+//     //     var todoTasks = tasks.Count(t => t.Status == DomainTaskStatus.Todo);
+//     //     var overallProgress = totalTasks > 0
+//     //         ? (int)tasks.Average(t => t.Progress)
+//     //         : 0;
+
+//     //     var milestones = await _db.ProjectMilestones
+//     //         .AsNoTracking()
+//     //         .Where(m => m.ProjectId == projectId)
+//     //         .ToListAsync(cancellationToken);
+
+//     //     var milestoneBreakdown = milestones.Select(m => new MilestoneProgress(
+//     //         m.Id,
+//     //         m.Title,
+//     //         m.Progress,
+//     //         m.Status.ToString(),
+//     //         m.DueDate)).ToList();
+
+//     //     return new ProjectProgress
+//     //     {
+//     //         ProjectId = project.Id,
+//     //         ProjectName = project.Name,
+//     //         OverallProgress = overallProgress,
+//     //         TotalTasks = totalTasks,
+//     //         CompletedTasks = completedTasks,
+//     //         InProgressTasks = inProgressTasks,
+//     //         TodoTasks = todoTasks,
+//     //         TotalMilestones = milestones.Count,
+//     //         CompletedMilestones = milestones.Count(m => m.Status == MilestoneStatus.Completed),
+//     //         MilestoneBreakdown = milestoneBreakdown
+//     //     };
+//     // }
+//     public async Task<ProjectProgress?> GetProgressAsync(
+//     Guid projectId,
+//     CancellationToken cancellationToken = default)
+// {
+//     var project = await _db.Projects
+//         .AsNoTracking()
+//         .FirstOrDefaultAsync(
+//             p => p.Id == projectId,
+//             cancellationToken);
+
+//     if (project is null)
+//         return null;
+
+//     var boardIds = await _db.KanbanBoards
+//         .Where(b => b.ProjectId == projectId)
+//         .Select(b => b.Id)
+//         .ToListAsync(cancellationToken);
+
+//     // Chỉ tính các Task chưa bị archive và chưa bị soft delete
+//     var tasks = await _db.TaskItems
+//         .AsNoTracking()
+//         .Where(t =>
+//             boardIds.Contains(t.BoardId) &&
+//             !t.IsArchived &&
+//             !t.IsDeleted)
+//         .Select(t => new
+//         {
+//             t.Status,
+//             t.Progress
+//         })
+//         .ToListAsync(cancellationToken);
+
+//     var totalTasks = tasks.Count;
+
+//     var completedTasks = tasks.Count(
+//         t => t.Status == DomainTaskStatus.Done);
+
+//     var inProgressTasks = tasks.Count(
+//         t => t.Status == DomainTaskStatus.InProgress);
+
+//     var todoTasks = tasks.Count(
+//         t => t.Status == DomainTaskStatus.Todo);
+
+//     var overallProgress = totalTasks > 0
+//         ? (int)tasks.Average(t => t.Progress)
+//         : 0;
+
+//     var milestones = await _db.ProjectMilestones
+//         .AsNoTracking()
+//         .Where(m => m.ProjectId == projectId)
+//         .ToListAsync(cancellationToken);
+
+//     var milestoneBreakdown = milestones
+//         .Select(m => new MilestoneProgress(
+//             m.Id,
+//             m.Title,
+//             m.Progress,
+//             m.Status.ToString(),
+//             m.DueDate))
+//         .ToList();
+
+//     return new ProjectProgress
+//     {
+//         ProjectId = project.Id,
+//         ProjectName = project.Name,
+//         OverallProgress = overallProgress,
+
+//         TotalTasks = totalTasks,
+//         CompletedTasks = completedTasks,
+//         InProgressTasks = inProgressTasks,
+//         TodoTasks = todoTasks,
+
+//         TotalMilestones = milestones.Count,
+//         CompletedMilestones = milestones.Count(
+//             m => m.Status == MilestoneStatus.Completed),
+
+//         MilestoneBreakdown = milestoneBreakdown
+//     };
+// }
+//         public async Task<List<ProjectMember>> GetMembersByProjectIdAsync(
+//         Guid projectId,
+//         CancellationToken cancellationToken = default)
+//     {
+//         return await _db.ProjectMembers
+//             .Where(x =>
+//                 x.ProjectId == projectId &&
+//                 x.IsActive)
+//             .Include(x => x.User)
+//                 .ThenInclude(x => x.EmployeeProfile)
+//                     .ThenInclude(x => x.Department)
+//             .Include(x => x.User)
+//                 .ThenInclude(x => x.UserRoles)
+//                     .ThenInclude(x => x.Role)
+//             .ToListAsync(cancellationToken);
+//     }
+//         public async Task<ProjectMember?> GetMemberAsync(
+//         Guid projectId,
+//         Guid userId,
+//         CancellationToken cancellationToken = default)
+//     {
+//         return await _db.ProjectMembers
+//             .FirstOrDefaultAsync(
+//                 x =>
+//                     x.ProjectId == projectId &&
+//                     x.EmployeeId == userId,
+//                 cancellationToken);
+//     }
+//         public async Task AddMemberAsync(
+//         ProjectMember member,
+//         CancellationToken cancellationToken)
+//     {
+//         await _db.ProjectMembers.AddAsync(
+//             member,
+//             cancellationToken);
+//     }
+//         public async Task<int> CountAsync(
+//         CancellationToken cancellationToken)
+//     {
+//         return await _db.Projects
+//             .CountAsync(cancellationToken);
+//     }
+// }
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectList;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
@@ -13,59 +486,88 @@ namespace EnterpriseTaskManagement.Infrastructure.Repositories;
 public sealed class ProjectRepository : IProjectRepository
 {
     private readonly ApplicationDbContext _db;
+    private readonly IProjectAccessService _access;
+    private readonly ICurrentUser _currentUser;
 
-    public ProjectRepository(ApplicationDbContext db)
+    public ProjectRepository(
+        ApplicationDbContext db,
+        IProjectAccessService access,
+        ICurrentUser currentUser)
     {
         _db = db;
+        _access = access;
+        _currentUser = currentUser;
     }
 
-    // ── Write ─────────────────────────────────────────────────────────────────
+    // =========================================================
+    // WRITE
+    // =========================================================
 
-    public async Task AddAsync(Project project, CancellationToken cancellationToken = default)
+    public async Task AddAsync(
+        Project project,
+        CancellationToken cancellationToken = default)
     {
         await _db.Projects.AddAsync(project, cancellationToken);
     }
 
-    // ── Existence checks ──────────────────────────────────────────────────────
+    // =========================================================
+    // EXISTENCE CHECKS
+    // =========================================================
 
-    public Task<bool> ExistsByCodeAsync(string code, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsByCodeAsync(
+        string code,
+        CancellationToken cancellationToken = default)
     {
         var normalized = code?.Trim().ToUpperInvariant() ?? string.Empty;
-        return _db.Projects
-            .AnyAsync(p => p.Code.ToUpper() == normalized, cancellationToken);
+
+        return _access.ApplyScope(_db.Projects).AnyAsync(
+            p => p.Code.ToUpper() == normalized,
+            cancellationToken);
     }
 
-    public Task<bool> ExistsAsync(Guid projectId, CancellationToken cancellationToken = default)
-        => _db.Projects.AnyAsync(p => p.Id == projectId, cancellationToken);
-
-    
-
-    // ── Entity load ───────────────────────────────────────────────────────────
-
-   public  async Task<Project?> GetByIdAsync(
-    Guid projectId,
-    CancellationToken cancellationToken = default)
-{
-    if (projectId == Guid.Empty)
-        return null;
-
-    return await _db.Projects
-        .FirstOrDefaultAsync(
+    public Task<bool> ExistsAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        return _access.ApplyScope(_db.Projects).AnyAsync(
             p => p.Id == projectId,
             cancellationToken);
-}
+    }
 
-    // ── Read — projections ────────────────────────────────────────────────────
+    // =========================================================
+    // ENTITY LOAD
+    // =========================================================
+
+    public async Task<Project?> GetByIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        if (projectId == Guid.Empty)
+            return null;
+
+        return await _access.ApplyScope(_db.Projects).FirstOrDefaultAsync(
+            p => p.Id == projectId,
+            cancellationToken);
+    }
+
+    // =========================================================
+    // PROJECT DETAIL
+    // =========================================================
 
     public async Task<ProjectDetail?> GetDetailAsync(
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
-        var project = await _db.Projects
+        var project = await _access.ApplyScope(_db.Projects)
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
-        
-          var departmentName = await _db.Departments
+            .FirstOrDefaultAsync(
+                p => p.Id == projectId,
+                cancellationToken);
+
+        if (project is null)
+            return null;
+
+        var departmentName = await _db.Departments
             .AsNoTracking()
             .Where(d => d.Id == project.DepartmentId)
             .Select(d => d.Name)
@@ -76,8 +578,7 @@ public sealed class ProjectRepository : IProjectRepository
             .Where(u => u.Id == project.ManagerId)
             .Select(u => u.FullName)
             .FirstOrDefaultAsync(cancellationToken);
-            if (project is null)
-            return null;
+
         var members = await _db.ProjectMembers
             .AsNoTracking()
             .Where(m => m.ProjectId == projectId)
@@ -111,7 +612,10 @@ public sealed class ProjectRepository : IProjectRepository
                 b.IsDefault,
                 b.IsActive,
                 b.Columns.Count(c => c.IsActive),
-                _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived)))
+                _db.TaskItems.Count(t =>
+                    t.BoardId == b.Id &&
+                    !t.IsArchived &&
+                    !t.IsDeleted)))
             .ToListAsync(cancellationToken);
 
         return new ProjectDetail
@@ -129,6 +633,20 @@ public sealed class ProjectRepository : IProjectRepository
             Priority = project.Priority.ToString(),
             Status = project.Status.ToString(),
             IsActive = project.IsActive,
+            StatusReason = project.StatusReason,
+            StatusChangedBy = project.StatusChangedBy,
+            StatusChangedAt = project.StatusChangedAt,
+            IsOverdue = project.EndDate.HasValue &&
+                        project.EndDate.Value.Date < DateTime.UtcNow.Date &&
+                        project.Status is ProjectStatus.Planning or ProjectStatus.Active,
+            OverdueDays = project.EndDate.HasValue &&
+                          project.EndDate.Value.Date < DateTime.UtcNow.Date &&
+                          project.Status is ProjectStatus.Planning or ProjectStatus.Active
+                ? (DateTime.UtcNow.Date - project.EndDate.Value.Date).Days
+                : 0,
+            AllowedActions = ProjectPolicy.GetAllowedActions(
+                project.Status,
+                _currentUser.IsAdmin),
             CreatedAt = project.CreatedAt,
             UpdatedAt = project.UpdatedAt,
             Members = members,
@@ -137,49 +655,69 @@ public sealed class ProjectRepository : IProjectRepository
         };
     }
 
+    // =========================================================
+    // PROJECT PAGINATION
+    // =========================================================
+
     public async Task<ProjectPage> GetPageAsync(
         ProjectListQuery query,
         CancellationToken cancellationToken = default)
     {
-        var q = _db.Projects.AsNoTracking().AsQueryable();
+        var q = _access.ApplyScope(_db.Projects)
+            .AsNoTracking()
+            .AsQueryable();
 
-        // ── Filters ──
+        // Filters
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var s = query.Search.Trim().ToLower();
+            var search = query.Search.Trim().ToLower();
+
             q = q.Where(p =>
-                p.Name.ToLower().Contains(s) ||
-                p.Code.ToLower().Contains(s) ||
-                p.Description.ToLower().Contains(s));
+                p.Name.ToLower().Contains(search) ||
+                p.Code.ToLower().Contains(search) ||
+                p.Description.ToLower().Contains(search));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Status) &&
-            Enum.TryParse<ProjectStatus>(query.Status, true, out var status))
+            Enum.TryParse<ProjectStatus>(
+                query.Status,
+                true,
+                out var status))
         {
             q = q.Where(p => p.Status == status);
         }
 
         if (query.DepartmentId.HasValue)
-            q = q.Where(p => p.DepartmentId == query.DepartmentId.Value);
+        {
+            q = q.Where(
+                p => p.DepartmentId == query.DepartmentId.Value);
+        }
 
         if (query.ManagerId.HasValue)
-            q = q.Where(p => p.ManagerId == query.ManagerId.Value);
+        {
+            q = q.Where(
+                p => p.ManagerId == query.ManagerId.Value);
+        }
 
         var totalCount = await q.CountAsync(cancellationToken);
 
-        // ── Sort ──
+        // Sort
         q = (query.SortBy?.ToLower(), query.SortDirection?.ToLower()) switch
         {
-            ("name", "asc")       => q.OrderBy(p => p.Name),
-            ("name", _)           => q.OrderByDescending(p => p.Name),
-            ("code", "asc")       => q.OrderBy(p => p.Code),
-            ("code", _)           => q.OrderByDescending(p => p.Code),
-            ("startdate", "asc")  => q.OrderBy(p => p.StartDate),
-            ("startdate", _)      => q.OrderByDescending(p => p.StartDate),
-            ("status", "asc")     => q.OrderBy(p => p.Status),
-            ("status", _)         => q.OrderByDescending(p => p.Status),
-            (_, "asc")            => q.OrderBy(p => p.CreatedAt),
-            _                     => q.OrderByDescending(p => p.CreatedAt)
+            ("name", "asc") => q.OrderBy(p => p.Name),
+            ("name", _) => q.OrderByDescending(p => p.Name),
+
+            ("code", "asc") => q.OrderBy(p => p.Code),
+            ("code", _) => q.OrderByDescending(p => p.Code),
+
+            ("startdate", "asc") => q.OrderBy(p => p.StartDate),
+            ("startdate", _) => q.OrderByDescending(p => p.StartDate),
+
+            ("status", "asc") => q.OrderBy(p => p.Status),
+            ("status", _) => q.OrderByDescending(p => p.Status),
+
+            (_, "asc") => q.OrderBy(p => p.CreatedAt),
+            _ => q.OrderByDescending(p => p.CreatedAt)
         };
 
         var items = await q
@@ -192,14 +730,17 @@ public sealed class ProjectRepository : IProjectRepository
                 p.Description,
                 p.DepartmentId,
                 p.ManagerId,
+
                 _db.Departments
                     .Where(d => d.Id == p.DepartmentId)
                     .Select(d => d.Name)
                     .FirstOrDefault() ?? string.Empty,
+
                 _db.Users
                     .Where(u => u.Id == p.ManagerId)
                     .Select(u => u.FullName)
                     .FirstOrDefault() ?? string.Empty,
+
                 p.StartDate,
                 p.EndDate,
                 p.Priority.ToString(),
@@ -207,19 +748,92 @@ public sealed class ProjectRepository : IProjectRepository
                 p.IsActive,
                 p.CreatedAt,
                 p.UpdatedAt,
-                
-                // Đếm số thành viên ĐANG HOẠT ĐỘNG trong dự án (thêm && pm.IsActive)
-                _db.ProjectMembers.Count(pm => pm.ProjectId == p.Id && pm.IsActive),
-                
-                // Đếm tổng số task (nếu Task cũng có IsDeleted thì thêm vào đây)
-                _db.TaskItems.Count(t => t.ProjectId == p.Id && !t.IsDeleted),
-                
-                // Tính phần trăm tiến độ
-                _db.TaskItems.Any(t => t.ProjectId == p.Id) 
-                    ? (int)Math.Round((double)_db.TaskItems.Count(t => t.ProjectId == p.Id && t.Status == DomainTaskStatus.Done) / _db.TaskItems.Count(t => t.ProjectId == p.Id) * 100) 
-                    : 0
+
+                // Số thành viên đang hoạt động.
+                _db.ProjectMembers.Count(pm =>
+                    pm.ProjectId == p.Id &&
+                    pm.IsActive),
+
+                // Chỉ đếm Leaf Task để không đếm Parent và Child hai lần.
+                _db.TaskItems.Count(t =>
+                    t.ProjectId == p.Id &&
+                    !t.IsDeleted &&
+                    !t.IsArchived &&
+                    !_db.TaskItems.Any(child =>
+                        child.ParentTaskId == t.Id &&
+                        !child.IsDeleted &&
+                        !child.IsArchived)),
+
+                // Progress dự án:
+                // Nếu có Leaf Task có StoryPoint > 0,
+                // sử dụng trung bình có trọng số StoryPoint.
+                _db.TaskItems.Any(t =>
+                    t.ProjectId == p.Id &&
+                    !t.IsDeleted &&
+                    !t.IsArchived &&
+                    t.StoryPoint > 0 &&
+                    !_db.TaskItems.Any(child =>
+                        child.ParentTaskId == t.Id &&
+                        !child.IsDeleted &&
+                        !child.IsArchived))
+                    ? (int)Math.Round(
+                        (double)_db.TaskItems
+                            .Where(t =>
+                                t.ProjectId == p.Id &&
+                                !t.IsDeleted &&
+                                !t.IsArchived &&
+                                t.StoryPoint > 0 &&
+                                !_db.TaskItems.Any(child =>
+                                    child.ParentTaskId == t.Id &&
+                                    !child.IsDeleted &&
+                                    !child.IsArchived))
+                            .Sum(t => t.Progress * t.StoryPoint)
+                        /
+                        _db.TaskItems
+                            .Where(t =>
+                                t.ProjectId == p.Id &&
+                                !t.IsDeleted &&
+                                !t.IsArchived &&
+                                t.StoryPoint > 0 &&
+                                !_db.TaskItems.Any(child =>
+                                    child.ParentTaskId == t.Id &&
+                                    !child.IsDeleted &&
+                                    !child.IsArchived))
+                            .Sum(t => t.StoryPoint))
+                    : (_db.TaskItems.Any(t =>
+                        t.ProjectId == p.Id &&
+                        !t.IsDeleted &&
+                        !t.IsArchived &&
+                        !_db.TaskItems.Any(child =>
+                            child.ParentTaskId == t.Id &&
+                            !child.IsDeleted &&
+                            !child.IsArchived))
+                        ? (int)Math.Round(
+                            (double)_db.TaskItems
+                                .Where(t =>
+                                    t.ProjectId == p.Id &&
+                                    !t.IsDeleted &&
+                                    !t.IsArchived &&
+                                    !_db.TaskItems.Any(child =>
+                                        child.ParentTaskId == t.Id &&
+                                        !child.IsDeleted &&
+                                        !child.IsArchived))
+                                .Average(t => t.Progress))
+                        : 0),
+                false,
+                0,
+                null
             ))
             .ToListAsync(cancellationToken);
+
+        items = items
+            .Select(item => item with
+            {
+                AllowedActions = ProjectPolicy.GetAllowedActions(
+                    Enum.Parse<ProjectStatus>(item.Status),
+                    _currentUser.IsAdmin)
+            })
+            .ToList();
 
         return new ProjectPage
         {
@@ -230,48 +844,69 @@ public sealed class ProjectRepository : IProjectRepository
         };
     }
 
+    // =========================================================
+    // PROJECT STATISTICS
+    // =========================================================
+
     public async Task<ProjectStatistics?> GetStatisticsAsync(
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
-        var project = await _db.Projects
+        var project = await _access.ApplyScope(_db.Projects)
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+            .FirstOrDefaultAsync(
+                p => p.Id == projectId,
+                cancellationToken);
 
         if (project is null)
             return null;
 
         var totalMembers = await _db.ProjectMembers
-            .CountAsync(m => m.ProjectId == projectId, cancellationToken);
+            .CountAsync(
+                m => m.ProjectId == projectId,
+                cancellationToken);
 
         var activeMembers = await _db.ProjectMembers
-            .CountAsync(m => m.ProjectId == projectId && m.IsActive, cancellationToken);
+            .CountAsync(
+                m => m.ProjectId == projectId && m.IsActive,
+                cancellationToken);
 
         var totalMilestones = await _db.ProjectMilestones
-            .CountAsync(m => m.ProjectId == projectId, cancellationToken);
+            .CountAsync(
+                m => m.ProjectId == projectId,
+                cancellationToken);
 
         var completedMilestones = await _db.ProjectMilestones
             .CountAsync(
-                m => m.ProjectId == projectId && m.Status == MilestoneStatus.Completed,
+                m => m.ProjectId == projectId &&
+                     m.Status == MilestoneStatus.Completed,
                 cancellationToken);
 
         var totalBoards = await _db.KanbanBoards
-            .CountAsync(b => b.ProjectId == projectId, cancellationToken);
+            .CountAsync(
+                b => b.ProjectId == projectId,
+                cancellationToken);
 
         var boardIds = await _db.KanbanBoards
             .Where(b => b.ProjectId == projectId)
             .Select(b => b.Id)
             .ToListAsync(cancellationToken);
 
-        var totalTasks = await _db.TaskItems
-            .CountAsync(t => boardIds.Contains(t.BoardId) && !t.IsArchived , cancellationToken);
+        // Chỉ thống kê Leaf Task chưa bị archive và chưa bị xóa.
+        var leafTasks = _db.TaskItems.Where(t =>
+            boardIds.Contains(t.BoardId) &&
+            !t.IsArchived &&
+            !t.IsDeleted &&
+            !_db.TaskItems.Any(child =>
+                child.ParentTaskId == t.Id &&
+                !child.IsArchived &&
+                !child.IsDeleted));
 
-        var completedTasks = await _db.TaskItems
-            .CountAsync(
-                t => boardIds.Contains(t.BoardId) &&
-                     !t.IsArchived &&
-                     t.Status == DomainTaskStatus.Done,
-                cancellationToken);
+        var totalTasks = await leafTasks.CountAsync(cancellationToken);
+
+        var completedTasks = await leafTasks.CountAsync(
+            t => t.Status == DomainTaskStatus.Done,
+            cancellationToken);
 
         return new ProjectStatistics
         {
@@ -291,142 +926,112 @@ public sealed class ProjectRepository : IProjectRepository
         };
     }
 
-    // public async Task<ProjectProgress?> GetProgressAsync(
-    //     Guid projectId,
-    //     CancellationToken cancellationToken = default)
-    // {
-    //     var project = await _db.Projects
-    //         .AsNoTracking()
-    //         .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+    // =========================================================
+    // PROJECT PROGRESS
+    // =========================================================
 
-    //     if (project is null)
-    //         return null;
-
-    //     var boardIds = await _db.KanbanBoards
-    //         .Where(b => b.ProjectId == projectId)
-    //         .Select(b => b.Id)
-    //         .ToListAsync(cancellationToken);
-
-    //     var tasks = await _db.TaskItems
-    //         .AsNoTracking()
-    //         .Where(t => boardIds.Contains(t.BoardId) && !t.IsArchived)
-    //         .Select(t => new { t.Status, t.Progress })
-    //         .ToListAsync(cancellationToken);
-
-    //     var totalTasks = tasks.Count;
-    //     var completedTasks = tasks.Count(t => t.Status == DomainTaskStatus.Done);
-    //     var inProgressTasks = tasks.Count(t => t.Status == DomainTaskStatus.InProgress);
-    //     var todoTasks = tasks.Count(t => t.Status == DomainTaskStatus.Todo);
-    //     var overallProgress = totalTasks > 0
-    //         ? (int)tasks.Average(t => t.Progress)
-    //         : 0;
-
-    //     var milestones = await _db.ProjectMilestones
-    //         .AsNoTracking()
-    //         .Where(m => m.ProjectId == projectId)
-    //         .ToListAsync(cancellationToken);
-
-    //     var milestoneBreakdown = milestones.Select(m => new MilestoneProgress(
-    //         m.Id,
-    //         m.Title,
-    //         m.Progress,
-    //         m.Status.ToString(),
-    //         m.DueDate)).ToList();
-
-    //     return new ProjectProgress
-    //     {
-    //         ProjectId = project.Id,
-    //         ProjectName = project.Name,
-    //         OverallProgress = overallProgress,
-    //         TotalTasks = totalTasks,
-    //         CompletedTasks = completedTasks,
-    //         InProgressTasks = inProgressTasks,
-    //         TodoTasks = todoTasks,
-    //         TotalMilestones = milestones.Count,
-    //         CompletedMilestones = milestones.Count(m => m.Status == MilestoneStatus.Completed),
-    //         MilestoneBreakdown = milestoneBreakdown
-    //     };
-    // }
     public async Task<ProjectProgress?> GetProgressAsync(
-    Guid projectId,
-    CancellationToken cancellationToken = default)
-{
-    var project = await _db.Projects
-        .AsNoTracking()
-        .FirstOrDefaultAsync(
-            p => p.Id == projectId,
-            cancellationToken);
-
-    if (project is null)
-        return null;
-
-    var boardIds = await _db.KanbanBoards
-        .Where(b => b.ProjectId == projectId)
-        .Select(b => b.Id)
-        .ToListAsync(cancellationToken);
-
-    // Chỉ tính các Task chưa bị archive và chưa bị soft delete
-    var tasks = await _db.TaskItems
-        .AsNoTracking()
-        .Where(t =>
-            boardIds.Contains(t.BoardId) &&
-            !t.IsArchived &&
-            !t.IsDeleted)
-        .Select(t => new
-        {
-            t.Status,
-            t.Progress
-        })
-        .ToListAsync(cancellationToken);
-
-    var totalTasks = tasks.Count;
-
-    var completedTasks = tasks.Count(
-        t => t.Status == DomainTaskStatus.Done);
-
-    var inProgressTasks = tasks.Count(
-        t => t.Status == DomainTaskStatus.InProgress);
-
-    var todoTasks = tasks.Count(
-        t => t.Status == DomainTaskStatus.Todo);
-
-    var overallProgress = totalTasks > 0
-        ? (int)tasks.Average(t => t.Progress)
-        : 0;
-
-    var milestones = await _db.ProjectMilestones
-        .AsNoTracking()
-        .Where(m => m.ProjectId == projectId)
-        .ToListAsync(cancellationToken);
-
-    var milestoneBreakdown = milestones
-        .Select(m => new MilestoneProgress(
-            m.Id,
-            m.Title,
-            m.Progress,
-            m.Status.ToString(),
-            m.DueDate))
-        .ToList();
-
-    return new ProjectProgress
+        Guid projectId,
+        CancellationToken cancellationToken = default)
     {
-        ProjectId = project.Id,
-        ProjectName = project.Name,
-        OverallProgress = overallProgress,
+        var project = await _access.ApplyScope(_db.Projects)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                p => p.Id == projectId,
+                cancellationToken);
 
-        TotalTasks = totalTasks,
-        CompletedTasks = completedTasks,
-        InProgressTasks = inProgressTasks,
-        TodoTasks = todoTasks,
+        if (project is null)
+            return null;
 
-        TotalMilestones = milestones.Count,
-        CompletedMilestones = milestones.Count(
-            m => m.Status == MilestoneStatus.Completed),
+        var boardIds = await _db.KanbanBoards
+            .Where(b => b.ProjectId == projectId)
+            .Select(b => b.Id)
+            .ToListAsync(cancellationToken);
 
-        MilestoneBreakdown = milestoneBreakdown
-    };
-}
-        public async Task<List<ProjectMember>> GetMembersByProjectIdAsync(
+        // Chỉ lấy Leaf Task chưa archive và chưa soft delete.
+        var tasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t =>
+                boardIds.Contains(t.BoardId) &&
+                !t.IsArchived &&
+                !t.IsDeleted &&
+                !_db.TaskItems.Any(child =>
+                    child.ParentTaskId == t.Id &&
+                    !child.IsArchived &&
+                    !child.IsDeleted))
+            .Select(t => new
+            {
+                t.Status,
+                t.Progress,
+                t.StoryPoint
+            })
+            .ToListAsync(cancellationToken);
+
+        var totalTasks = tasks.Count;
+
+        var completedTasks = tasks.Count(
+            t => t.Status == DomainTaskStatus.Done);
+
+        var inProgressTasks = tasks.Count(
+            t => t.Status == DomainTaskStatus.InProgress);
+
+        var todoTasks = tasks.Count(
+            t => t.Status == DomainTaskStatus.Todo);
+
+        var weightedTasks = tasks
+            .Where(t => t.StoryPoint > 0)
+            .ToList();
+
+        var overallProgress = weightedTasks.Count > 0
+            ? (int)Math.Round(
+                weightedTasks.Sum(t => t.Progress * t.StoryPoint)
+                / (double)weightedTasks.Sum(t => t.StoryPoint),
+                MidpointRounding.AwayFromZero)
+            : totalTasks > 0
+                ? (int)Math.Round(
+                    tasks.Average(t => t.Progress),
+                    MidpointRounding.AwayFromZero)
+                : 0;
+
+        var milestones = await _db.ProjectMilestones
+            .AsNoTracking()
+            .Where(m => m.ProjectId == projectId)
+            .ToListAsync(cancellationToken);
+
+        var milestoneBreakdown = milestones
+            .Select(m => new MilestoneProgress(
+                m.Id,
+                m.Title,
+                m.Progress,
+                m.Status.ToString(),
+                m.DueDate))
+            .ToList();
+
+        return new ProjectProgress
+        {
+            ProjectId = project.Id,
+            ProjectName = project.Name,
+            OverallProgress = overallProgress,
+
+            TotalTasks = totalTasks,
+            CompletedTasks = completedTasks,
+            InProgressTasks = inProgressTasks,
+            TodoTasks = todoTasks,
+
+            TotalMilestones = milestones.Count,
+
+            CompletedMilestones = milestones.Count(
+                m => m.Status == MilestoneStatus.Completed),
+
+            MilestoneBreakdown = milestoneBreakdown
+        };
+    }
+
+    // =========================================================
+    // PROJECT MEMBERS
+    // =========================================================
+
+    public async Task<List<ProjectMember>> GetMembersByProjectIdAsync(
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
@@ -442,7 +1047,8 @@ public sealed class ProjectRepository : IProjectRepository
                     .ThenInclude(x => x.Role)
             .ToListAsync(cancellationToken);
     }
-        public async Task<ProjectMember?> GetMemberAsync(
+
+    public async Task<ProjectMember?> GetMemberAsync(
         Guid projectId,
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -454,7 +1060,8 @@ public sealed class ProjectRepository : IProjectRepository
                     x.EmployeeId == userId,
                 cancellationToken);
     }
-        public async Task AddMemberAsync(
+
+    public async Task AddMemberAsync(
         ProjectMember member,
         CancellationToken cancellationToken)
     {
@@ -462,10 +1069,11 @@ public sealed class ProjectRepository : IProjectRepository
             member,
             cancellationToken);
     }
-        public async Task<int> CountAsync(
+
+    public async Task<int> CountAsync(
         CancellationToken cancellationToken)
     {
-        return await _db.Projects
+        return await _access.ApplyScope(_db.Projects)
             .CountAsync(cancellationToken);
     }
 }

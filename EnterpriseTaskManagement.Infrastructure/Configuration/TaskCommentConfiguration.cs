@@ -40,6 +40,13 @@ public sealed class TaskCommentConfiguration
         // Index để lấy comment theo Task
         builder.HasIndex(x => x.TaskId);
 
+        builder.HasIndex(x => x.ParentCommentId);
+
+        builder.HasOne(x => x.ParentComment)
+            .WithMany(x => x.Replies)
+            .HasForeignKey(x => x.ParentCommentId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // Index để lấy comment của Employee
         builder.HasIndex(x => x.EmployeeId);
 

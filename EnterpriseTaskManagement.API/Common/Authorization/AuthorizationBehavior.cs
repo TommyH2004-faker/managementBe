@@ -8,24 +8,33 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 
 namespace EnterpriseTaskManagement.API.Common.Authorization;
 
 public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : notnull
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IPermissionChecker _permissionChecker;
+    private readonly ILogger<AuthorizationBehavior<TRequest, TResponse>> _logger;
 
-    public AuthorizationBehavior(IHttpContextAccessor httpContextAccessor, IPermissionChecker permissionChecker)
+    public AuthorizationBehavior(
+        IHttpContextAccessor httpContextAccessor,
+        IPermissionChecker permissionChecker,
+        ILogger<AuthorizationBehavior<TRequest, TResponse>> logger)
     {
         _httpContextAccessor = httpContextAccessor;
         _permissionChecker = permissionChecker;
+        _logger = logger;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        Console.WriteLine("Handling authorization for request: " + request.GetType().Name);
+        _logger.LogDebug(
+            "Handling authorization for request {RequestType}.",
+            request.GetType().Name);
         var attrs = Attribute.GetCustomAttributes(request.GetType(), typeof(EnterpriseTaskManagement.Application.Common.Authorization.AuthorizePermissionAttribute))
             .OfType<EnterpriseTaskManagement.Application.Common.Authorization.AuthorizePermissionAttribute>()
             .ToArray();

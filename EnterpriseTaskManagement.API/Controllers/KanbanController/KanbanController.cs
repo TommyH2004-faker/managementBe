@@ -5,9 +5,11 @@ using EnterpriseTaskManagement.Application.Handle.kanbans.Command.CreateBoard;
 using EnterpriseTaskManagement.Application.Handle.kanbans.Queries.GetKanbanBoardDetail;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.ProjectTaskQueries;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 [ApiController]
 [Route("api/v1/projects")]
+[Authorize]
 public class KanbanController : ApiController
 {
     private readonly IMediator _mediator;

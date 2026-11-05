@@ -62,9 +62,12 @@ public sealed class Project : AggregateRoot
         private set;
     } = new List<ProjectInvitation>();
     private readonly List<ProjectMember> _members = new();
+    private readonly List<ProjectStatusHistory> _statusHistory = new();
 
     public IReadOnlyCollection<ProjectMember> Members
         => _members.AsReadOnly();
+    public IReadOnlyCollection<ProjectStatusHistory> StatusHistory
+        => _statusHistory.AsReadOnly();
     /// <summary>
     /// Mô tả dự án.
     /// </summary>
@@ -100,6 +103,9 @@ public sealed class Project : AggregateRoot
     /// Trạng thái dự án.
     /// </summary>
     public ProjectStatus Status { get; private set; }
+    public string? StatusReason { get; private set; }
+    public Guid? StatusChangedBy { get; private set; }
+    public DateTime? StatusChangedAt { get; private set; }
 
     /// <summary>
     /// Có đang hoạt động hay không.
@@ -209,49 +215,85 @@ public sealed class Project : AggregateRoot
         return Result.Success();
     }
 
-    public Result Start()
+    public Result Start(Guid? changedBy = null, DateTime? changedAt = null)
     {
         if (Status != ProjectStatus.Planning)
-            return Result.Failure(CommonErrors.Validation);
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
 
-        Status = ProjectStatus.Active;
+        ChangeStatus(ProjectStatus.Active, null, changedBy, changedAt);
 
         return Result.Success();
     }
 
-    public Result Complete()
+    public Result Complete(Guid? changedBy = null, DateTime? changedAt = null)
     {
-        if (Status == ProjectStatus.Completed)
-            return Result.Success();
+        if (Status != ProjectStatus.Active)
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
 
-        Status = ProjectStatus.Completed;
+        ChangeStatus(ProjectStatus.Completed, null, changedBy, changedAt);
 
         IsActive = false;
 
         return Result.Success();
     }
 
-    public Result Cancel()
+    public Result Cancel(string? reason, Guid? changedBy = null, DateTime? changedAt = null)
     {
-        Status = ProjectStatus.Cancelled;
+        if (Status is not (ProjectStatus.Planning or ProjectStatus.Active or ProjectStatus.OnHold))
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
+
+        ChangeStatus(ProjectStatus.Cancelled, reason, changedBy, changedAt);
 
         IsActive = false;
 
         return Result.Success();
     }
 
-    public Result PutOnHold()
+    public Result PutOnHold(string? reason, Guid? changedBy = null, DateTime? changedAt = null)
     {
-        Status = ProjectStatus.OnHold;
+        if (Status != ProjectStatus.Active)
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
+
+        ChangeStatus(ProjectStatus.OnHold, reason, changedBy, changedAt);
 
         return Result.Success();
     }
 
-    public Result Resume()
+    public Result Resume(Guid? changedBy = null, DateTime? changedAt = null)
     {
-        Status = ProjectStatus.Active;
+        if (Status != ProjectStatus.OnHold)
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
+
+        ChangeStatus(ProjectStatus.Active, null, changedBy, changedAt);
 
         return Result.Success();
+    }
+
+    public Result Reopen(Guid? changedBy = null, DateTime? changedAt = null)
+    {
+        if (Status is not (ProjectStatus.Completed or ProjectStatus.Cancelled))
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
+
+        ChangeStatus(ProjectStatus.Active, null, changedBy, changedAt);
+        IsActive = true;
+
+        return Result.Success();
+    }
+
+    private void ChangeStatus(
+        ProjectStatus status,
+        string? reason,
+        Guid? changedBy,
+        DateTime? changedAt)
+    {
+        var timestamp = changedAt ?? DateTime.UtcNow;
+        var previousStatus = Status;
+        Status = status;
+        StatusReason = reason;
+        StatusChangedBy = changedBy;
+        StatusChangedAt = timestamp;
+        _statusHistory.Add(ProjectStatusHistory.Create(
+            Id, previousStatus, status, reason, changedBy, timestamp));
     }
 
     public Result Activate()

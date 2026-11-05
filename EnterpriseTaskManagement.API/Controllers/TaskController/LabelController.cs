@@ -7,12 +7,14 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Queries.GetTaskLabelsQuery;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelTask.Queries.GetProjectLabels;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
 [Route("api/v1")]
+[Authorize]
 public sealed class LabelController : ApiController
 {
     private readonly IMediator _mediator;

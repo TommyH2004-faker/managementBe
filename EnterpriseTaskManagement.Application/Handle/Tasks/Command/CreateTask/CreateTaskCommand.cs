@@ -1,10 +1,12 @@
 using EnterpriseTaskManagement.Application.Features.Projects;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
 
+[AuthorizePermission(PermissionConstants.Project.Update)]
 public sealed record CreateTaskCommand(
     Guid ProjectId,
     Guid BoardId,

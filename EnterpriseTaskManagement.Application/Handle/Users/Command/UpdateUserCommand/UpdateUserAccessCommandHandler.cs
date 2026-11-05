@@ -1,6 +1,8 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
 
@@ -11,18 +13,21 @@ public sealed class UpdateUserAccessCommandHandler
 {
     private readonly IUserRepository _userRepository;
     private readonly IRoleRepository _roleRepository;
+    private readonly IAuditTrail _audit;
     private readonly IPermissionRepository _permissionRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateUserAccessCommandHandler(
         IUserRepository userRepository,
         IRoleRepository roleRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork,
         IPermissionRepository permissionRepository)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
         _permissionRepository = permissionRepository;
     }
 
@@ -42,7 +47,11 @@ public sealed class UpdateUserAccessCommandHandler
         // ==========================================
         // 1. Update User information
         // ==========================================
-
+        var oldValues = new
+        {
+            Username = user.Username.Value, Email = user.Email.Value, user.FullName,
+            Status = (int)user.Status, RoleIds = user.UserRoles.Select(x => x.RoleId).ToList()
+        };
         var updateResult = user.Update(
             request.Username,
             request.Email,
@@ -98,7 +107,12 @@ public sealed class UpdateUserAccessCommandHandler
         if (assignResult.IsFailure)
             return assignResult;
     }
-
+    await _audit.RecordAsync(
+    AuditModule.Security, AuditEntityType.User, user.Id, AuditAction.Update,
+    $"Cập nhật tài khoản '{user.Username.Value}' (thông tin, trạng thái, vai trò).",
+    oldValues,
+    new { request.Username, request.Email, request.FullName, request.Status, RoleIds = roles.Select(r => r.Id).ToList() },
+    cancellationToken: cancellationToken);
         // ==========================================
         // 6. Save
         // ==========================================

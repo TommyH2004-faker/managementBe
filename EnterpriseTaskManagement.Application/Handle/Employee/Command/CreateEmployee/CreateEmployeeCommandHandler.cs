@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -5,6 +6,7 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
 
@@ -21,10 +23,12 @@ public sealed class CreateEmployeeCommandHandler
     private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _audit;
 
     public CreateEmployeeCommandHandler(
         IUserRepository userRepository,
         IEmployeeProfileRepository employeeRepository,
+        IAuditTrail audit,
         IDepartmentRepository departmentRepository,
         IPositionRepository positionRepository,
         IPasswordHasher passwordHasher,
@@ -40,6 +44,7 @@ public sealed class CreateEmployeeCommandHandler
         _temporaryPasswordGenerator = temporaryPasswordGenerator;
         _roleRepository = roleRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
     }
 
     public async Task<Result<CreateEmployeeResponse>> Handle(
@@ -141,6 +146,11 @@ public sealed class CreateEmployeeCommandHandler
         if (joinedDateResult.IsFailure)
             return Failure(joinedDateResult.Error);
         await _userRepository.AddAsync(user, cancellationToken);
+        await _audit.RecordAsync(
+        AuditModule.HRM, AuditEntityType.Employee, employee.Id, AuditAction.Create,
+        $"Tạo nhân viên '{request.FullName.Trim()}' (mã: {employeeCode}).",
+        newValues: new { employee.Id, UserId = user.Id, employeeCode, email, request.DepartmentId, request.PositionId, Department = department.Name, Position = position.Name },
+        cancellationToken: cancellationToken);
         await _employeeRepository.AddAsync(employee, cancellationToken);
 
         user.RaiseEmployeeCreated(

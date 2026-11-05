@@ -47,6 +47,23 @@ public sealed class NotificationConfiguration
 
         builder.Property(x => x.PublishedAt);
 
+        builder.Property(x => x.TaskId)
+            .IsRequired(false);
+
+        builder.Property(x => x.ProjectId)
+            .IsRequired(false);
+
+        builder.Property(x => x.BoardId)
+            .IsRequired(false);
+
+        builder.Property(x => x.NotificationCode)
+            .HasMaxLength(100)
+            .IsRequired(false);
+
+        builder.Property(x => x.DeduplicationKey)
+            .HasMaxLength(300)
+            .IsRequired(false);
+
         // ==========================
         // Notification -> Recipients
         // ==========================
@@ -73,5 +90,15 @@ public sealed class NotificationConfiguration
         builder.HasIndex(x => x.PublishedAt);
 
         builder.HasIndex(x => x.CorrelationId);
+
+        builder.HasIndex(x => x.TaskId);
+
+        builder.HasIndex(x => x.ProjectId);
+
+        builder.HasIndex(x => x.NotificationCode);
+
+        builder.HasIndex(x => x.DeduplicationKey)
+            .IsUnique()
+            .HasFilter("\"DeduplicationKey\" IS NOT NULL");
     }
 }

@@ -1,3 +1,4 @@
+
 using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -6,11 +7,9 @@ using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 namespace EnterpriseTaskManagement.Domain.Entities.Audit;
 
 /// <summary>
-/// Nhật ký hoạt động nghiệp vụ hiển thị cho người dùng.
-/// Ví dụ:
-/// - Nguyễn Văn A tạo Project ERP
-/// - Trần Văn B giao Task Login
-/// - Lê Văn C bình luận Task
+/// Nhật ký hoạt động nghiệp vụ.
+/// ActorUserId xác định tài khoản thực hiện.
+/// EmployeeId liên kết hồ sơ nhân viên nếu có.
 /// </summary>
 public sealed class ActivityLog : BaseEntity
 {
@@ -19,75 +18,59 @@ public sealed class ActivityLog : BaseEntity
     }
 
     private ActivityLog(
-        Guid employeeId,
+        Guid actorUserId,
+        Guid? employeeId,
         ActivityType activityType,
         Guid entityId,
         string title,
         string description,
         Guid correlationId)
     {
+        ActorUserId = actorUserId;
         EmployeeId = employeeId;
-
         ActivityType = activityType;
-
         EntityId = entityId;
-
         Title = title.Trim();
-
         Description = description.Trim();
-
         CorrelationId = correlationId;
-
         CreatedAt = DateTime.UtcNow;
     }
 
     /// <summary>
-    /// Người thực hiện.
+    /// ID tài khoản thực hiện hành động.
     /// </summary>
-    public Guid EmployeeId { get; private set; }
+    public Guid ActorUserId { get; private set; }
 
     /// <summary>
-    /// Module nghiệp vụ.
+    /// ID hồ sơ nhân viên nếu tài khoản có hồ sơ.
     /// </summary>
+    public Guid? EmployeeId { get; private set; }
+
     public ActivityType ActivityType { get; private set; }
 
-    /// <summary>
-    /// Entity liên quan.
-    /// </summary>
     public Guid EntityId { get; private set; }
 
-    /// <summary>
-    /// Gom nhiều log cùng transaction.
-    /// </summary>
     public Guid CorrelationId { get; private set; }
 
-    /// <summary>
-    /// Tiêu đề ngắn.
-    /// Ví dụ:
-    /// Created Project
-    /// Assigned Task
-    /// Added Member
-    /// </summary>
     public string Title { get; private set; } = default!;
 
-    /// <summary>
-    /// Nội dung hiển thị.
-    /// </summary>
     public string Description { get; private set; } = default!;
 
-    /// <summary>
-    /// Thời điểm tạo.
-    /// </summary>
     public DateTime CreatedAt { get; private set; }
 
     public static Result<ActivityLog> Create(
-        Guid employeeId,
+        Guid actorUserId,
+        Guid? employeeId,
         ActivityType activityType,
         Guid entityId,
         string title,
         string description,
         Guid? correlationId = null)
     {
+        if (actorUserId == Guid.Empty)
+            return Result.Failure<ActivityLog>(
+                CommonErrors.Validation);
+
         if (employeeId == Guid.Empty)
             return Result.Failure<ActivityLog>(
                 CommonErrors.Validation);
@@ -106,6 +89,7 @@ public sealed class ActivityLog : BaseEntity
 
         return Result.Success(
             new ActivityLog(
+                actorUserId,
                 employeeId,
                 activityType,
                 entityId,

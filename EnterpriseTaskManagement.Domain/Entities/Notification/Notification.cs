@@ -78,6 +78,19 @@ public sealed class Notification : AggregateRoot
     public Guid? MessageId { get; private set; }
 
     /// <summary>
+    /// Task liên quan (thông báo task, assignment, comment, mention trong task).
+    /// </summary>
+    public Guid? TaskId { get; private set; }
+
+    public Guid? ProjectId { get; private set; }
+
+    public Guid? BoardId { get; private set; }
+
+    public string? NotificationCode { get; private set; }
+
+    public string? DeduplicationKey { get; private set; }
+
+    /// <summary>
     /// Thời điểm phát hành.
     /// </summary>
     public DateTime? PublishedAt { get; private set; }
@@ -148,6 +161,47 @@ public sealed class Notification : AggregateRoot
 
         MessageId = messageId;
 
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Gắn liên kết tới Task.
+    /// </summary>
+    public Result SetTaskReference(Guid taskId)
+    {
+        if (taskId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        TaskId = taskId;
+
+        return Result.Success();
+    }
+
+    public Result SetProjectReference(Guid projectId, Guid? boardId = null)
+    {
+        if (projectId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        ProjectId = projectId;
+        BoardId = boardId;
+        return Result.Success();
+    }
+
+    public Result SetNotificationCode(string code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return Result.Failure(CommonErrors.Validation);
+
+        NotificationCode = code.Trim();
+        return Result.Success();
+    }
+
+    public Result SetDeduplicationKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return Result.Failure(CommonErrors.Validation);
+
+        DeduplicationKey = key.Trim();
         return Result.Success();
     }
 

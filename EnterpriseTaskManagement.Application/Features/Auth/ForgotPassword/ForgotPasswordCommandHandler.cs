@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
@@ -11,6 +13,7 @@ public sealed class ForgotPasswordCommandHandler
 {
     private readonly IUserRepository _userRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _audit;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
 
@@ -18,12 +21,14 @@ public sealed class ForgotPasswordCommandHandler
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
         IUnitOfWork unitOfWork,
-        ITemporaryPasswordGenerator temporaryPasswordGenerator)
+        ITemporaryPasswordGenerator temporaryPasswordGenerator,
+        IAuditTrail audit)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
         _unitOfWork = unitOfWork;
         _temporaryPasswordGenerator = temporaryPasswordGenerator;
+        _audit = audit;
     }
 
     public async Task<Result> Handle(
@@ -72,8 +77,15 @@ public sealed class ForgotPasswordCommandHandler
         if (result.IsFailure)
         {
             return result;
-        }
-
+        }   
+        await _audit.RecordAsync(
+        AuditModule.Authentication,
+        AuditEntityType.User,
+        user.Id,
+        AuditAction.ResetPassword,
+        $"Cấp mật khẩu tạm cho tài khoản '{user.Username.Value}' (quên mật khẩu).",
+        affectedUserId: user.Id,
+        cancellationToken: cancellationToken);
         // 7. Save aggregate changes
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);

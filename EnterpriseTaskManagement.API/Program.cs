@@ -15,6 +15,7 @@ using EnterpriseTaskManagement.Infrastructure.Logging;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using EnterpriseTaskManagement.Infrastructure.Repositories;
 using EnterpriseTaskManagement.Infrastructure.Security;
+using EnterpriseTaskManagement.Infrastructure.Services;
 
 using EnterpriseTaskManagement.API.Filters;
 
@@ -31,6 +32,9 @@ using EnterpriseTaskManagement.Infrastructure.Repositories.TaskManagement;
 using EnterpriseTaskManagement.Application.Features.Chat;
 using EnterpriseTaskManagement.API.Hubs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Common.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +65,11 @@ builder.Services.AddMediatR(cfg =>
         typeof(
             EnterpriseTaskManagement.API.Common.Authorization
                 .AuthorizationBehavior<,>));
+
+    cfg.AddOpenBehavior(
+        typeof(
+            EnterpriseTaskManagement.API.Common.Authorization
+                .ProjectAccessBehavior<,>));
 });
 
 builder.Services.AddValidatorsFromAssembly(
@@ -77,6 +86,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<
     IPermissionChecker,
     PermissionChecker>();
+builder.Services.AddScoped<IProjectAccessService, ProjectAccessService>();
 
 
 // ============================================================
@@ -217,6 +227,12 @@ builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<INotificationNotifier, NotificationNotifier>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<ITaskNotificationRecipientResolver, TaskNotificationRecipientResolver>();
+builder.Services.AddScoped<IProjectNotificationRecipientResolver, ProjectNotificationRecipientResolver>();
+builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
+builder.Services.AddScoped<IAuditTrail, AuditTrail>();
+builder.Services.AddScoped<IActivityTrail, ActivityTrail>();
 // ============================================================
 // OUTBOX
 // ============================================================
@@ -231,8 +247,11 @@ builder.Services.AddScoped<IFileStorageService,
     CloudinaryFileStorageService>();
 builder.Services.Configure<OutboxOptions>(
     builder.Configuration.GetSection("Outbox"));
+builder.Services.Configure<DeadlineNotificationOptions>(
+    builder.Configuration.GetSection("DeadlineNotifications"));
 
 builder.Services.AddHostedService<OutboxProcessorService>();
+builder.Services.AddHostedService<DeadlineNotificationService>();
 
 
 // ============================================================
@@ -273,6 +292,12 @@ builder.Services.AddCors(options =>
             .AllowCredentials();
     });
 });
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Tự động chuyển tất cả Enum thành chuỗi String khi trả về API
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

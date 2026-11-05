@@ -29,6 +29,7 @@ public sealed class GetTaskCommentsHandler
             .Select(x => new TaskCommentResponse(
                 x.Id,
                 x.TaskId,
+                x.ParentCommentId,
                 x.EmployeeId,
                 x.User.FirstName + " " + x.User.LastName,
                 x.Content,

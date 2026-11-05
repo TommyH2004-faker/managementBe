@@ -5,11 +5,13 @@ using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetAllDepar
 using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetByIdDepartment;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.Department;
 [Route("department")]
 [Route("api/v1/departments")]
+[Authorize]
 public class DepartmentController : ControllerBase
 {
     private readonly IMediator _mediator;

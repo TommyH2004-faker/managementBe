@@ -1,8 +1,14 @@
+
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.AssignTaskCommand;
@@ -11,112 +17,229 @@ public sealed class AssignTaskCommandHandler
     : IRequestHandler<AssignTaskCommand, Result>
 {
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IAuditTrail _audit;
+    private readonly IActivityTrail _activity;
     private readonly ITaskAssignmentRepository _taskAssignmentRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly IPublisher _publisher;
 
     public AssignTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
         ITaskAssignmentRepository taskAssignmentRepository,
+        IAuditTrail audit,
+        IActivityTrail activity,
         IUnitOfWork unitOfWork,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IPublisher publisher)
     {
         _taskItemRepository = taskItemRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
+        _audit = audit;
+        _activity = activity;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _publisher = publisher;
     }
 
     public async Task<Result> Handle(
         AssignTaskCommand request,
         CancellationToken cancellationToken)
     {
+        // 1. Validate TaskId.
         if (request.TaskId == Guid.Empty)
         {
-            return Result.Failure(
-                CommonErrors.Validation);
+            return Result.Failure(CommonErrors.Validation);
         }
 
+        // 2. Xác định người đang thực hiện thao tác.
         var assignedBy = _currentUser.UserId;
 
-        if (!assignedBy.HasValue ||
-            assignedBy.Value == Guid.Empty)
+        if (!assignedBy.HasValue || assignedBy.Value == Guid.Empty)
         {
-            return Result.Failure(
-                CommonErrors.Unauthorized);
+            return Result.Failure(CommonErrors.Unauthorized);
         }
 
+        // 3. Kiểm tra task tồn tại.
         var task = await _taskItemRepository.GetByIdAsync(
             request.TaskId,
             cancellationToken);
 
         if (task is null)
         {
-            return Result.Failure(
-                CommonErrors.NotFound);
+            return Result.Failure(CommonErrors.NotFound);
         }
 
-        var employeeIds = request.EmployeeIds
-            .Where(x => x != Guid.Empty)
+        // 4. Chuẩn hóa danh sách EmployeeId.
+        var employeeIds = (request.EmployeeIds ?? Enumerable.Empty<Guid>())
+            .Where(id => id != Guid.Empty)
             .Distinct()
             .ToHashSet();
 
-        var assignments =
-            await _taskAssignmentRepository.GetByTaskIdAsync(
-                request.TaskId,
-                cancellationToken);
+        // 5. Lấy toàn bộ assignment hiện có của task.
+        var assignments = await _taskAssignmentRepository.GetByTaskIdAsync(
+            request.TaskId,
+            cancellationToken);
 
         var activeAssignments = assignments
-            .Where(x => x.IsActive)
+            .Where(assignment => assignment.IsActive)
             .ToList();
 
-        // Hủy những assignment không còn
+        // Danh sách người thực hiện trước khi thay đổi.
+        var oldAssigneeIds = activeAssignments
+            .Select(assignment => assignment.EmployeeId)
+            .ToHashSet();
+
+        // Phân biệt ba loại thay đổi.
+        var addedAssignees = new List<Guid>();
+        var restoredAssignees = new List<Guid>();
+        var removedAssignees = new List<Guid>();
+
+        // 6. Gỡ những assignment đang hoạt động
+        // nhưng không còn nằm trong danh sách yêu cầu.
         foreach (var assignment in activeAssignments)
         {
-            if (!employeeIds.Contains(
-                    assignment.EmployeeId))
+            if (employeeIds.Contains(assignment.EmployeeId))
             {
-                var result = assignment.Remove();
-
-                if (result.IsFailure)
-                    return result;
+                continue;
             }
+
+            var removeResult = assignment.Remove();
+
+            if (removeResult.IsFailure)
+            {
+                return removeResult;
+            }
+
+            removedAssignees.Add(assignment.EmployeeId);
         }
 
-        // Tạo mới hoặc khôi phục assignment
+        // 7. Tạo mới hoặc khôi phục assignment.
         foreach (var employeeId in employeeIds)
         {
             var existingAssignment = assignments
-                .FirstOrDefault(x =>
-                    x.EmployeeId == employeeId);
+                .FirstOrDefault(assignment =>
+                    assignment.EmployeeId == employeeId);
 
+            // Chưa từng có assignment.
             if (existingAssignment is null)
             {
-                var createResult =
-                    TaskAssignment.Create(
-                        request.TaskId,
-                        employeeId,
-                        assignedBy.Value);
+                var createResult = TaskAssignment.Create(
+                    request.TaskId,
+                    employeeId,
+                    assignedBy.Value);
 
                 if (createResult.IsFailure)
-                    return Result.Failure(
-                        createResult.Error);
+                {
+                    return Result.Failure(createResult.Error);
+                }
 
                 await _taskAssignmentRepository.AddAsync(
                     createResult.Value,
                     cancellationToken);
-            }
-            else if (!existingAssignment.IsActive)
-            {
-                var result = existingAssignment.Restore();
 
-                if (result.IsFailure)
-                    return result;
+                addedAssignees.Add(employeeId);
+
+                continue;
+            }
+
+            // Đã có assignment nhưng đã bị gỡ trước đó.
+            if (!existingAssignment.IsActive)
+            {
+                var restoreResult = existingAssignment.Restore();
+
+                if (restoreResult.IsFailure)
+                {
+                    return restoreResult;
+                }
+
+                restoredAssignees.Add(employeeId);
             }
         }
 
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
+        // 8. Chỉ ghi Audit và Activity khi có thay đổi thực tế.
+        var hasChanges =
+            addedAssignees.Count > 0 ||
+            restoredAssignees.Count > 0 ||
+            removedAssignees.Count > 0;
+
+        if (hasChanges)
+        {
+            // Sắp xếp ID để dữ liệu log ổn định, dễ so sánh.
+            var oldValues = new
+            {
+                Assignees = oldAssigneeIds
+                    .OrderBy(id => id)
+                    .ToArray()
+            };
+
+            var newValues = new
+            {
+                Assignees = employeeIds
+                    .OrderBy(id => id)
+                    .ToArray(),
+
+                Added = addedAssignees
+                    .OrderBy(id => id)
+                    .ToArray(),
+
+                Restored = restoredAssignees
+                    .OrderBy(id => id)
+                    .ToArray(),
+
+                Removed = removedAssignees
+                    .OrderBy(id => id)
+                    .ToArray()
+            };
+
+            // 9. Audit: lưu lịch sử thay đổi người thực hiện.
+            await _audit.RecordAsync(
+                AuditModule.ProjectManagement,
+                AuditEntityType.TaskAssignment,
+                task.Id,
+                AuditAction.Assign,
+                $"Cập nhật người thực hiện task '{task.Title}': " +
+                $"thêm mới {addedAssignees.Count}, " +
+                $"khôi phục {restoredAssignees.Count}, " +
+                $"gỡ {removedAssignees.Count}.",
+                oldValues,
+                newValues,
+                cancellationToken: cancellationToken);
+
+            // 10. Activity: ghi nhận hoạt động nghiệp vụ.
+            await _activity.RecordAsync(
+                ActivityType.TaskAssigned,
+                task.Id,
+                $"Đã cập nhật người thực hiện task '{task.Title}'.",
+                $"Thêm mới {addedAssignees.Count} người, " +
+                $"khôi phục {restoredAssignees.Count} người, " +
+                $"gỡ {removedAssignees.Count} người.",
+                cancellationToken);
+        }
+
+        // 11. Lưu thay đổi.
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var newlyAssigned = addedAssignees.Concat(restoredAssignees).Distinct().ToList();
+        if (newlyAssigned.Count > 0)
+        {
+            await _publisher.Publish(
+                new TaskAssignedEvent(task.Id, task.Title, assignedBy.Value, newlyAssigned, task.ProjectId, task.BoardId),
+                cancellationToken);
+        }
+
+        if (removedAssignees.Count > 0)
+        {
+            await _publisher.Publish(
+                new TaskUnassignedEvent(
+                    task.Id,
+                    task.ProjectId,
+                    task.BoardId,
+                    task.Title,
+                    assignedBy.Value,
+                    removedAssignees),
+                cancellationToken);
+        }
 
         return Result.Success();
     }

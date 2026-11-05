@@ -1,8 +1,10 @@
 
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Features.Roles.Command.UpdateRolePermisison;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Authorization.Roles.Permissions.Commands.UpdateRolePermissions;
@@ -11,17 +13,20 @@ public sealed class UpdateRolePermissionsCommandHandler
     : IRequestHandler<UpdateRolePermissionsCommand, Result>
 {
     private readonly IRoleRepository _roleRepository;
+    private readonly IAuditTrail _audit;    
     private readonly IPermissionRepository _permissionRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateRolePermissionsCommandHandler(
         IRoleRepository roleRepository,
         IPermissionRepository permissionRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _roleRepository = roleRepository;
         _permissionRepository = permissionRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
     }
 
     public async Task<Result> Handle(
@@ -75,7 +80,22 @@ public sealed class UpdateRolePermissionsCommandHandler
                     return result;
             }
         }
-
+        var removedIds = currentPermissionIds.Except(permissionIds).ToList();
+        var addedIds = permissionIds.Except(currentPermissionIds).ToList();
+        if (addedIds.Count > 0 || removedIds.Count > 0)
+        {
+            await _audit.RecordAsync(
+                AuditModule.Security, AuditEntityType.RolePermission, role.Id, AuditAction.Update,
+                $"Cập nhật quyền của role '{role.DisplayName}': +{addedIds.Count} / -{removedIds.Count}.",
+                new { Permissions = currentPermissionIds },
+                new
+                {
+                    Permissions = permissionIds,
+                    Added = permissions.Where(p => addedIds.Contains(p.Id)).Select(p => p.Code.Value).ToList(),
+                    Removed = removedIds
+                },
+                cancellationToken: cancellationToken);
+        }
         await _roleRepository.UpdateAsync(
             role,
             cancellationToken);

@@ -15,6 +15,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/positions")]
 [ApiController]
+[Authorize]
 public sealed class PositionController : ApiController
 {
     private readonly IMediator _mediator;

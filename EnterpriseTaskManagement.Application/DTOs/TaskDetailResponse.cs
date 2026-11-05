@@ -28,6 +28,8 @@ public sealed class TaskDetailResponse
 
     public Guid ReporterId { get; init; }
 
+    public string ReporterName { get; init; } = string.Empty;
+
     public int Position { get; init; }
 
     public int Progress { get; init; }

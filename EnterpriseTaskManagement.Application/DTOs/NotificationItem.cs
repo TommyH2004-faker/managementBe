@@ -6,6 +6,11 @@ public sealed record NotificationItem(
     string Content,
     Guid? ConversationId,
     Guid? MessageId,
+    Guid? TaskId,
     Guid? SenderId,
     string? SenderName,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool IsRead = false,
+    Guid? ProjectId = null,
+    Guid? BoardId = null,
+    string? NotificationCode = null);

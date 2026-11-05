@@ -80,74 +80,139 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
             .ToListAsync(cancellationToken);
     }
 
-        public async Task<BoardDetail?> GetBoardDetailAsync(
-        Guid projectId,
-        Guid boardId,
-        CancellationToken cancellationToken = default)
-    {
-        var board = await _db.KanbanBoards
-            .AsNoTracking()
-            .Include(b => b.Columns)
-            .FirstOrDefaultAsync(
-                b => b.Id == boardId &&
-                    b.ProjectId == projectId,
-                cancellationToken);
+    public async Task<BoardDetail?> GetBoardDetailAsync(
+    Guid projectId,
+    Guid boardId,
+    CancellationToken cancellationToken = default)
+{
+    // 1. Lấy Board và Columns
+    var board = await _db.KanbanBoards
+        .AsNoTracking()
+        .Include(b => b.Columns)
+        .FirstOrDefaultAsync(
+            b => b.Id == boardId &&
+                 b.ProjectId == projectId,
+            cancellationToken);
 
-        if (board is null)
-            return null;
+    if (board is null)
+        return null;
 
-        var tasks = await _db.TaskItems
-            .AsNoTracking()
-            .Where(t =>
-                t.ProjectId == projectId &&
-                t.BoardId == boardId &&
-                !t.IsArchived &&
-                !t.IsDeleted)
-            .OrderBy(t => t.ColumnId)
-            .ThenBy(t => t.Position)
-            .Select(t => new TaskCard
-            {
-                Id = t.Id,
-                Title = t.Title,
-                Description = t.Description,
-                Status = t.Status.ToString(),
-                Position = t.Position,
-                ColumnId = t.ColumnId
-            })
-            .ToListAsync(cancellationToken);
-
-        return new BoardDetail
+    // 2. Lấy toàn bộ Task thuộc Board
+    var tasks = await _db.TaskItems
+        .AsNoTracking()
+        .Where(t =>
+            t.ProjectId == projectId &&
+            t.BoardId == boardId &&
+            !t.IsArchived &&
+            !t.IsDeleted)
+        .OrderBy(t => t.ColumnId)
+        .ThenBy(t => t.Position)
+        .Select(t => new TaskCard
         {
-            Id = board.Id,
-            ProjectId = board.ProjectId,
-            Name = board.Name,
-            Description = board.Description,
-            BoardType = board.BoardType.ToString(),
-            IsDefault = board.IsDefault,
-            IsActive = board.IsActive,
+            // Identity
+            Id = t.Id,
+            ProjectId = t.ProjectId,
+            BoardId = t.BoardId,
+            ColumnId = t.ColumnId,
 
-            Columns = board.Columns
-                .OrderBy(c => c.OrderIndex)
-                .Select(c => new ColumnDetail
+            // Basic information
+            Title = t.Title,
+            Description = t.Description,
+
+            // Enums
+            TaskType = t.TaskType.ToString(),
+            Priority = t.Priority.ToString(),
+            Status = t.Status.ToString(),
+
+            // Progress
+            Position = t.Position,
+            Progress = t.Progress,
+            StoryPoint = t.StoryPoint,
+            EstimateHour = t.EstimateHour,
+
+            // Dates
+            StartDate = t.StartDate,
+            DueDate = t.DueDate,
+            CreatedAt = t.CreatedAt,
+
+            // Reporter
+            ReporterId = t.ReporterId,
+
+            ReporterName = _db.EmployeeProfiles
+                .Where(e => e.UserId == t.ReporterId)
+                .Select(e => e.FullName)
+                .FirstOrDefault() ?? string.Empty,
+
+            // Archive
+            IsArchived = t.IsArchived,
+
+            // Assignees
+            Assignees = _db.TaskAssignments
+                .Where(a =>
+                    a.TaskId == t.Id &&
+                    a.IsActive)
+                .Select(a => new TaskAssigneeCard
                 {
-                    Id = c.Id,
-                    Name = c.Name,
-                    ColumnType = c.ColumnType.ToString(),
-                    OrderIndex = c.OrderIndex,
-                    WipLimit = c.WipLimit,
-                    Color = c.Color,
-                    IsCompletedColumn = c.IsCompletedColumn,
-                    IsActive = c.IsActive,
+                    Id = a.EmployeeId,
 
-                    Tasks = tasks
-                        .Where(t => t.ColumnId == c.Id)
-                        .OrderBy(t => t.Position)
-                        .ToList()
+                    FullName = _db.EmployeeProfiles
+                        .Where(e => e.UserId == a.EmployeeId)
+                        .Select(e => e.FullName)
+                        .FirstOrDefault() ?? string.Empty,
+
+                    Username = _db.Users
+                        .Where(u => u.Id == a.EmployeeId)
+                        .Select(u => u.Username.Value)
+                        .FirstOrDefault() ?? string.Empty
+                })
+                .ToList(),
+
+            // Labels
+            Labels = _db.TaskLabels
+                .Where(l =>
+                    l.TaskId == t.Id &&
+                    l.IsActive)
+                .Select(l => new TaskLabelCard
+                {
+                    Id = l.LabelId
                 })
                 .ToList()
-        };
-    }
+        })
+        .ToListAsync(cancellationToken);
 
+    // 3. Mapping Board Detail
+    return new BoardDetail
+    {
+        Id = board.Id,
+        ProjectId = board.ProjectId,
+        Name = board.Name,
+        Description = board.Description,
+        BoardType = board.BoardType.ToString(),
+        IsDefault = board.IsDefault,
+        IsActive = board.IsActive,
+
+        // 4. Mapping Columns và Tasks
+        Columns = board.Columns
+            .OrderBy(c => c.OrderIndex)
+            .Select(c => new ColumnDetail
+            {
+                Id = c.Id,
+                Name = c.Name,
+                ColumnType = c.ColumnType.ToString(),
+                OrderIndex = c.OrderIndex,
+                WipLimit = c.WipLimit,
+                Color = c.Color,
+                IsCompletedColumn = c.IsCompletedColumn,
+                IsActive = c.IsActive,
+
+                Tasks = tasks
+                    .Where(t => t.ColumnId == c.Id)
+                    .OrderBy(t => t.Position)
+                    .ToList()
+            })
+            .ToList()
+    };
+}
     public async Task<bool> BoardExistsAsync(
     Guid projectId,
     Guid boardId,

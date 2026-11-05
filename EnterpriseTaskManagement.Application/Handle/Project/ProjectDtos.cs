@@ -27,7 +27,10 @@ public record ProjectSummary(
     // Thêm 3 trường này vào cuối
     int MemberCount = 0,
     int TaskCount = 0,
-    int Progress = 0
+    int Progress = 0,
+    bool IsOverdue = false,
+    int OverdueDays = 0,
+    IReadOnlyList<string>? AllowedActions = null
 );
 
 // ─── Project Detail (GET /projects/{id}) ─────────────────────────────────────
@@ -44,6 +47,12 @@ public  class ProjectDetail
     public string Priority { get; init; } = default!;
     public string Status { get; init; } = default!;
     public bool IsActive { get; init; }
+    public string? StatusReason { get; init; }
+    public Guid? StatusChangedBy { get; init; }
+    public DateTime? StatusChangedAt { get; init; }
+    public bool IsOverdue { get; init; }
+    public int OverdueDays { get; init; }
+    public IReadOnlyList<string> AllowedActions { get; init; } = [];
     public DateTime CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
     public string DepartmentName { get; init; } = default!;

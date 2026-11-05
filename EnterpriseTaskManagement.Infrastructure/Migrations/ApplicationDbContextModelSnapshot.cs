@@ -32,6 +32,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CorrelationId")
                         .HasColumnType("uuid");
 
@@ -44,7 +47,7 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
-                    b.Property<Guid>("EmployeeId")
+                    b.Property<Guid?>("EmployeeId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("EntityId")
@@ -1517,6 +1520,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BoardId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasMaxLength(5000)
@@ -1534,6 +1540,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DeduplicationKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1546,14 +1556,24 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid?>("MessageId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("NotificationCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<int>("Priority")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1580,11 +1600,21 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("CreatedBy");
 
+                    b.HasIndex("DeduplicationKey")
+                        .IsUnique()
+                        .HasFilter("\"DeduplicationKey\" IS NOT NULL");
+
+                    b.HasIndex("NotificationCode");
+
                     b.HasIndex("Priority");
+
+                    b.HasIndex("ProjectId");
 
                     b.HasIndex("PublishedAt");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("TaskId");
 
                     b.HasIndex("Type");
 
@@ -1977,6 +2007,16 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("StatusChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("StatusChangedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2204,6 +2244,37 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("ProjectId");
 
                     b.ToTable("ProjectMilestones", (string)null);
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ChangedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FromStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ChangedAt");
+
+                    b.ToTable("ProjectStatusHistories", (string)null);
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Checklist", b =>
@@ -2597,6 +2668,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<Guid?>("ParentCommentId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
@@ -2606,6 +2680,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeId");
+
+                    b.HasIndex("ParentCommentId");
 
                     b.HasIndex("TaskId");
 
@@ -3424,6 +3500,15 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectStatusHistory", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project", null)
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Checklist", b =>
                 {
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", "Task")
@@ -3503,6 +3588,13 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", "ParentComment")
+                        .WithMany("Replies")
+                        .HasForeignKey("ParentCommentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ParentComment");
 
                     b.Navigation("User");
                 });
@@ -3595,6 +3687,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Members");
 
                     b.Navigation("ProjectInvitations");
+
+                    b.Navigation("StatusHistory");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.Checklist", b =>
@@ -3610,6 +3704,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", b =>
                 {
                     b.Navigation("Mentions");
+
+                    b.Navigation("Replies");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", b =>

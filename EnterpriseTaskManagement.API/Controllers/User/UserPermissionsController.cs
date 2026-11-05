@@ -3,12 +3,14 @@ using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserPermissio
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserQuery;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserRoleQueries;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.Authorization;
 
 [ApiController]
 [Route("api/users")]
+[Authorize]
 public sealed class UserPermissionsController : ControllerBase
 {
     private readonly IMediator _mediator;

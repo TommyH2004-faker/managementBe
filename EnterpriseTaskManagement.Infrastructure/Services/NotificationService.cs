@@ -1,0 +1,249 @@
+using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Entities.Notification;
+using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace EnterpriseTaskManagement.Infrastructure.Services;
+
+public sealed class NotificationService : INotificationService
+{
+    private readonly ApplicationDbContext _db;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly INotificationNotifier _notifier;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ILogger<NotificationService> _logger;
+
+    public NotificationService(
+        ApplicationDbContext db,
+        INotificationRepository notificationRepository,
+        INotificationNotifier notifier,
+        IUnitOfWork unitOfWork,
+        ILogger<NotificationService> logger)
+    {
+        _db = db;
+        _notificationRepository = notificationRepository;
+        _notifier = notifier;
+        _unitOfWork = unitOfWork;
+        _logger = logger;
+    }
+
+    public async Task SendToEmployeesAsync(
+        string title,
+        string content,
+        NotificationType type,
+        NotificationPriority priority,
+        Guid senderUserId,
+        IEnumerable<Guid> recipientEmployeeIds,
+        Guid? taskId = null,
+        Guid? conversationId = null,
+        Guid? messageId = null,
+        Guid? projectId = null,
+        Guid? boardId = null,
+        string? notificationCode = null,
+        string? deduplicationKey = null,
+        bool excludeSender = true,
+        CancellationToken cancellationToken = default)
+    {
+        var empIds = recipientEmployeeIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        if (empIds.Count == 0)
+            return;
+
+        var userIds = await _db.EmployeeProfiles
+            .Where(e =>
+                e.IsActive &&
+                (empIds.Contains(e.Id) || empIds.Contains(e.UserId)))
+            .Select(e => e.UserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (userIds.Count == 0)
+        {
+            _logger.LogWarning(
+                "No active notification recipients resolved from employee/user IDs. IDs={RecipientIds}",
+                string.Join(",", empIds));
+            return;
+        }
+
+        await SendToUsersAsync(
+            title,
+            content,
+            type,
+            priority,
+            senderUserId,
+            userIds,
+            taskId,
+            conversationId,
+            messageId,
+            projectId,
+            boardId,
+            notificationCode,
+            deduplicationKey,
+            excludeSender,
+            cancellationToken);
+    }
+
+    public async Task SendToUsersAsync(
+        string title,
+        string content,
+        NotificationType type,
+        NotificationPriority priority,
+        Guid senderUserId,
+        IEnumerable<Guid> recipientUserIds,
+        Guid? taskId = null,
+        Guid? conversationId = null,
+        Guid? messageId = null,
+        Guid? projectId = null,
+        Guid? boardId = null,
+        string? notificationCode = null,
+        string? deduplicationKey = null,
+        bool excludeSender = true,
+        CancellationToken cancellationToken = default)
+    {
+        // Loại bỏ người gửi và trùng lặp
+        var targetUserIds = recipientUserIds
+            .Where(id => id != Guid.Empty && (!excludeSender || id != senderUserId))
+            .Distinct()
+            .ToList();
+
+        if (targetUserIds.Count == 0)
+            return;
+
+        var settings = await _db.NotificationSettings
+            .AsNoTracking()
+            .Where(x => targetUserIds.Contains(x.UserId))
+            .ToDictionaryAsync(x => x.UserId, cancellationToken);
+
+        targetUserIds = targetUserIds
+            .Where(userId => IsEnabled(settings.GetValueOrDefault(userId), type))
+            .ToList();
+
+        if (targetUserIds.Count == 0)
+            return;
+
+        var senderName = await _db.EmployeeProfiles
+            .Where(e => e.UserId == senderUserId)
+            .Select(e => e.FullName)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var createdNotification = Notification.Create(
+            title: title,
+            content: content,
+            type: type,
+            priority: priority,
+            createdBy: senderUserId);
+
+        if (createdNotification.IsFailure)
+        {
+            _logger.LogWarning("Failed to create Notification entity: {Error}", createdNotification.Error);
+            return;
+        }
+
+        var notification = createdNotification.Value;
+
+        if (taskId.HasValue)
+        {
+            notification.SetTaskReference(taskId.Value);
+        }
+
+        if (projectId.HasValue)
+            notification.SetProjectReference(projectId.Value, boardId);
+
+        if (!string.IsNullOrWhiteSpace(notificationCode))
+            notification.SetNotificationCode(notificationCode);
+
+        if (!string.IsNullOrWhiteSpace(deduplicationKey))
+        {
+            var duplicateExists = await _db.Notifications
+                .AsNoTracking()
+                .AnyAsync(x => x.DeduplicationKey == deduplicationKey, cancellationToken);
+
+            if (duplicateExists)
+                return;
+
+            notification.SetDeduplicationKey(deduplicationKey);
+        }
+
+        if (conversationId.HasValue && messageId.HasValue)
+        {
+            notification.SetChatReference(conversationId.Value, messageId.Value);
+        }
+
+        foreach (var userId in targetUserIds)
+        {
+            var recipient = NotificationRecipient.Create(notification.Id, userId);
+            if (recipient.IsSuccess)
+            {
+                notification.AddRecipient(recipient.Value);
+            }
+        }
+
+        notification.Publish();
+
+        await _notificationRepository.AddAsync(notification, cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+            when (!string.IsNullOrWhiteSpace(deduplicationKey) &&
+                  ex.GetBaseException() is PostgresException postgresException &&
+                  postgresException.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            _logger.LogInformation(
+                "Skipped duplicate notification with deduplication key {DeduplicationKey}.",
+                deduplicationKey);
+            return;
+        }
+
+        var item = new NotificationItem(
+            notification.Id,
+            notification.Type.ToString(),
+            notification.Title,
+            notification.Content,
+            notification.ConversationId,
+            notification.MessageId,
+            notification.TaskId,
+            senderUserId,
+            senderName,
+            notification.CreatedAt,
+            ProjectId: notification.ProjectId,
+            BoardId: notification.BoardId,
+            NotificationCode: notification.NotificationCode);
+
+        foreach (var userId in targetUserIds)
+        {
+            try
+            {
+                await _notifier.NotificationReceivedAsync(userId, item, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Push realtime notification failed for user {UserId}", userId);
+            }
+        }
+    }
+
+    private static bool IsEnabled(
+        Domain.Entities.Identity.NotificationSetting? setting,
+        NotificationType type)
+    {
+        if (setting is null)
+            return true;
+
+        return type switch
+        {
+            NotificationType.Project => setting.ProjectNotificationEnabled,
+            NotificationType.Mention => setting.MentionNotificationEnabled,
+            NotificationType.Deadline => setting.TaskReminderEnabled,
+            _ => true
+        };
+    }
+}

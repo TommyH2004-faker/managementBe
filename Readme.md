@@ -306,6 +306,8 @@ dotnet ef migrations add fixBase --startup-project ../EnterpriseTaskManagement.A
 dotnet ef migrations add fixBackgroundService --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixBackgroundService2 --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations add fixTaskComment --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixActivityfeature --startup-project ../EnterpriseTaskManagement.API
+dotnet ef migrations add fixAuditLog --startup-project ../EnterpriseTaskManagement.API
 dotnet ef migrations remove --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add AddOutbox --startup-project ../EnterpriseTaskManagement.API 
 dotnet ef migrations add fixDb --startup-project ../EnterpriseTaskManagement.API 
@@ -340,3 +342,29 @@ dotnet ef migrations add DeleteActiveRole --startup-project ../EnterpriseTaskMan
 Queries
 ├── GetDepartmentById
 └── GetDepartments
+
+
+
+Quy ước:
+- 🔴 Phải có: nên triển khai theo yêu cầu nghiệp vụ hoặc bảo mật đã xác định.
+- 🟡 Nên có: tùy thuộc mức độ quan trọng và trải nghiệm người dùng.
+- ⚪ Không cần mặc định: không nên tạo log cho mọi thao tác; chỉ bổ sung khi có yêu cầu cụ thể.
+#	Nghiệp vụ	                     Notification	       ActivityLog	            AuditLog
+1	Xác thực & Tài khoản	             🟡	              🟡	                       🔴
+2	Quản lý Phòng ban	                 🟡	              🟡	                      🔴
+3	Quản lý Người dùng	              🟡	🟡	🔴
+4	Quản lý Dự án	                   🟡	🔴	🟡
+5	Thành viên Dự án	              🔴	🔴	🟡
+6	Kanban Board	                  🟡	🟡	⚪
+7	Quản lý Công việc	               🔴	🔴	🟡
+8	Bình luận	                      🟡	🟡	⚪
+9	Tệp đính kèm	                 🟡	🟡	🟡
+10	Checklist	                   🟡	🟡	⚪
+11	Label	                        🟡	🟡	⚪
+12	Tag	                          🟡	🟡	⚪
+13	Thông báo	                      🔴	⚪	🟡
+14	Nhật ký hoạt động	              ⚪	⚪	⚪
+15	Audit Log	                    ⚪	⚪	⚪
+16	Dashboard	                   ⚪	⚪	⚪
+17	Báo cáo	                     🟡	🟡	🟡
+18	Tìm kiếm & Lọc	               ⚪	⚪	⚪

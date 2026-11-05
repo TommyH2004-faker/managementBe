@@ -1,15 +1,14 @@
+
 using EnterpriseTaskManagement.Application.Abstractions.Http;
 using Microsoft.AspNetCore.Http;
 
 namespace EnterpriseTaskManagement.Infrastructure.Http;
 
-public sealed class CurrentRequestContext
-    : ICurrentRequestContext
+public sealed class CurrentRequestContext : ICurrentRequestContext
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
 
-    public CurrentRequestContext(
-        IHttpContextAccessor httpContextAccessor)
+    public CurrentRequestContext(IHttpContextAccessor httpContextAccessor)
     {
         _httpContextAccessor = httpContextAccessor;
     }
@@ -18,10 +17,9 @@ public sealed class CurrentRequestContext
     {
         get
         {
-            var httpContext = _httpContextAccessor.HttpContext;
+            var context = _httpContextAccessor.HttpContext;
 
-            return httpContext?.Connection.RemoteIpAddress?
-                       .ToString()
+            return context?.Connection.RemoteIpAddress?.ToString()
                    ?? "Unknown";
         }
     }
@@ -30,11 +28,12 @@ public sealed class CurrentRequestContext
     {
         get
         {
-            var httpContext = _httpContextAccessor.HttpContext;
+            var value = _httpContextAccessor.HttpContext?
+                .Request.Headers.UserAgent.ToString();
 
-            return httpContext?.Request.Headers["User-Agent"]
-                       .ToString()
-                   ?? "Unknown";
+            return string.IsNullOrWhiteSpace(value)
+                ? "Unknown"
+                : value;
         }
     }
 }

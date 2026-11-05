@@ -1,10 +1,12 @@
 
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Handle.kanbans.Command.CreateBoard;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
 
 using MediatR;
@@ -17,15 +19,21 @@ public sealed class CreateBoardCommandHandler
     private readonly IKanbanBoardRepository _kanbanBoardRepository;
     private readonly IProjectRepository _projectRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _audit;
+    private readonly IActivityTrail  _activity;
 
     public CreateBoardCommandHandler(
         IKanbanBoardRepository kanbanBoardRepository,
         IProjectRepository projectRepository,
+        IAuditTrail audit,
+        IActivityTrail activity,
         IUnitOfWork unitOfWork)
     {
         _kanbanBoardRepository = kanbanBoardRepository;
         _projectRepository = projectRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
+        _activity = activity;
     }
 
     public async Task<Result<KanbanBoardSummaryDto>> Handle(
@@ -67,7 +75,14 @@ public sealed class CreateBoardCommandHandler
         await _kanbanBoardRepository.AddAsync(
             board,
             cancellationToken);
-
+            await _audit.RecordAsync(
+    AuditModule.ProjectManagement, AuditEntityType.Project, request.ProjectId, AuditAction.Create,
+    $"Tạo board '{board.Name}' cho dự án.",
+    newValues: new { board.Id, board.Name, board.Description },
+    cancellationToken: cancellationToken);
+await _activity.RecordAsync(
+    ActivityType.Project, request.ProjectId, $"Đã tạo board '{board.Name}'",
+    cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 

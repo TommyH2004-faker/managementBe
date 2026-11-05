@@ -1,9 +1,13 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Projects;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -13,11 +17,14 @@ public sealed class CreateTaskCommandHandler
     : IRequestHandler<CreateTaskCommand, Result<TaskCard>>
 {
     private readonly IProjectRepository _projectRepository;
+    private readonly IAuditTrail _audit;
+    private readonly IActivityTrail _activity;
     private readonly IKanbanBoardRepository _boardRepository;
     private readonly IKanbanColumnRepository _columnRepository;
     private readonly ITaskItemRepository _taskRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly IPublisher _publisher;
     private readonly ILogger<CreateTaskCommandHandler> _logger;
 
     public CreateTaskCommandHandler(
@@ -26,8 +33,11 @@ public sealed class CreateTaskCommandHandler
         IKanbanColumnRepository columnRepository,
         ITaskItemRepository taskRepository,
         IUnitOfWork unitOfWork,
+        IAuditTrail audit,
+        IActivityTrail activity,
         ILogger<CreateTaskCommandHandler> logger,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IPublisher publisher)
     {
         _projectRepository = projectRepository;
         _boardRepository = boardRepository;
@@ -35,6 +45,9 @@ public sealed class CreateTaskCommandHandler
         _taskRepository = taskRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _publisher = publisher;
+        _audit = audit;
+        _activity = activity;
         _logger = logger;
     }
 
@@ -324,7 +337,14 @@ public sealed class CreateTaskCommandHandler
         await _taskRepository.AddAsync(
             task,
             cancellationToken);
-
+        await _audit.RecordAsync(
+        AuditModule.ProjectManagement, AuditEntityType.Task, task.Id, AuditAction.Create,
+        $"Tạo task '{task.Title}'.",
+        newValues: new { task.Id, task.ProjectId, task.ColumnId, task.Title, task.Priority, task.StartDate, task.DueDate, Assignees = request.AssigneeIds },
+        cancellationToken: cancellationToken);
+        await _activity.RecordAsync(
+        ActivityType.TaskCreated, task.Id, $"Đã tạo task '{task.Title}'",
+        cancellationToken: cancellationToken);
         // =========================================================
         // 19. Save Database
         // =========================================================
@@ -334,6 +354,24 @@ public sealed class CreateTaskCommandHandler
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
+        await _publisher.Publish(
+            new TaskCreatedEvent(
+                task.Id,
+                task.ProjectId,
+                task.BoardId,
+                task.Title,
+                reporterId,
+                request.AssigneeIds is null
+                    ? Array.Empty<Guid>()
+                    : request.AssigneeIds),
+            cancellationToken);
+
+        if (request.AssigneeIds is not null && request.AssigneeIds.Count > 0)
+        {
+            await _publisher.Publish(
+                new TaskAssignedEvent(task.Id, task.Title, reporterId, request.AssigneeIds, task.ProjectId, task.BoardId),
+                cancellationToken);
+        }
         // =========================================================
         // 20. Mapping Task -> TaskCard
         // =========================================================

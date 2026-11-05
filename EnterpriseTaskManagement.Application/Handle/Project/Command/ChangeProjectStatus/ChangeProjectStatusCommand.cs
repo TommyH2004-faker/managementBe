@@ -1,4 +1,6 @@
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Application.Common;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Projects.Commands.ChangeProjectStatus;
@@ -6,6 +8,8 @@ namespace EnterpriseTaskManagement.Application.Features.Projects.Commands.Change
 /// <summary>
 /// Action: "start" | "complete" | "cancel" | "onhold" | "resume" | "activate" | "deactivate"
 /// </summary>
+[AuthorizePermission(PermissionConstants.Project.Close)]
 public sealed record ChangeProjectStatusCommand(
     Guid ProjectId,
-    string Action) : IRequest<Result>;
+    string Action,
+    string? Reason = null) : IRequest<Result>;

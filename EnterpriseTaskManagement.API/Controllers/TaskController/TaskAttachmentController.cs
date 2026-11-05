@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
-
+[Authorize]
 [Route("api/v1")]
 public sealed class TaskAttachmentController : ApiController
 {

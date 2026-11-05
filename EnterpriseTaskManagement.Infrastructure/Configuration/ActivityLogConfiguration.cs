@@ -29,7 +29,7 @@ public sealed class ActivityLogConfiguration
         //==================================================
 
         builder.Property(x => x.EmployeeId)
-               .IsRequired();
+    .IsRequired(false);
 
         builder.Property(x => x.ActivityType)
                .HasConversion<string>()
@@ -45,7 +45,8 @@ public sealed class ActivityLogConfiguration
         builder.Property(x => x.Title)
                .HasMaxLength(200)
                .IsRequired();
-
+       builder.Property(x => x.ActorUserId)
+    .IsRequired();
         builder.Property(x => x.Description)
                .HasMaxLength(2000)
                .IsRequired();

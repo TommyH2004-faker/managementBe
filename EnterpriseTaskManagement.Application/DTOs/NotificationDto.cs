@@ -6,9 +6,13 @@ public sealed record NotificationDto(
     string Content,
     Guid? ConversationId,
     Guid? MessageId,
+    Guid? TaskId,
     string? SenderName,
     DateTime CreatedAt,
-    bool IsRead);
+    bool IsRead,
+    Guid? ProjectId = null,
+    Guid? BoardId = null,
+    string? NotificationCode = null);
 
 public sealed record NotificationPage(
     IReadOnlyList<NotificationDto> Items,

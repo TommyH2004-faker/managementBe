@@ -34,6 +34,14 @@ public sealed class JwtProvider : IJwtProvider
             new Claim("session_token", sessionToken.ToString()),    
         };
 
+        if (user.EmployeeProfile is not null)
+        {
+            claims.Add(new Claim("employee_id", user.Id.ToString()));
+            claims.Add(new Claim(
+                "department_id",
+                user.EmployeeProfile.DepartmentId.ToString()));
+        }
+
         foreach (var role in roles)
         {
             claims.Add(

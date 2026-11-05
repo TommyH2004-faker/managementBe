@@ -21,7 +21,7 @@ public sealed class AuditLog : BaseEntity
     }
 
     private AuditLog(
-        Guid userId,
+        Guid? userId,
         AuditModule module,
         AuditEntityType entityType,
         Guid entityId,
@@ -34,7 +34,7 @@ public sealed class AuditLog : BaseEntity
         Guid? affectedUserId,
         Guid correlationId)
     {
-        UserId = userId;
+        UserId = userId ?? Guid.Empty;
 
         Module = module;
 
@@ -159,7 +159,7 @@ public sealed class AuditLog : BaseEntity
     /// Tạo một bản ghi AuditLog mới với đầy đủ thông tin.
     /// </summary>
     public static Result<AuditLog> Create(
-        Guid userId,
+        Guid? userId,
         AuditModule module,
         AuditEntityType entityType,
         Guid entityId,

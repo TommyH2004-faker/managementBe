@@ -62,19 +62,11 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": 7,
+          "SelectedChildIndex": 5,
           "Children": [
             {
               "$type": "Bookmark",
               "Name": "ST:0:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
-            },
-            {
-              "$type": "Bookmark",
-              "Name": "ST:0:0:{40ea2e6b-2121-4bb8-a43e-c83c04b51041}"
-            },
-            {
-              "$type": "Bookmark",
-              "Name": "ST:0:0:{56df62a4-05a3-4e5b-aa1a-99371ccfb997}"
             },
             {
               "$type": "Document",
@@ -86,8 +78,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Application\\Features\\ConversationChat\\Command\\AddReaction\\AddReactionCommandHandler.cs",
               "ViewState": "AgIAABcAAAAAAAAAAAAgwCMAAAAIAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-10-08T13:57:25.871Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-10-08T13:57:25.871Z"
             },
             {
               "$type": "Document",
@@ -133,7 +124,7 @@
               "RelativeDocumentMoniker": "EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "ToolTip": "D:\\EnterpriseTaskManagement\\EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
               "RelativeToolTip": "EnterpriseTaskManagement.API\\Filters\\GlobalExceptionFilter.cs",
-              "ViewState": "AgIAAFQAAAAAAAAAAAAUwF0AAAAEAAAAAAAAAA==",
+              "ViewState": "AgIAAFUAAAAAAAAAAAAYwF0AAAAEAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-08-20T14:13:32.493Z",
               "EditorCaption": ""
@@ -148,8 +139,7 @@
               "RelativeToolTip": "EnterpriseTaskManagement.Application\\Handle\\Employee\\Command\\CreateEmployee\\CreateEmployeeCommandHandler.cs",
               "ViewState": "AgIAALoAAAAAAAAAAAAAwMAAAAAoAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-09-08T02:11:55.782Z",
-              "EditorCaption": ""
+              "WhenOpened": "2026-09-08T02:11:55.782Z"
             },
             {
               "$type": "Document",
@@ -233,6 +223,14 @@
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000758|",
               "WhenOpened": "2026-08-20T14:00:45.469Z"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{40ea2e6b-2121-4bb8-a43e-c83c04b51041}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{56df62a4-05a3-4e5b-aa1a-99371ccfb997}"
             }
           ]
         }

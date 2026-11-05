@@ -34,6 +34,29 @@ public sealed class CurrentUser : ICurrentUser
         }
     }
 
+    public Guid? EmployeeId => GetGuidClaim("employee_id") ?? UserId;
+
+    public Guid? DepartmentId => GetGuidClaim("department_id");
+
+    public IReadOnlyCollection<string> Roles =>
+        GetAuthenticatedUser()?.FindAll(ClaimTypes.Role)
+            .Select(x => x.Value)
+            .ToArray()
+        ?? Array.Empty<string>();
+
+    public bool IsAdmin =>
+        Roles.Any(x =>
+        {
+            var role = x.Replace("_", string.Empty)
+                .Replace("-", string.Empty)
+                .Trim();
+
+            return string.Equals(role, "ADMIN", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "SUPERADMIN", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "ADMINISTRATOR", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "SYSTEM", StringComparison.OrdinalIgnoreCase);
+        });
+
     public Guid? SessionId
     {
         get
@@ -77,5 +100,11 @@ public sealed class CurrentUser : ICurrentUser
         return user?.Identity?.IsAuthenticated == true
             ? user
             : null;
+    }
+
+    private Guid? GetGuidClaim(string claimType)
+    {
+        var value = GetAuthenticatedUser()?.FindFirst(claimType)?.Value;
+        return Guid.TryParse(value, out var id) ? id : null;
     }
 }

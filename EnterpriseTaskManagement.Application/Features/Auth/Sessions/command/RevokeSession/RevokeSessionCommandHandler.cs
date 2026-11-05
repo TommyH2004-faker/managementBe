@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeSession;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 namespace EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeSession;
 public sealed class RevokeSessionCommandHandler
@@ -9,13 +11,16 @@ public sealed class RevokeSessionCommandHandler
 {
     private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _audit;
 
     public RevokeSessionCommandHandler(
         IUserSessionRepository userSessionRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _userSessionRepository = userSessionRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
     }
 
     public async Task<Result> Handle(
@@ -44,7 +49,10 @@ public sealed class RevokeSessionCommandHandler
         }
 
         _userSessionRepository.Update(session);
-
+        await _audit.RecordAsync(
+        AuditModule.Security, AuditEntityType.Session, session.Id, AuditAction.Revoke,
+        $"Thu hồi phiên đăng nhập của user {session.UserId}.",
+        cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();

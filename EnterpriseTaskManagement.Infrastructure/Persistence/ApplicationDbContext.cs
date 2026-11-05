@@ -12,6 +12,8 @@ using EnterpriseTaskManagement.Domain.Entities.Kanban;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Domain.Common.Interfaces;
 using MediatR;
 using EnterpriseTaskManagement.Domain.Entities.Outbox;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -24,21 +26,25 @@ public class ApplicationDbContext : DbContext
     // private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly ILogger<ApplicationDbContext> _logger;
     private readonly IMediator _mediator;
+    private readonly ICurrentUser _currentUser;
     public ApplicationDbContext(
         DbContextOptions<ApplicationDbContext> options,
         IMediator mediator,
         // IDomainEventDispatcher eventDispatcher,
-        ILogger<ApplicationDbContext> logger)
+        ILogger<ApplicationDbContext> logger,
+        ICurrentUser currentUser)
         : base(options)
     {
         // _eventDispatcher = eventDispatcher;
         _mediator = mediator;
         _logger = logger;
+        _currentUser = currentUser;
     }
     //  projectmanagement
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
     public DbSet<ProjectMilestone> ProjectMilestones => Set<ProjectMilestone>();
+    public DbSet<ProjectStatusHistory> ProjectStatusHistories => Set<ProjectStatusHistory>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<ProjectAttachment> ProjectAttachments => Set<ProjectAttachment>();
 
@@ -118,6 +124,9 @@ public class ApplicationDbContext : DbContext
 
         modelBuilder.ApplyConfigurationsFromAssembly(
             typeof(ApplicationDbContext).Assembly);
+        modelBuilder.Entity<Project>().HasQueryFilter(x => !x.IsDeleted);
+        modelBuilder.Entity<KanbanBoard>().HasQueryFilter(x => !x.IsDeleted);
+        modelBuilder.Entity<TaskItem>().HasQueryFilter(x => !x.IsDeleted);
         modelBuilder.Ignore<Task>();
 
     }
@@ -139,6 +148,19 @@ public class ApplicationDbContext : DbContext
 
         try
         {
+            var userId = _currentUser.UserId;
+            foreach (var entry in ChangeTracker.Entries<IAuditable>())
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    ((AuditableEntity)entry.Entity).MarkCreated(userId);
+                }
+                else if (entry.State == EntityState.Modified)
+                {
+                    ((AuditableEntity)entry.Entity).MarkUpdated(userId);
+                }
+            }
+
             foreach (var domainEvent in domainEvents)
             {
                 await _mediator.Publish(domainEvent, cancellationToken);

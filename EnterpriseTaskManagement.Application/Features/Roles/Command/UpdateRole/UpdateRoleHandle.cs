@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Roles.Command.UpdateRole;
@@ -11,12 +13,14 @@ public class UpdateRoleHandle
 {
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
-
+    private readonly IAuditTrail _audit;
     public UpdateRoleHandle(
         IRoleRepository roleRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _roleRepository = roleRepository;
+        _audit = audit;
         _unitOfWork = unitOfWork;
     }
 
@@ -40,7 +44,7 @@ public class UpdateRoleHandle
         {
             return Result.Failure(roleCodeResult.Error);
         }
-
+        var oldValues = new { Code = role.Code.Value, role.DisplayName, role.Description };
         var updateResult = role.Update(
             roleCodeResult.Value,
             request.DisplayName,
@@ -52,7 +56,12 @@ public class UpdateRoleHandle
         {
             return updateResult;
         }
-
+        await _audit.RecordAsync(
+        AuditModule.Security, AuditEntityType.Role, role.Id, AuditAction.Update,
+        $"Cập nhật role '{role.DisplayName}'.",
+        oldValues,
+        new { Code = role.Code.Value, role.DisplayName, role.Description },
+        cancellationToken: cancellationToken);
         await _roleRepository.UpdateAsync(
             role,
             cancellationToken);

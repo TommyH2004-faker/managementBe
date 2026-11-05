@@ -1,8 +1,10 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Chat;
@@ -11,12 +13,15 @@ public sealed class AddMembersCommandHandler
     : ChatHandlerBase,
       IRequestHandler<AddMembersCommand, Result<ConversationDetail>>
 {
+    private readonly IAuditTrail _audit;
     public AddMembersCommandHandler(
         IChatRepository chats,
+        IAuditTrail audit,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
         : base(chats, currentUser, unitOfWork)
     {
+        _audit = audit;
     }
 
     public async Task<Result<ConversationDetail>> Handle(
@@ -40,7 +45,11 @@ public sealed class AddMembersCommandHandler
             if (added.IsFailure)
                 return Result.Failure<ConversationDetail>(added.Error);
         }
-
+        await _audit.RecordAsync(
+        AuditModule.System, AuditEntityType.Conversation, conversation.Id, AuditAction.AddMember,
+        $"Thêm {request.UserIds.Distinct().Count()} thành viên vào cuộc trò chuyện.",
+        newValues: new { UserIds = request.UserIds.Distinct().ToList() },
+        cancellationToken: cancellationToken);
         await UnitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Success(await ToDetailAsync(conversation, UserId, cancellationToken));
     }

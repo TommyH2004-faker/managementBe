@@ -16,6 +16,12 @@ public interface INotificationRepository
         int page,
         int pageSize,
         CancellationToken cancellationToken);
+    
+    Task<SystemNotificationPage> GetSystemPageAsync(
+        string kind,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
 
     Task<UnreadCountDto> GetUnreadCountAsync(
         Guid userId,

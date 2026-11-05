@@ -55,12 +55,16 @@ public sealed class NotificationRepository : INotificationRepository
                 r.Notification.Content,
                 r.Notification.ConversationId,
                 r.Notification.MessageId,
+                r.Notification.TaskId,
                 _db.EmployeeProfiles
                     .Where(e => e.UserId == r.Notification.CreatedBy)
                     .Select(e => e.FullName)
                     .FirstOrDefault(),
                 r.Notification.CreatedAt,
-                r.IsRead))
+                r.IsRead,
+                r.Notification.ProjectId,
+                r.Notification.BoardId,
+                r.Notification.NotificationCode))
             .ToListAsync(cancellationToken);
 
         return new NotificationPage(items, total);
@@ -99,4 +103,60 @@ public sealed class NotificationRepository : INotificationRepository
 
         return await query.ToListAsync(cancellationToken);
     }
+    
+public async Task<SystemNotificationPage> GetSystemPageAsync(
+    string kind,
+    int page,
+    int pageSize,
+    CancellationToken cancellationToken)
+{
+    var query = _db.Notifications
+        .AsNoTracking()
+        .AsQueryable();
+
+    // Giữ hai nhóm thông báo: general và mention.
+    query = string.Equals(
+        kind,
+        "mention",
+        StringComparison.OrdinalIgnoreCase)
+            ? query.Where(n => n.Type == NotificationType.Mention)
+            : query.Where(n => n.Type != NotificationType.Mention);
+
+    var total = await query.CountAsync(cancellationToken);
+
+    var items = await query
+        .OrderByDescending(n => n.CreatedAt)
+        .ThenByDescending(n => n.Id)
+        .Skip((page - 1) * pageSize)
+        .Take(pageSize)
+        .Select(n => new SystemNotificationDto(
+            n.Id,
+            n.Type.ToString(),
+            n.Title,
+            n.Content,
+            n.Priority.ToString(),
+            n.Status.ToString(),
+            n.CreatedBy,
+            _db.EmployeeProfiles
+                .Where(e => e.UserId == n.CreatedBy)
+                .Select(e => e.FullName)
+                .FirstOrDefault(),
+            n.CreatedAt,
+            n.TaskId,
+            n.ConversationId,
+            n.MessageId,
+            n.Recipients
+                .Select(r => new SystemNotificationRecipientDto(
+                    r.UserId,
+                    r.IsRead,
+                    r.ReadAt,
+                    r.DeliveredAt,
+                    r.IsArchived,
+                    r.IsDeleted))
+                .ToList()))
+        .ToListAsync(cancellationToken);
+
+    return new SystemNotificationPage(items, total);
+}
+
 }

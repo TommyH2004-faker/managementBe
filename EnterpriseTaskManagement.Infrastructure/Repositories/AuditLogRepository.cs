@@ -1,4 +1,6 @@
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Domain.Entities.Audit;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
@@ -9,10 +11,17 @@ namespace EnterpriseTaskManagement.Infrastructure.Repositories;
 public sealed class AuditLogRepository : IAuditLogRepository
 {
     private readonly ApplicationDbContext _context;
+    private readonly IProjectAccessService _projectAccess;
+    private readonly ICurrentUser _currentUser;
 
-    public AuditLogRepository(ApplicationDbContext context)
+    public AuditLogRepository(
+        ApplicationDbContext context,
+        IProjectAccessService projectAccess,
+        ICurrentUser currentUser)
     {
         _context = context;
+        _projectAccess = projectAccess;
+        _currentUser = currentUser;
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -230,4 +239,283 @@ public sealed class AuditLogRepository : IAuditLogRepository
             .OrderBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
     }
+
+     public async Task<(
+    IReadOnlyList<AuditLog> Items,
+    int TotalCount,
+    IReadOnlyDictionary<Guid, string> UserNames
+)> GetPagedAsync(
+    string? search,
+    AuditModule? module,
+    AuditAction? action,
+    AuditEntityType? entityType,
+    Guid? userId,
+    DateTime? fromDate,
+    DateTime? toDate,
+    int pageNumber,
+    int pageSize,
+    string? sortBy,
+    bool sortDescending,
+    CancellationToken cancellationToken = default)
+{
+    var scopedProjectIds = _projectAccess
+        .ApplyScope(_context.Projects)
+        .Select(project => project.Id);
+    var hasFullAccess = _currentUser.IsAdmin ||
+        _currentUser.Roles.Any(role =>
+            role.Equals("Auditor", StringComparison.OrdinalIgnoreCase));
+
+    var query = _context.AuditLogs
+        .AsNoTracking()
+        .Where(log =>
+            hasFullAccess ||
+            scopedProjectIds.Contains(log.EntityId) ||
+            _context.TaskItems.Any(task =>
+                task.Id == log.EntityId &&
+                scopedProjectIds.Contains(task.ProjectId)));
+
+    if (module.HasValue)
+        query = query.Where(x => x.Module == module.Value);
+
+    if (action.HasValue)
+        query = query.Where(x => x.Action == action.Value);
+
+    if (entityType.HasValue)
+        query = query.Where(x => x.EntityType == entityType.Value);
+
+    if (userId.HasValue)
+        query = query.Where(x => x.UserId == userId.Value);
+
+    if (fromDate.HasValue)
+        query = query.Where(x => x.CreatedAt >= fromDate.Value);
+
+    if (toDate.HasValue)
+        query = query.Where(x => x.CreatedAt <= toDate.Value);
+
+    if (!string.IsNullOrWhiteSpace(search))
+    {
+        var keyword = search.Trim();
+
+        query = query.Where(x =>
+            (x.Description != null &&
+             x.Description.Contains(keyword)) ||
+            (x.IpAddress != null &&
+             x.IpAddress.Contains(keyword)) ||
+            (x.UserAgent != null &&
+             x.UserAgent.Contains(keyword)));
+    }
+
+    var totalCount = await query.CountAsync(cancellationToken);
+
+    query = (sortBy ?? "createdAt").Trim().ToLowerInvariant() switch
+    {
+        "module" => sortDescending
+            ? query.OrderByDescending(x => x.Module)
+            : query.OrderBy(x => x.Module),
+
+        "action" => sortDescending
+            ? query.OrderByDescending(x => x.Action)
+            : query.OrderBy(x => x.Action),
+
+        "entitytype" => sortDescending
+            ? query.OrderByDescending(x => x.EntityType)
+            : query.OrderBy(x => x.EntityType),
+
+        "description" => sortDescending
+            ? query.OrderByDescending(x => x.Description)
+            : query.OrderBy(x => x.Description),
+
+        "userid" => sortDescending
+            ? query.OrderByDescending(x => x.UserId)
+            : query.OrderBy(x => x.UserId),
+
+        _ => sortDescending
+            ? query.OrderByDescending(x => x.CreatedAt)
+            : query.OrderBy(x => x.CreatedAt)
+    };
+
+    var items = await query
+        .Skip((pageNumber - 1) * pageSize)
+        .Take(pageSize)
+        .ToListAsync(cancellationToken);
+
+    // Chỉ truy vấn thông tin người dùng thuộc trang hiện tại.
+    var userIds = items
+        .Select(x => x.UserId)
+        .Where(id => id != Guid.Empty)
+        .Distinct()
+        .ToList();
+
+    var userNames = new Dictionary<Guid, string>();
+
+    if (userIds.Count > 0)
+    {
+        var users = await _context.Users
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => new
+            {
+                u.Id,
+                u.FirstName,
+                u.LastName,
+                Username = u.Username.Value,
+                EmployeeFullName = u.EmployeeProfile != null
+                    ? u.EmployeeProfile.FullName
+                    : null
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var user in users)
+        {
+            var name = !string.IsNullOrWhiteSpace(user.EmployeeFullName)
+                ? user.EmployeeFullName
+                : $"{user.FirstName} {user.LastName}".Trim();
+
+            if (string.IsNullOrWhiteSpace(name))
+                name = user.Username;
+
+            if (!string.IsNullOrWhiteSpace(name))
+                userNames[user.Id] = name;
+        }
+    }
+
+    return (items, totalCount, userNames);
+}
+
+    public Task<int> CountAsync(
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.AuditLogs.AsNoTracking();
+
+        if (fromDate.HasValue)
+            query = query.Where(x => x.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(x => x.CreatedAt <= toDate.Value);
+
+        return query.CountAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<AuditModule, int>>
+        CountByModuleAsync(
+            DateTime? fromDate = null,
+            DateTime? toDate = null,
+            CancellationToken cancellationToken = default)
+    {
+        var query = _context.AuditLogs.AsNoTracking();
+
+        if (fromDate.HasValue)
+            query = query.Where(x => x.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(x => x.CreatedAt <= toDate.Value);
+
+        var rows = await query
+            .GroupBy(x => x.Module)
+            .Select(g => new
+            {
+                Module = g.Key,
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(x => x.Module, x => x.Count);
+    }
+
+    public async Task<IReadOnlyDictionary<AuditAction, int>>
+        CountByActionAsync(
+            DateTime? fromDate = null,
+            DateTime? toDate = null,
+            CancellationToken cancellationToken = default)
+    {
+        var query = _context.AuditLogs.AsNoTracking();
+
+        if (fromDate.HasValue)
+            query = query.Where(x => x.CreatedAt >= fromDate.Value);
+
+        if (toDate.HasValue)
+            query = query.Where(x => x.CreatedAt <= toDate.Value);
+
+        var rows = await query
+            .GroupBy(x => x.Action)
+            .Select(g => new
+            {
+                Action = g.Key,
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(x => x.Action, x => x.Count);
+    }
+
+    public Task<AuditLog?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.AuditLogs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == id,
+                cancellationToken);
+    }
+    public async Task<(AuditLog Log, string? UserName, string? AffectedUserName)?>
+    GetDetailByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+{
+    var log = await _context.AuditLogs
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+    if (log is null)
+        return null;
+
+    var userIds = new List<Guid> { log.UserId };
+
+    if (log.AffectedUserId.HasValue)
+        userIds.Add(log.AffectedUserId.Value);
+
+    var users = await _context.Users
+        .AsNoTracking()
+        .Where(u => userIds.Contains(u.Id))
+        .Select(u => new
+        {
+            u.Id,
+            u.FirstName,
+            u.LastName,
+            Username = u.Username.Value,
+            EmployeeFullName = u.EmployeeProfile != null
+                ? u.EmployeeProfile.FullName
+                : null
+        })
+        .ToListAsync(cancellationToken);
+
+    string? GetDisplayName(Guid? userId)
+    {
+        if (!userId.HasValue)
+            return null;
+
+        var user = users.FirstOrDefault(x => x.Id == userId.Value);
+
+        if (user is null)
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(user.EmployeeFullName))
+            return user.EmployeeFullName;
+
+        var fullName = $"{user.FirstName} {user.LastName}".Trim();
+
+        return !string.IsNullOrWhiteSpace(fullName)
+            ? fullName
+            : user.Username;
+    }
+
+    return (
+        log,
+        GetDisplayName(log.UserId),
+        GetDisplayName(log.AffectedUserId)
+    );
+}
 }

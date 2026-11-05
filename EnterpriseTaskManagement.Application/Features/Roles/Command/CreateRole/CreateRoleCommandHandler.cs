@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Roles.CreateRole;
@@ -10,11 +12,13 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
 {
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _audit;
 
-    public CreateRoleCommandHandler(IRoleRepository roleRepository, IUnitOfWork unitOfWork)
+    public CreateRoleCommandHandler(IRoleRepository roleRepository, IUnitOfWork unitOfWork, IAuditTrail audit)
     {
         _roleRepository = roleRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
     }
 
     public async Task<Result<Guid>> Handle(CreateRoleCommand request, CancellationToken cancellationToken)
@@ -44,7 +48,11 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
         }
 
         await _roleRepository.AddAsync(roleResult.Value, cancellationToken);
-        
+         await _audit.RecordAsync(
+    AuditModule.Security, AuditEntityType.Role, roleResult.Value.Id, AuditAction.Create,
+    $"Tạo role '{request.Name}'.",
+    newValues: new { roleResult.Value.Id, Code = roleResult.Value.Code.Value, request.Name, request.Description },
+    cancellationToken: cancellationToken);   
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(roleResult.Value.Id);

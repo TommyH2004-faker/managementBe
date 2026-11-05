@@ -249,3 +249,19 @@ Solution/
 └── Presentation/
     └── Controllers/
         └── DepartmentController.cs
+
+
+
+
+
+        Quan trọng nhất (gần như chắc chắn lỗi nằm ở đây)
+
+Code tạo thông báo khi đổi cột task. Đây là handler/service có message “Trạng thái công việc đã thay đổi”, thường là MoveTaskCommandHandler, UpdateTaskStatusCommandHandler hoặc một domain event handler kiểu TaskStatusChangedEventHandler. Mình cần xem nó lấy danh sách người nhận như thế nào (assignee, reporter, member project, loại trừ người thao tác...).
+Service/dispatcher gửi thông báo, tức class mà handler trên gọi để lưu notification và đẩy realtime (SignalR). Tên có thể là NotificationService, INotificationDispatcher hoặc NotificationPublisher.
+
+Phía đọc dữ liệu
+3. GetNotificationsQueryHandler cùng GetNotificationsQuery. Mình cần xem điều kiện lọc theo user và theo kind.
+4. Entity Notification và file EF configuration (tên cột người nhận, ví dụ RecipientId hay UserId).
+
+Phụ (gửi nếu có)
+5. Service lấy user hiện tại (ICurrentUser hoặc tương tự), để chắc chắn id đọc ra từ JWT khớp với id lưu trong DB.

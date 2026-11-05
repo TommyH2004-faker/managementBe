@@ -19,13 +19,16 @@ public sealed class TaskComment : BaseEntity
     private TaskComment(
         Guid taskId,
         Guid employeeId,
-        string content)
+        string content,
+        Guid? parentCommentId)
     {
         TaskId = taskId;
 
         EmployeeId = employeeId;
 
         Content = content.Trim();
+
+        ParentCommentId = parentCommentId;
 
         CreatedAt = DateTime.UtcNow;
 
@@ -35,7 +38,11 @@ public sealed class TaskComment : BaseEntity
     }
 
     public Guid TaskId { get; private set; }
+    public Guid? ParentCommentId { get; private set; }
 
+    public TaskComment? ParentComment { get; private set; }
+
+    public ICollection<TaskComment> Replies { get; private set; } = new List<TaskComment>();
     public Guid EmployeeId { get; private set; }
 
     public string Content { get; private set; } = default!;
@@ -55,7 +62,8 @@ public sealed class TaskComment : BaseEntity
     public static Result<TaskComment> Create(
         Guid taskId,
         Guid employeeId,
-        string content)
+        string content,
+        Guid? parentCommentId = null)
     {
         if (taskId == Guid.Empty)
             return Result.Failure<TaskComment>(CommonErrors.Validation);
@@ -66,11 +74,15 @@ public sealed class TaskComment : BaseEntity
         if (string.IsNullOrWhiteSpace(content))
             return Result.Failure<TaskComment>(CommonErrors.Validation);
 
+        if (parentCommentId == Guid.Empty)
+            return Result.Failure<TaskComment>(CommonErrors.Validation);
+
         return Result.Success(
             new TaskComment(
                 taskId,
                 employeeId,
-                content));
+                content,
+                parentCommentId));
     }
 
     public Result Update(string content)
@@ -98,6 +110,22 @@ public sealed class TaskComment : BaseEntity
     {
         IsDeleted = false;
 
+        return Result.Success();
+    }
+
+    public Result AddMention(Guid employeeId)
+    {
+        if (employeeId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        if (_mentions.Any(m => m.EmployeeId == employeeId))
+            return Result.Success();
+
+        var mentionResult = CommentMention.Create(Id, employeeId);
+        if (mentionResult.IsFailure)
+            return mentionResult;
+
+        _mentions.Add(mentionResult.Value);
         return Result.Success();
     }
 }

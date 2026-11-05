@@ -1,6 +1,8 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -9,16 +11,19 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePos
     {
         private readonly IPositionRepository _positionRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IAuditTrail _audit;
         private readonly ILogger<CreatePositionCommandHandler> _logger;
  
         public CreatePositionCommandHandler(
             IPositionRepository positionRepository,
             IUnitOfWork unitOfWork,
+            IAuditTrail audit,
             ILogger<CreatePositionCommandHandler> logger)
         {
             _positionRepository = positionRepository;
             _unitOfWork = unitOfWork;
             _logger = logger;
+            _audit = audit;
         }
  
         public async Task<Result<Guid>> Handle(CreatePositionCommand request, CancellationToken cancellationToken)
@@ -46,7 +51,11 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePos
  
                 // Lưu vào repository
                 _positionRepository.Add(position);
- 
+                await _audit.RecordAsync(
+                AuditModule.HRM, AuditEntityType.Position, position.Id, AuditAction.Create,
+                $"Tạo chức vụ '{position.Name}' (mã: {position.Code}).",
+                newValues: new { position.Id, position.Code, position.Name, position.Description },
+                cancellationToken: cancellationToken);
                 // Commit transaction
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
  

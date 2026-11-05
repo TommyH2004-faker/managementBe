@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
 
@@ -11,6 +13,7 @@ public sealed class UpdateEmployeeCommandHandler
     : IRequestHandler<UpdateEmployeeCommand, Result>
 {
     private readonly IEmployeeProfileRepository _employeeRepository;
+    private readonly IAuditTrail _audit;
     private readonly IUserRepository _userRepository;
     private readonly IDepartmentRepository _departmentRepository;
     private readonly IPositionRepository _positionRepository;
@@ -21,6 +24,7 @@ public sealed class UpdateEmployeeCommandHandler
         IUserRepository userRepository,
         IDepartmentRepository departmentRepository,
         IPositionRepository positionRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _employeeRepository = employeeRepository;
@@ -28,6 +32,7 @@ public sealed class UpdateEmployeeCommandHandler
         _departmentRepository = departmentRepository;
         _positionRepository = positionRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
     }
 
     public async Task<Result> Handle(
@@ -96,7 +101,11 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (user is null)
             return Result.Failure(CommonErrors.NotFound);
-
+        var oldValues = new
+        {
+            employee.EmployeeCode, employee.FullName, employee.Email,
+            employee.DepartmentId, employee.PositionId, employee.JoinedDate, employee.IsActive
+        };
         var employeeUpdateResult = employee.UpdateDetails(
             employeeCode,
             fullName,
@@ -137,7 +146,12 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (userUpdateResult.IsFailure)
             return userUpdateResult;
-
+        await _audit.RecordAsync(
+        AuditModule.HRM, AuditEntityType.Employee, employee.Id, AuditAction.Update,
+        $"Cập nhật nhân viên '{fullName}' (mã: {employeeCode}).",
+        oldValues,
+        new { EmployeeCode = employeeCode, FullName = fullName, Email = email, request.DepartmentId, request.PositionId, request.JoinedDate, request.IsActive },
+        cancellationToken: cancellationToken);
         await _userRepository.UpdateAsync(user, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

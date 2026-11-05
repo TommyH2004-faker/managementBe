@@ -450,6 +450,7 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
     var employeeIds = assignments
         .Select(a => a.EmployeeId)
+        .Concat(tasks.Select(t => t.ReporterId))
         .Distinct()
         .ToList();
 
@@ -673,7 +674,11 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
                 ReporterId = task.ReporterId,
 
-                ReporterName = string.Empty,
+                ReporterName = employeeLookup.TryGetValue(
+                    task.ReporterId,
+                    out var reporter)
+                    ? reporter.FullName
+                    : string.Empty,
 
                 IsArchived = task.IsArchived,
 

@@ -8,12 +8,14 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetAllTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
 [Route("api/v1")]
+[Authorize]
 public sealed class TaskController(IMediator mediator) : ApiController
 {
     // ============================================================

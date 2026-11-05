@@ -28,6 +28,7 @@ public class UserRepository : IUserRepository
     public async Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Users
+            .Include(u => u.EmployeeProfile)
             .Include(u => u.UserRoles)
             .ThenInclude(ur => ur.Role)
             .ThenInclude(r => r.RolePermissions)
@@ -52,6 +53,7 @@ public class UserRepository : IUserRepository
         username = username.Trim().ToLowerInvariant();
 
         return await _context.Users
+            .Include(u => u.EmployeeProfile)
             .Include(u => u.UserRoles)
             .ThenInclude(ur => ur.Role)
             .ThenInclude(r => r.RolePermissions)

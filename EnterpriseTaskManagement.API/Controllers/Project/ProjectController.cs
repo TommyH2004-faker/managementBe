@@ -16,6 +16,7 @@ using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetCountProjec
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberByProjectId;
 
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 
@@ -25,6 +26,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 /// Project management endpoints.
 /// </summary>
 [Route("api/v1/projects")]
+[Authorize]
 public sealed class ProjectController(IMediator mediator) : ApiController
 {
     /// <summary>GET /api/v1/projects — Danh sách project có phân trang + filter.</summary>
@@ -87,6 +89,97 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     {
         var result = await mediator.Send(
             new ChangeProjectStatusCommand(projectId, request.Action),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>PUT/PATCH /api/v1/projects/{projectId}/activate — Mở lại project đã hoàn tất hoặc đã hủy.</summary>
+    [HttpPut("{projectId:guid}/activate")]
+    [HttpPatch("{projectId:guid}/activate")]
+    public async Task<IActionResult> Reopen(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "reopen"),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>PUT/PATCH/POST /api/v1/projects/{projectId}/start — Bắt đầu project.</summary>
+    [HttpPut("{projectId:guid}/start")]
+    [HttpPatch("{projectId:guid}/start")]
+    [HttpPost("{projectId:guid}/start")]
+    public async Task<IActionResult> Start(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "start"),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>POST /api/v1/projects/{projectId}/hold — Tạm dừng project.</summary>
+    [HttpPost("{projectId:guid}/hold")]
+    public async Task<IActionResult> Hold(
+        Guid projectId,
+        [FromBody] StatusReasonRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "onhold", request?.Reason),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>POST /api/v1/projects/{projectId}/resume — Tiếp tục project.</summary>
+    [HttpPost("{projectId:guid}/resume")]
+    public async Task<IActionResult> Resume(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "resume"),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>POST /api/v1/projects/{projectId}/complete — Hoàn thành project.</summary>
+    [HttpPost("{projectId:guid}/complete")]
+    public async Task<IActionResult> Complete(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "complete"),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>POST /api/v1/projects/{projectId}/cancel — Hủy project.</summary>
+    [HttpPost("{projectId:guid}/cancel")]
+    public async Task<IActionResult> Cancel(
+        Guid projectId,
+        [FromBody] StatusReasonRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "cancel", request?.Reason),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>PUT/PATCH/POST /api/v1/projects/{projectId}/deactivate — Vô hiệu hóa project.</summary>
+    [HttpPut("{projectId:guid}/deactivate")]
+    [HttpPatch("{projectId:guid}/deactivate")]
+    [HttpPost("{projectId:guid}/deactivate")]
+    public async Task<IActionResult> Deactivate(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "deactivate"),
             cancellationToken);
         return HandleResult(result);
     }
@@ -213,6 +306,9 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
 /// <summary>Body cho PUT /api/v1/projects/{id}/status</summary>
 public sealed record ChangeStatusRequest(string Action);
+
+/// <summary>Body tùy chọn cho các thao tác cần lý do.</summary>
+public sealed record StatusReasonRequest(string? Reason = null);
 
 /// <summary>Body cho PUT /api/v1/projects/{id}</summary>
 public sealed record UpdateProjectRequest(

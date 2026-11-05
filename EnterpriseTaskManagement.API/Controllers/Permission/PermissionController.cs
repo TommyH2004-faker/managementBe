@@ -11,7 +11,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/permissions")]
 [ApiController]
-
+[Authorize]
 public class PermissionController : ApiController
 {
     private readonly IMediator _mediator;

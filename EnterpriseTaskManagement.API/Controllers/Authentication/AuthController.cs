@@ -19,6 +19,7 @@ using EnterpriseTaskManagement.Application.Features.Auth.Refresh;
 namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("auth")]
+[Authorize]
 public sealed class AuthController : ApiController
 {
     private const string RefreshTokenCookie = "refresh_token";
@@ -74,6 +75,7 @@ public sealed class AuthController : ApiController
     // ------------------------------------------------------------
 
     [HttpPost("login")]
+    [AllowAnonymous]
     public async Task<IActionResult> Login(
         [FromBody] LoginCommand command,
         CancellationToken cancellationToken)
@@ -265,6 +267,7 @@ public sealed class AuthController : ApiController
     }
 
     [HttpPost("register")]
+    [AllowAnonymous]
     public async Task<IActionResult> Register(
         [FromBody] CreateUserCommand command,
         CancellationToken cancellationToken)
@@ -274,6 +277,7 @@ public sealed class AuthController : ApiController
     }
 
     [HttpGet("verify-email")]
+    [AllowAnonymous]
     public async Task<IActionResult> VerifyEmail(
         [FromQuery] string email,
         [FromQuery] string code,
@@ -285,6 +289,7 @@ public sealed class AuthController : ApiController
     }
 
     [HttpPost("forgot-password")]
+    [AllowAnonymous]
     public async Task<IActionResult> ForgotPassword(
         [FromBody] ForgotPasswordCommand command,
         CancellationToken cancellationToken)

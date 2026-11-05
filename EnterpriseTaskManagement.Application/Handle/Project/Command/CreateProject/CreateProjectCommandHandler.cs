@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -5,6 +6,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.CreateProject;
@@ -15,15 +17,20 @@ public sealed class CreateProjectCommandHandler
     private readonly IProjectRepository _projectRepository;
     private readonly IKanbanBoardRepository _boardRepository;
     private readonly IUnitOfWork _unitOfWork;
-
+    private readonly IAuditTrail _audit;
+    private readonly IActivityTrail _activity;
     public CreateProjectCommandHandler(
         IProjectRepository projectRepository,
         IKanbanBoardRepository boardRepository,
+        IAuditTrail audit,
+        IActivityTrail activity,
         IUnitOfWork unitOfWork)
     {
         _projectRepository = projectRepository;
         _boardRepository = boardRepository;
         _unitOfWork = unitOfWork;
+        _audit = audit;
+        _activity = activity;
     }
 
     public async Task<Result<ProjectDetail>> Handle(
@@ -128,7 +135,14 @@ public sealed class CreateProjectCommandHandler
         await _boardRepository.AddAsync(
             board,
             cancellationToken);
-
+        await _audit.RecordAsync(
+        AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.Create,
+        $"Tạo dự án '{request.Name}' (mã: {request.Code}).",
+        newValues: new { project.Id, request.Code, request.Name, request.DepartmentId, request.ManagerId, MemberCount = request.MemberIds.Count, request.StartDate, request.EndDate, request.Priority },
+        cancellationToken: cancellationToken);
+        await _activity.RecordAsync(
+        ActivityType.ProjectCreated, project.Id, $"Đã tạo dự án '{request.Name}'",
+        cancellationToken: cancellationToken);
         // ============================================================
         // 6. Commit Project + Members + Board + Columns
         // ============================================================

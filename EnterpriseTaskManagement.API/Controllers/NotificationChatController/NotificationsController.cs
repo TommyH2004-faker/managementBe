@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkAllNotificationsReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkNotificationReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetNotificationsQuery;
+using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetSystemNotificationsQuery;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetUnreadCountQuery;
 using EnterpriseTaskManagement.Application.Features.Notifications;
 using MediatR;
@@ -65,4 +66,20 @@ public sealed class NotificationsController : ApiController
 
         return HandleResult(result);
     }
+    
+[HttpGet("system")]
+
+public async Task<IActionResult> GetSystemNotifications(
+    [FromQuery] string? kind = "general",
+    [FromQuery] int page = 1,
+    [FromQuery] int pageSize = 20,
+    CancellationToken cancellationToken = default)
+{
+    var result = await _mediator.Send(
+        new GetSystemNotificationsQuery(kind, page, pageSize),
+        cancellationToken);
+
+    return HandleResult(result);
+}
+
 }

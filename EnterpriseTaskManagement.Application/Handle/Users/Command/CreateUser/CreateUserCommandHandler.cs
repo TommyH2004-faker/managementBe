@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
 
@@ -16,6 +18,7 @@ public sealed class CreateUserCommandHandler
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEmailVerificationRepository _emailVerificationRepository;
     private readonly IRoleRepository _roleRepository;
+    private readonly IAuditTrail _audit;
     private readonly IUnitOfWork _unitOfWork;
 
     public CreateUserCommandHandler(
@@ -23,12 +26,14 @@ public sealed class CreateUserCommandHandler
         IPasswordHasher passwordHasher,
         IEmailVerificationRepository emailVerificationRepository,
         IRoleRepository roleRepository,
+        IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
         _emailVerificationRepository = emailVerificationRepository;
         _roleRepository = roleRepository;
+        _audit = audit;
         _unitOfWork = unitOfWork;
     }
 
@@ -220,7 +225,11 @@ public sealed class CreateUserCommandHandler
                 assignRoleResult.Error);
         }
 
-
+        await _audit.RecordAsync(
+        AuditModule.Security, AuditEntityType.User, user.Id, AuditAction.Create,
+        $"Tạo tài khoản '{user.Username.Value}' ({user.Email.Value}).",
+        newValues: new { user.Id, Username = user.Username.Value, Email = user.Email.Value, RoleId = roleId.Value },
+        cancellationToken: cancellationToken);
         await _userRepository.AddAsync(
             user,
             cancellationToken);

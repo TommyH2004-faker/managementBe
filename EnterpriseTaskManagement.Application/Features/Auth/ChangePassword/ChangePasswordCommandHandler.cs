@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
@@ -9,6 +11,7 @@ namespace EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
 public sealed class ChangePasswordCommandHandler
     : IRequestHandler<ChangePasswordCommand, Result>
 {
+    private readonly IAuditTrail _audit;
     private readonly IUserRepository _userRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPasswordHasher _passwordHasher;
@@ -18,12 +21,14 @@ public sealed class ChangePasswordCommandHandler
         IUserRepository userRepository,
         IUnitOfWork unitOfWork,
         IPasswordHasher passwordHasher,
+        IAuditTrail audit,
         ICurrentUser currentUser)
     {
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
         _passwordHasher = passwordHasher;
         _currentUser = currentUser;
+        _audit = audit;
     }
 
     public async Task<Result> Handle(
@@ -113,7 +118,10 @@ public sealed class ChangePasswordCommandHandler
         await _userRepository.UpdateAsync(
             user,
             cancellationToken);
-        
+        await _audit.RecordAsync(
+        AuditModule.Authentication, AuditEntityType.User, user.Id, AuditAction.ChangePassword,
+        $"Người dùng '{user.Username.Value}' đổi mật khẩu.",
+        cancellationToken: cancellationToken);
         // 11. Save database
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);

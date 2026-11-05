@@ -10,7 +10,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/employees")]
 [ApiController]
-
+[Authorize]
 public sealed class EmployeeController : ApiController
 {
     private readonly IMediator _mediator;

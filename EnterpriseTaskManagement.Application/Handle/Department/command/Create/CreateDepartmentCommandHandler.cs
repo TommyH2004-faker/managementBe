@@ -1,10 +1,18 @@
+
+using System.Text.Json;
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Features.Department.Commands.Create;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Entities.Audit;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
+
+// Thêm using namespace thực tế chứa ICurrentUser của project bạn.
 
 namespace EnterpriseTaskManagement.Application.Handle.Department.command.Create
 {
@@ -13,24 +21,30 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Create
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IDepartmentRepository _departmentRepository;
+        private readonly IAuditTrail _auditTrail;
+        private readonly ICurrentUser _currentUser;
+        private readonly ICurrentRequestContext _requestContext;
 
         public CreateDepartmentCommandHandler(
             IUnitOfWork unitOfWork,
-            IDepartmentRepository departmentRepository)
+            IDepartmentRepository departmentRepository,
+            IAuditTrail auditTrail,
+            ICurrentUser currentUser,
+            ICurrentRequestContext requestContext)
         {
             _unitOfWork = unitOfWork;
             _departmentRepository = departmentRepository;
+            _auditTrail = auditTrail;
+            _currentUser = currentUser;
+            _requestContext = requestContext;
         }
 
         public async Task<Result<DepartmentResponse>> Handle(
             CreateDepartmentCommand request,
             CancellationToken cancellationToken)
         {
-            // ✅ FIX: Thêm null cho excludeId (vì tạo mới nên không exclude gì)
             var codeExists = await _departmentRepository.ExistsByCodeAsync(
-                request.Code,
-                null, // ✅ FIX: excludeId = null
-                cancellationToken);
+                request.Code, null, cancellationToken);
 
             if (codeExists)
             {
@@ -38,11 +52,8 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Create
                     new Error("CodeAlreadyExists", "Mã phòng ban đã tồn tại"));
             }
 
-            // ✅ FIX: Thêm null cho excludeId
             var nameExists = await _departmentRepository.ExistsByNameAsync(
-                request.Name,
-                null, // ✅ FIX: excludeId = null
-                cancellationToken);
+                request.Name, null, cancellationToken);
 
             if (nameExists)
             {
@@ -50,21 +61,43 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Create
                     new Error("NameAlreadyExists", "Tên phòng ban đã tồn tại"));
             }
 
-            // Tạo entity
             var result = Domain.Entities.Organization.Department.Create(
                 request.Code,
                 request.Name,
                 request.Description,
-                request.IsActive
-                );
+                request.IsActive);
 
             if (result.IsFailure)
                 return Result.Failure<DepartmentResponse>(result.Error);
 
             var department = result.Value;
 
-            // ✅ FIX: Thay Add() thành AddAsync()
-            await _departmentRepository.AddAsync(department, cancellationToken);
+            // 1. Thêm phòng ban vào DbContext.
+            await _departmentRepository.AddAsync(
+                department, cancellationToken);
+
+            // 2. Chụp các giá trị mới để ghi lịch sử.
+            var newValues = JsonSerializer.Serialize(new
+            {
+                department.Id,
+                department.Code,
+                department.Name,
+                department.Description,
+                department.IsActive,
+                department.ManagerUserId
+            });
+
+            // 3. Tạo AuditLog.
+            await _auditTrail.RecordAsync(
+                AuditModule.HRM,
+                AuditEntityType.Department,
+                department.Id,
+                AuditAction.Create,
+                $"Tạo phòng ban '{department.Name}'",
+                newValues: newValues,
+                cancellationToken: cancellationToken);
+
+            // 5. Commit cả Department và AuditLog trong cùng lần lưu.
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(new DepartmentResponse(

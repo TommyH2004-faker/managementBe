@@ -313,6 +313,7 @@ public sealed class SendMessageCommandHandler
                 notification.Content,
                 request.ConversationId,
                 message.Id,
+                null,
                 UserId,
                 names.GetValueOrDefault(UserId),
                 notification.CreatedAt);

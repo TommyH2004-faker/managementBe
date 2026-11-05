@@ -4,22 +4,27 @@ using EnterpriseTaskManagement.Application.Repositories;
 using Microsoft.Extensions.Logging;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.ActivePosition;
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 
 namespace EnterpriseTaskManagement.Application.Handle.Position.Command.ActivePosition;
 public class ActivatePositionCommandHandler : IRequestHandler<ActivatePositionCommand, Result>
     {
         private readonly IPositionRepository _positionRepository;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IAuditTrail _audit;
         private readonly ILogger<ActivatePositionCommandHandler> _logger;
  
         public ActivatePositionCommandHandler(
             IPositionRepository positionRepository,
             IUnitOfWork unitOfWork,
+            IAuditTrail audit,
             ILogger<ActivatePositionCommandHandler> logger)
         {
             _positionRepository = positionRepository;
             _unitOfWork = unitOfWork;
             _logger = logger;
+            _audit = audit;
         }
  
         public async Task<Result> Handle(ActivatePositionCommand request, CancellationToken cancellationToken)
@@ -37,7 +42,11 @@ public class ActivatePositionCommandHandler : IRequestHandler<ActivatePositionCo
                 var activateResult = position.Activate();
                 if (activateResult.IsFailure)
                     return activateResult;
- 
+                await _audit.RecordAsync(
+                AuditModule.HRM, AuditEntityType.Position, position.Id, AuditAction.ChangeStatus,
+                $"Kích hoạt chức vụ '{position.Name}'.",
+                new { IsActive = false }, new { IsActive = true },
+                cancellationToken: cancellationToken);
                 _positionRepository.Update(position);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
  

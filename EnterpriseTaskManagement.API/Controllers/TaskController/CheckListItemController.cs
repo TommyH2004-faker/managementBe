@@ -8,12 +8,14 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Co
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Queries.GetAllCheckListItem;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Queries.GetCheckListItemById;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
 [Route("api/v1")]
+[Authorize]
 public sealed class ChecklistItemController : ApiController
 {
     private readonly IMediator mediator;
@@ -172,4 +174,3 @@ public sealed record UpdateChecklistItemRequest(
 
 public sealed record ChangeChecklistItemOrderRequest(
     int OrderIndex);
-

@@ -5,12 +5,14 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Comman
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.UpdateCheckList;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Queries.GetCheckList;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
 [Route("api/v1")]
+[Authorize]
 public sealed class ChecklistController : ApiController
 {
     private readonly IMediator mediator ;

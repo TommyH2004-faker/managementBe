@@ -1,22 +1,30 @@
-
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.ReopenCheckList;
+
 public sealed class ReopenChecklistHandler
     : IRequestHandler<ReopenChecklistCommand, Result>
 {
     private readonly IChecklistRepository _checklistRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail _auditTrail;
+    private readonly IActivityTrail _activityTrail;
 
     public ReopenChecklistHandler(
         IChecklistRepository checklistRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAuditTrail auditTrail,
+        IActivityTrail activityTrail)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
+        _auditTrail = auditTrail;
+        _activityTrail = activityTrail;
     }
 
     public async Task<Result> Handle(
@@ -28,15 +36,45 @@ public sealed class ReopenChecklistHandler
             cancellationToken);
 
         if (checklist is null)
+        {
             return Result.Failure(CommonErrors.NotFound);
+        }
 
         var result = checklist.Reopen();
 
         if (result.IsFailure)
+        {
             return result;
+        }
 
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
+        var description = $"Checklist {checklist.Id} was reopened.";
+
+        await _auditTrail.RecordAsync(
+            module: AuditModule.ProjectManagement,
+            entityType: AuditEntityType.Task,
+            entityId: checklist.TaskId,
+            action: AuditAction.ChangeStatus,
+            description: description,
+            oldValues: new
+            {
+                ChecklistId = checklist.Id,
+                Status = "Completed"
+            },
+            newValues: new
+            {
+                ChecklistId = checklist.Id,
+                Status = "Incomplete"
+            },
+            cancellationToken: cancellationToken);
+
+        await _activityTrail.RecordAsync(
+            activityType: ActivityType.ChecklistChanged,
+            entityId: checklist.TaskId,
+            title: "Checklist reopened",
+            description: description,
+            cancellationToken: cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
     }

@@ -1,11 +1,13 @@
 using EnterpriseTaskManagement.Application.Handle.Tasks.ActivityTask.Queries.GetTaskActivities;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
 [ApiController]
 [Route("api/v1")]
+[Authorize]
 public sealed class TaskActivityController : ApiController
 {
     private readonly IMediator _mediator;

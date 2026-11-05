@@ -11,11 +11,14 @@ public sealed class GetTaskDetailQueryHandler
     : IRequestHandler<GetTaskDetailQuery, Result<TaskDetailResponse>>
 {
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IUserRepository _userRepository;
 
     public GetTaskDetailQueryHandler(
-        ITaskItemRepository taskItemRepository)
+        ITaskItemRepository taskItemRepository,
+        IUserRepository userRepository)
     {
         _taskItemRepository = taskItemRepository;
+        _userRepository = userRepository;
     }
 
     public async Task<Result<TaskDetailResponse>> Handle(
@@ -37,6 +40,10 @@ public sealed class GetTaskDetailQueryHandler
             return Result.Failure<TaskDetailResponse>(
                 CommonErrors.NotFound);
         }
+
+        var reporter = await _userRepository.GetByIdAsync(
+            task.ReporterId,
+            cancellationToken);
 
         var response = new TaskDetailResponse
         {
@@ -63,6 +70,8 @@ public sealed class GetTaskDetailQueryHandler
             Status = task.Status,
 
             ReporterId = task.ReporterId,
+
+            ReporterName = reporter?.FullName ?? string.Empty,
 
             Position = task.Position,
 
