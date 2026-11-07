@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+﻿using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -42,7 +42,16 @@ public sealed class CreateDirectCommandHandler
         var existing = await Chats.GetDirectAsync(directKey, true, cancellationToken);
 
         if (existing is not null)
+        {
+            var mine = existing.Members.FirstOrDefault(m => m.UserId == UserId);
+            if (mine is { IsHidden: true })
+            {
+                mine.Unhide();
+                await UnitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
             return Result.Success(await ToDetailAsync(existing, UserId, cancellationToken));
+        }
 
         var created = Conversation.CreateDirect(UserId, request.TargetUserId);
         if (created.IsFailure)

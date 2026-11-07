@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+﻿using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -28,6 +28,7 @@ public sealed class GetConversationsQueryHandler
         var conversations = await Chats.ListConversationsAsync(
             UserId,
             request.Search,
+            request.Scope,
             cancellationToken);
 
         return Result.Success<IReadOnlyList<ConversationListItem>>(conversations);

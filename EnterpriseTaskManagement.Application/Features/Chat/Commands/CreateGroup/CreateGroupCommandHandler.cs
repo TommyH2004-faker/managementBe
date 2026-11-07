@@ -15,17 +15,20 @@ public sealed class CreateGroupCommandHandler
 {
     private readonly IProjectRepository _projects;
     private readonly IDepartmentRepository _departments;
+    private readonly IChatNotifier _notifier;
 
     public CreateGroupCommandHandler(
         IChatRepository chats,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IProjectRepository projects,
-        IDepartmentRepository departments)
+        IDepartmentRepository departments,
+        IChatNotifier notifier)
         : base(chats, currentUser, unitOfWork)
     {
         _projects = projects;
         _departments = departments;
+        _notifier = notifier;
     }
 
     public async Task<Result<ConversationDetail>> Handle(
@@ -83,6 +86,12 @@ public sealed class CreateGroupCommandHandler
 
         await Chats.AddConversationAsync(created.Value, cancellationToken);
         await UnitOfWork.SaveChangesAsync(cancellationToken);
+
+        var allMembers = created.Value.Members
+            .Where(m => m.IsActive)
+            .Select(m => m.UserId)
+            .ToList();
+        await _notifier.ConversationUpdatedAsync(created.Value.Id, allMembers, "member_added", cancellationToken);
 
         return Result.Success(await ToDetailAsync(created.Value, UserId, cancellationToken));
     }

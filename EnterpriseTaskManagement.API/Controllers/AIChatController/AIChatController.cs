@@ -1,0 +1,120 @@
+using EnterpriseTaskManagement.Application.Features.AIChat.Commands.CreateConversation;
+using EnterpriseTaskManagement.Application.Features.AIChat.Commands.DeleteConversation;
+using EnterpriseTaskManagement.Application.Features.AIChat.Commands.SendMessage;
+using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetConversations;
+using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetMessages;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EnterpriseTaskManagement.API.Controllers.AIChatController;
+
+/// <summary>
+/// Controller quản lý AI Chatbot conversations và messages.
+/// Prefix: /api/v1/ai-chat
+/// </summary>
+[ApiController]
+[Route("ai-chat")]
+[Authorize]
+public sealed class AIChatController(IMediator mediator) : ApiController
+{
+    // ============================================================
+    // CONVERSATIONS
+    // ============================================================
+
+    /// <summary>
+    /// Tạo hội thoại mới.
+    /// POST /api/v1/ai-chat/conversations
+    /// </summary>
+    [HttpPost("conversations")]
+    public async Task<IActionResult> CreateConversation(
+        [FromBody] AIChatCreateConversationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new CreateConversationCommand(request.Title);
+
+        var result = await mediator.Send(command, cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Lấy danh sách hội thoại của user hiện tại.
+    /// GET /api/v1/ai-chat/conversations
+    /// </summary>
+    [HttpGet("conversations")]
+    public async Task<IActionResult> GetConversations(
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new GetConversationsQuery(),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Lấy lịch sử tin nhắn của hội thoại.
+    /// GET /api/v1/ai-chat/conversations/{conversationId}/messages
+    /// </summary>
+    [HttpGet("conversations/{conversationId:guid}/messages")]
+    public async Task<IActionResult> GetMessages(
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new GetMessagesQuery(conversationId),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Gửi câu hỏi vào hội thoại và nhận câu trả lời AI.
+    /// POST /api/v1/ai-chat/conversations/{conversationId}/messages
+    /// </summary>
+    [HttpPost("conversations/{conversationId:guid}/messages")]
+    public async Task<IActionResult> SendMessage(
+        Guid conversationId,
+        [FromBody] AIChatSendMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new SendMessageCommand(
+            conversationId,
+            request.Message,
+            request.IncludeSources);
+
+        var result = await mediator.Send(command, cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Xóa (ẩn) hội thoại.
+    /// DELETE /api/v1/ai-chat/conversations/{conversationId}
+    /// </summary>
+    [HttpDelete("conversations/{conversationId:guid}")]
+    public async Task<IActionResult> DeleteConversation(
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new DeleteConversationCommand(conversationId),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+}
+
+// ============================================================
+// REQUEST DTOs (Controller-level)
+// ============================================================
+
+/// <summary>Request tạo hội thoại mới.</summary>
+public sealed record AIChatCreateConversationRequest(string? Title);
+
+/// <summary>Request gửi câu hỏi.</summary>
+public sealed record AIChatSendMessageRequest(
+    string Message,
+    bool IncludeSources = true);
+

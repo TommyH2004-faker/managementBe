@@ -178,3 +178,14 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\Fluent
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\FluentValidation.DependencyInjectionExtensions.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\CloudinaryDotNet.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\Newtonsoft.Json.dll
+d:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\Pgvector.dll
+d:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\bin\Debug\net8.0\Pgvector.EntityFrameworkCore.dll
+d:\EnterpriseTaskManagement\EnterpriseTaskManagement.API\obj\Debug\net8.0\EFCoreNpgsqlPgvector.cs
+C:\Temp\be_build\appsettings.Development.json
+C:\Temp\be_build\appsettings.json
+C:\Temp\be_build\EnterpriseTaskManagement.API.staticwebassets.endpoints.json
+C:\Temp\be_build\EnterpriseTaskManagement.API.exe
+C:\Temp\be_build\EnterpriseTaskManagement.API.deps.json
+C:\Temp\be_build\EnterpriseTaskManagement.API.runtimeconfig.json
+C:\Temp\be_build\EnterpriseTaskManagement.API.dll
+C:\Temp\be_build\EnterpriseTaskManagement.API.pdb

@@ -14,3 +14,6 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\refint\EnterpriseTaskManagement.Application.dll
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\EnterpriseTaskManagement.Application.pdb
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Application\obj\Debug\net8.0\ref\EnterpriseTaskManagement.Application.dll
+C:\Temp\be_build\EnterpriseTaskManagement.Application.deps.json
+C:\Temp\be_build\EnterpriseTaskManagement.Application.dll
+C:\Temp\be_build\EnterpriseTaskManagement.Application.pdb

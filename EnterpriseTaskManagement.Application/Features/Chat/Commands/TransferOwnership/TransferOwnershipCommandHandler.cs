@@ -14,14 +14,18 @@ public sealed class TransferOwnershipCommandHandler
       IRequestHandler<TransferOwnershipCommand, Result>
 {
     private readonly IAuditTrail _audit;
+    private readonly IChatNotifier _notifier;
+
     public TransferOwnershipCommandHandler(
         IChatRepository chats,
         IAuditTrail audit,
         ICurrentUser currentUser,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IChatNotifier notifier)
         : base(chats, currentUser, unitOfWork)
     {
         _audit = audit;
+        _notifier = notifier;
     }
 
     public async Task<Result> Handle(
@@ -48,7 +52,20 @@ public sealed class TransferOwnershipCommandHandler
     newValues: new { request.NewOwnerUserId },
     affectedUserId: request.NewOwnerUserId,
     cancellationToken: cancellationToken);
+        var systemItem = await AddSystemMessageAsync(
+            conversation,
+            $"{await DisplayNameAsync(UserId, cancellationToken)} đã chuyển quyền Người tạo cho {await DisplayNameAsync(request.NewOwnerUserId, cancellationToken)}",
+            cancellationToken);
+
         await UnitOfWork.SaveChangesAsync(cancellationToken);
+
+        var activeUserIds = conversation.Members
+            .Where(m => m.IsActive)
+            .Select(m => m.UserId)
+            .ToList();
+        await _notifier.ConversationUpdatedAsync(conversation.Id, activeUserIds, "owner_transferred", cancellationToken);
+        await BroadcastSystemMessageAsync(_notifier, conversation.Id, systemItem, cancellationToken);
+
         return Result.Success();
     }
 }

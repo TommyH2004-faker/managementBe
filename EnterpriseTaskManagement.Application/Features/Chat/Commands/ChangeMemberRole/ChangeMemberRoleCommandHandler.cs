@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+﻿using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -14,15 +14,18 @@ public sealed class ChangeMemberRoleCommandHandler
       IRequestHandler<ChangeMemberRoleCommand, Result>
 {
     private readonly IAuditTrail _audit;
+    private readonly IChatNotifier _notifier;
+
     public ChangeMemberRoleCommandHandler(
         IChatRepository chats,
         ICurrentUser currentUser,
         IAuditTrail audit,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IChatNotifier notifier)
         : base(chats, currentUser, unitOfWork)
     {
         _audit = audit;
-
+        _notifier = notifier;
     }
 
     public async Task<Result> Handle(
@@ -50,7 +53,24 @@ public sealed class ChangeMemberRoleCommandHandler
     newValues: new { request.Role },
     affectedUserId: request.UserId,
     cancellationToken: cancellationToken);
+        var actorName = await DisplayNameAsync(UserId, cancellationToken);
+        var targetName = await DisplayNameAsync(request.UserId, cancellationToken);
+        var systemItem = await AddSystemMessageAsync(
+            conversation,
+            request.Role == EnterpriseTaskManagement.Domain.Enums.CommunicationEnum.ConversationMemberRole.Administrator
+                ? $"{actorName} đã đặt {targetName} làm quản trị viên"
+                : $"{actorName} đã hạ {targetName} xuống thành viên",
+            cancellationToken);
+
         await UnitOfWork.SaveChangesAsync(cancellationToken);
+
+        var activeUserIds = conversation.Members
+            .Where(m => m.IsActive)
+            .Select(m => m.UserId)
+            .ToList();
+        await _notifier.ConversationUpdatedAsync(conversation.Id, activeUserIds, "role_changed", cancellationToken);
+        await BroadcastSystemMessageAsync(_notifier, conversation.Id, systemItem, cancellationToken);
+
         return Result.Success();
     }
 }

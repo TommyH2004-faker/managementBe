@@ -5,7 +5,8 @@ namespace EnterpriseTaskManagement.Application.Repositories;
 
 public interface IChatRepository
 {
-    Task<List<ConversationListItem>> ListConversationsAsync(Guid userId, string? search, CancellationToken cancellationToken);
+    Task<List<ConversationListItem>> ListConversationsAsync(Guid userId, string? search, string? scope, CancellationToken cancellationToken);
+    Task<List<Guid>> UnhideMembersAsync(Guid conversationId, CancellationToken cancellationToken);
     Task<Conversation?> GetConversationAsync(Guid conversationId, bool tracking, CancellationToken cancellationToken);
     Task<Conversation?> GetDirectAsync(string directKey, bool tracking, CancellationToken cancellationToken);
     Task<string?> GetOtherMemberNameAsync(Guid conversationId, Guid userId, CancellationToken cancellationToken);
@@ -19,6 +20,7 @@ public interface IChatRepository
     Task<bool> ReplyExistsInConversationAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken);
     Task<List<EmployeeSearchItem>> SearchEmployeesAsync(Guid currentUserId, string? search, Guid? departmentId, CancellationToken cancellationToken);
     Task AddConversationAsync(Conversation conversation, CancellationToken cancellationToken);
+    Task AddMemberAsync(ConversationMember member, CancellationToken cancellationToken);
     Task AddMessageAsync(Message message, CancellationToken cancellationToken);
     Task<MessageReaction?> GetReactionAsync(
     Guid messageId,

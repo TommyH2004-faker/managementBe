@@ -20,6 +20,9 @@ public static class ChatErrors
     public static readonly Error InvalidName =
         new("Chat.InvalidName", "Tên cuộc hội thoại không hợp lệ.", ErrorType.Validation);
 
+    public static readonly Error DescriptionTooLong =
+        new("Chat.DescriptionTooLong", "Mô tả cuộc trò chuyện vượt quá độ dài cho phép.", ErrorType.Validation);
+
     public static readonly Error InvalidMembers =
         new("Chat.InvalidMembers", "Danh sách thành viên không hợp lệ.", ErrorType.Validation);
 
@@ -52,16 +55,16 @@ public static class ChatErrors
         new("Chat.NotMember", "Bạn không phải thành viên của cuộc hội thoại này.", ErrorType.Forbidden);
 
     public static readonly Error NotManager =
-        new("Chat.NotManager", "Chỉ Owner hoặc Administrator được thực hiện thao tác này.", ErrorType.Forbidden);
+        new("Chat.NotManager", "Chỉ Người tạo hoặc Quản trị viên được thực hiện thao tác này.", ErrorType.Forbidden);
 
     public static readonly Error OnlyOwner =
-        new("Chat.OnlyOwner", "Chỉ Owner được thực hiện thao tác này.", ErrorType.Forbidden);
+        new("Chat.OnlyOwner", "Chỉ Người tạo được thực hiện thao tác này.", ErrorType.Forbidden);
 
     public static readonly Error InsufficientRole =
         new("Chat.InsufficientRole", "Bạn không đủ quyền với thành viên này.", ErrorType.Forbidden);
 
     public static readonly Error CannotModifyOwner =
-        new("Chat.CannotModifyOwner", "Không thể xóa hoặc đổi vai trò của Owner (hãy chuyển quyền Owner).", ErrorType.Forbidden);
+        new("Chat.CannotModifyOwner", "Không thể xóa hoặc đổi vai trò của Người tạo (hãy chuyển quyền Người tạo).", ErrorType.Forbidden);
 
     public static readonly Error MessageNotOwned =
         new("Chat.MessageNotOwned", "Bạn không có quyền sửa/xóa tin nhắn này.", ErrorType.Forbidden);

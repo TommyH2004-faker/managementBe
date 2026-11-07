@@ -13,12 +13,18 @@ public sealed class ChatHub : Hub
     private readonly IMediator _mediator;
     private readonly IChatRepository _chats;
     private readonly ICurrentUser _currentUser;
+    private readonly IChatConnectionTracker _tracker;
 
-    public ChatHub(IMediator mediator, IChatRepository chats, ICurrentUser currentUser)
+    public ChatHub(
+        IMediator mediator,
+        IChatRepository chats,
+        ICurrentUser currentUser,
+        IChatConnectionTracker tracker)
     {
         _mediator = mediator;
         _chats = chats;
         _currentUser = currentUser;
+        _tracker = tracker;
     }
 
     public static string UserGroup(Guid userId) => $"user:{userId}";
@@ -27,8 +33,20 @@ public sealed class ChatHub : Hub
     public override async Task OnConnectedAsync()
     {
         if (_currentUser.UserId is Guid userId && userId != Guid.Empty)
+        {
+            _tracker.Add(userId, Context.ConnectionId);
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
+        }
         await base.OnConnectedAsync();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (_currentUser.UserId is Guid userId && userId != Guid.Empty)
+        {
+            _tracker.Remove(userId, Context.ConnectionId);
+        }
+        await base.OnDisconnectedAsync(exception);
     }
 
     public async Task JoinConversation(Guid conversationId)

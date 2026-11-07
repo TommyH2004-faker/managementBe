@@ -1,4 +1,4 @@
-
+﻿
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -11,12 +11,16 @@ public sealed class HideConversationCommandHandler
     : ChatHandlerBase,
       IRequestHandler<HideConversationCommand, Result>
 {
+    private readonly IChatNotifier _notifier;
+
     public HideConversationCommandHandler(
         IChatRepository chats,
         ICurrentUser currentUser,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IChatNotifier notifier)
         : base(chats, currentUser, unitOfWork)
     {
+        _notifier = notifier;
     }
 
     public async Task<Result> Handle(
@@ -41,6 +45,11 @@ public sealed class HideConversationCommandHandler
         member.Hide();
 
         await UnitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _notifier.ConversationUpdatedAsync(
+            UserId,
+            new { conversationId = request.ConversationId, reason = "hidden" },
+            cancellationToken);
 
         return Result.Success();
     }

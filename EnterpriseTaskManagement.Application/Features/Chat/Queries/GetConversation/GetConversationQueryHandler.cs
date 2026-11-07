@@ -1,4 +1,4 @@
-
+﻿
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -56,19 +56,24 @@ public sealed class GetConversationQueryHandler
                 ChatErrors.NotMember);
         }
 
-        // 5. Không cho mở hội thoại đã bị ẩn
-        if (member.IsHidden)
+        // 5. Cho phép mở hội thoại đã lưu trữ / giải tán (FE hiển thị thanh khôi phục)
+        if (conversation.IsArchived && !conversation.IsOwner(UserId))
         {
             return Result.Failure<ConversationDetail>(
                 ChatErrors.ConversationNotFound);
         }
 
         // 6. Trả về thông tin hội thoại
-        return Result.Success(
-            await ToDetailAsync(
-                conversation,
-                UserId,
-                cancellationToken));
+        var detail = await ToDetailAsync(
+            conversation,
+            UserId,
+            cancellationToken);
+
+        return Result.Success(detail with
+        {
+            IsHidden = member.IsHidden,
+            IsArchived = conversation.IsArchived
+        });
     }
 }
 

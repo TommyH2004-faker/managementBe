@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
+﻿using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
 
 namespace EnterpriseTaskManagement.Application.Features.Chat;
 
@@ -11,4 +11,11 @@ public sealed record ConversationDetail(
     string? Description,
     string? AvatarUrl,
     DateTime LastActivityAt,
-    IReadOnlyList<ConversationMemberDetail> Members);
+    IReadOnlyList<ConversationMemberDetail> Members)
+{
+    /// <summary>Tôi đã lưu trữ (ẩn) hội thoại này.</summary>
+    public bool IsHidden { get; init; }
+
+    /// <summary>Nhóm đã bị giải tán (Owner có thể khôi phục).</summary>
+    public bool IsArchived { get; init; }
+}

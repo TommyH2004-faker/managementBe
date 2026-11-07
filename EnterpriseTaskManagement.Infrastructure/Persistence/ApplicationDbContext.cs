@@ -12,6 +12,7 @@ using EnterpriseTaskManagement.Domain.Entities.Kanban;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Entities.AI;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Domain.Common.Interfaces;
 using MediatR;
@@ -94,6 +95,12 @@ public class ApplicationDbContext : DbContext
     public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
     public DbSet<TaskWatcher> TaskWatchers => Set<TaskWatcher>();
     public DbSet<WorkLog> WorkLogs => Set<WorkLog>();
+
+    // ============ AI Chatbot DbSets ============
+    public DbSet<AIConversation> AIConversations => Set<AIConversation>();
+    public DbSet<AIChatMessage> AIChatMessages => Set<AIChatMessage>();
+    public DbSet<AIKnowledgeChunk> AIKnowledgeChunks => Set<AIKnowledgeChunk>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -151,13 +158,20 @@ public class ApplicationDbContext : DbContext
             var userId = _currentUser.UserId;
             foreach (var entry in ChangeTracker.Entries<IAuditable>())
             {
+                var auditable = (AuditableEntity)entry.Entity;
                 if (entry.State == EntityState.Added)
                 {
-                    ((AuditableEntity)entry.Entity).MarkCreated(userId);
+                    auditable.MarkCreated(userId);
+
+                    // Fallback an toàn cho background jobs nếu CreatedBy là bắt buộc nhưng không có người dùng hiện tại
+                    if ((!auditable.CreatedBy.HasValue || auditable.CreatedBy == Guid.Empty) && entry.Entity is Notification)
+                    {
+                        auditable.MarkCreated(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+                    }
                 }
                 else if (entry.State == EntityState.Modified)
                 {
-                    ((AuditableEntity)entry.Entity).MarkUpdated(userId);
+                    auditable.MarkUpdated(userId);
                 }
             }
 

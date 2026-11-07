@@ -1,7 +1,8 @@
-using EnterpriseTaskManagement.Application.Features.Chat;
+﻿using EnterpriseTaskManagement.Application.Features.Chat;
 using EnterpriseTaskManagement.Application.Features.Chat.Commands.UploadAttachment;
 using EnterpriseTaskManagement.Application.Features.Chat.Queries.DownloadAttachmentQuery;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.HideConversation;
+using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.UnhideConversation;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -18,8 +19,16 @@ public sealed class ConversationController : ApiController
     public ConversationController(IMediator mediator) => _mediator = mediator;
 
     [HttpGet]
-    public Task<IActionResult> List([FromQuery] string? search, CancellationToken cancellationToken)
-        => Dispatch(new GetConversationsQuery(search), cancellationToken);
+    public Task<IActionResult> List(
+        [FromQuery] string? search,
+        [FromQuery] string? scope,
+        CancellationToken cancellationToken)
+        => Dispatch(new GetConversationsQuery(search, scope), cancellationToken);
+
+    /// <summary>Bỏ lưu trữ hội thoại (đưa lại danh sách chính của riêng tôi).</summary>
+    [HttpPost("{conversationId:guid}/unhide")]
+    public Task<IActionResult> Unhide(Guid conversationId, CancellationToken cancellationToken)
+        => Dispatch(new UnhideConversationCommand(conversationId), cancellationToken);
 
     [HttpGet("{conversationId:guid}")]
     public Task<IActionResult> Get(Guid conversationId, CancellationToken cancellationToken)

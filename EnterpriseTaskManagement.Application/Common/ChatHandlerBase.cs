@@ -1,4 +1,4 @@
-
+﻿
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Chat;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Queries.GetMessageQuery;
@@ -96,7 +96,49 @@ public abstract class ChatHandlerBase
             message.EditedAt,
             message.IsDeleted,
             null,
-            Array.Empty<MessageReactionItem>());
+            Array.Empty<MessageReactionItem>())
+        {
+            ConversationId = message.ConversationId
+        };
+
+    /// <summary>Tên hiển thị của một người dùng (dùng cho tin hệ thống).</summary>
+    protected async Task<string> DisplayNameAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var names = await Chats.GetUserNamesAsync(new[] { userId }, cancellationToken);
+        return names.TryGetValue(userId, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name
+            : "Thành viên";
+    }
+
+    /// <summary>
+    /// Tạo tin hệ thống (chưa SaveChanges). Gọi BroadcastSystemMessageAsync sau khi lưu.
+    /// </summary>
+    protected async Task<MessageListItem?> AddSystemMessageAsync(
+        Conversation conversation,
+        string content,
+        CancellationToken cancellationToken)
+    {
+        var created = Message.CreateSystem(conversation.Id, UserId, content);
+        if (created.IsFailure)
+            return null;
+
+        conversation.RecordMessage(created.Value.Id, created.Value.SentAt);
+        await Chats.AddMessageAsync(created.Value, cancellationToken);
+
+        return ToMessageItem(created.Value) with
+        {
+            SenderName = await DisplayNameAsync(UserId, cancellationToken)
+        };
+    }
+
+    protected static Task BroadcastSystemMessageAsync(
+        IChatNotifier notifier,
+        Guid conversationId,
+        MessageListItem? item,
+        CancellationToken cancellationToken)
+        => item is null
+            ? Task.CompletedTask
+            : notifier.MessageReceivedAsync(conversationId, item, cancellationToken);
 
     protected static Result<T> InvalidUser<T>()
         => Result.Failure<T>(ChatErrors.InvalidUser);

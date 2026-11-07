@@ -3,6 +3,7 @@ using EnterpriseTaskManagement.Application.Features.Chat.Commands.UploadAttachme
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Queries.GetMessageQuery;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Communication;
+using EnterpriseTaskManagement.Domain.Enums.CommunicationEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -15,49 +16,152 @@ public sealed class ChatRepository : IChatRepository
 
     public ChatRepository(ApplicationDbContext db) => _db = db;
 
-    public async Task<List<ConversationListItem>> ListConversationsAsync(Guid userId, string? search, CancellationToken cancellationToken)
+    public async Task<List<ConversationListItem>> ListConversationsAsync(Guid userId, string? search, string? scope, CancellationToken cancellationToken)
     {
+        var mode = (scope ?? "active").Trim().ToLowerInvariant();
+
         var query = from member in _db.ConversationMembers.AsNoTracking()
                     join conversation in _db.Conversations.AsNoTracking()
                         on member.ConversationId equals conversation.Id
-                    where member.UserId == userId 
-                    && member.IsActive 
-                    &&!conversation.IsArchived 
-                    && !member.IsHidden
-                    && !conversation.IsDeleted
+                    where member.UserId == userId
+                        && member.IsActive
+                        && !conversation.IsDeleted
                     select new { member, conversation };
 
-        if (!string.IsNullOrWhiteSpace(search))
+        query = mode switch
         {
-            var value = search.Trim().ToLower();
-            query = query.Where(x => x.conversation.Name.ToLower().Contains(value));
-        }
+            // Lưu trữ cá nhân: chỉ mình tôi ẩn, nhóm vẫn hoạt động
+            "archived" => query.Where(x => x.member.IsHidden && !x.conversation.IsArchived),
+            // Nhóm đã giải tán: chỉ Owner thấy để khôi phục
+            "dissolved" => query.Where(x => x.conversation.IsArchived && x.member.Role == ConversationMemberRole.Owner),
+            _ => query.Where(x => !x.member.IsHidden && !x.conversation.IsArchived)
+        };
 
         var rows = await query
             .OrderByDescending(x => x.member.IsPinned)
             .ThenByDescending(x => x.conversation.LastActivityAt)
             .ToListAsync(cancellationToken);
 
+        if (rows.Count == 0)
+            return new List<ConversationListItem>();
+
+        var conversationIds = rows.Select(x => x.conversation.Id).ToList();
+
+        // Tin cuối
+        var lastIds = rows
+            .Where(x => x.conversation.LastMessageId != null)
+            .Select(x => x.conversation.LastMessageId!.Value)
+            .ToList();
+
+        var lastMessages = (await _db.Messages.AsNoTracking()
+                .Where(x => lastIds.Contains(x.Id))
+                .Select(x => new LastMessageItem(x.Id, x.SenderId, x.DeletedAt == null ? x.Content : null, x.SentAt, x.DeletedAt != null))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(x => x.Id);
+
+        // Chưa đọc (bỏ tin hệ thống)
+        var unreadMap = (await (from message in _db.Messages.AsNoTracking()
+                                join member in _db.ConversationMembers.AsNoTracking()
+                                    on message.ConversationId equals member.ConversationId
+                                where member.UserId == userId
+                                    && conversationIds.Contains(message.ConversationId)
+                                    && message.SentAt > (member.LastReadAt ?? member.JoinedAt)
+                                    && message.SenderId != userId
+                                    && message.DeletedAt == null
+                                    && message.MessageType != MessageType.System
+                                group message by message.ConversationId into g
+                                select new { ConversationId = g.Key, Count = g.Count() })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(x => x.ConversationId, x => x.Count);
+
+        // Số thành viên
+        var memberCountMap = (await _db.ConversationMembers.AsNoTracking()
+                .Where(x => conversationIds.Contains(x.ConversationId) && x.IsActive)
+                .GroupBy(x => x.ConversationId)
+                .Select(g => new { ConversationId = g.Key, Count = g.Count() })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(x => x.ConversationId, x => x.Count);
+
+        // Tên người còn lại của chat riêng
+        var directIds = rows
+            .Where(x => x.conversation.ConversationType == ConversationType.Direct)
+            .Select(x => x.conversation.Id)
+            .ToList();
+
+        var otherNameMap = new Dictionary<Guid, string>();
+        if (directIds.Count > 0)
+        {
+            var others = await (from member in _db.ConversationMembers.AsNoTracking()
+                                join user in _db.Users.AsNoTracking()
+                                    on member.UserId equals user.Id
+                                join employeeProfile in _db.EmployeeProfiles.AsNoTracking()
+                                    on user.Id equals employeeProfile.UserId into employeeProfiles
+                                from employeeProfile in employeeProfiles.DefaultIfEmpty()
+                                where directIds.Contains(member.ConversationId)
+                                    && member.UserId != userId
+                                    && member.IsActive
+                                select new
+                                {
+                                    member.ConversationId,
+                                    Name = employeeProfile != null
+                                        && employeeProfile.FullName != null
+                                        && employeeProfile.FullName.Trim() != ""
+                                            ? employeeProfile.FullName
+                                            : ((user.FirstName ?? "") + " " + (user.LastName ?? "")).Trim()
+                                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var group in others.GroupBy(x => x.ConversationId))
+                otherNameMap[group.Key] = group.First().Name;
+        }
+
         var result = new List<ConversationListItem>(rows.Count);
         foreach (var row in rows)
         {
-            var threshold = row.member.LastReadAt ?? row.member.JoinedAt;
-            var last = await _db.Messages.AsNoTracking()
-                .Where(x => x.Id == row.conversation.LastMessageId)
-                .Select(x => new LastMessageItem(x.Id, x.SenderId, x.DeletedAt == null ? x.Content : null, x.SentAt, x.DeletedAt != null))
-                .FirstOrDefaultAsync(cancellationToken);
-            var unread = await _db.Messages.AsNoTracking().CountAsync(x =>
-                x.ConversationId == row.conversation.Id && x.SentAt > threshold &&
-                x.SenderId != userId && x.DeletedAt == null, cancellationToken);
-            var memberCount = await _db.ConversationMembers.AsNoTracking().CountAsync(x => x.ConversationId == row.conversation.Id && x.IsActive, cancellationToken);
-            var name = row.conversation.IsDirect
-                ? await GetOtherMemberNameAsync(row.conversation.Id, userId, cancellationToken) ?? row.conversation.Name
-                : row.conversation.Name;
-            result.Add(new ConversationListItem(row.conversation.Id, name, (int)row.conversation.ConversationType,
-                row.conversation.ProjectId, row.conversation.DepartmentId, row.conversation.AvatarUrl,
-                row.conversation.LastActivityAt, row.member.IsPinned, row.member.IsMuted, memberCount, unread, last));
+            var conversation = row.conversation;
+            var name = conversation.ConversationType == ConversationType.Direct
+                ? otherNameMap.GetValueOrDefault(conversation.Id) ?? conversation.Name
+                : conversation.Name;
+
+            if (!string.IsNullOrWhiteSpace(search) &&
+                (name ?? string.Empty).IndexOf(search.Trim(), StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                continue;
+            }
+
+            LastMessageItem? last = null;
+            if (conversation.LastMessageId is Guid lastId && lastMessages.TryGetValue(lastId, out var found))
+                last = found;
+
+            result.Add(new ConversationListItem(
+                conversation.Id,
+                name ?? string.Empty,
+                (int)conversation.ConversationType,
+                conversation.ProjectId,
+                conversation.DepartmentId,
+                conversation.AvatarUrl,
+                conversation.LastActivityAt,
+                row.member.IsPinned,
+                row.member.IsMuted,
+                memberCountMap.GetValueOrDefault(conversation.Id),
+                unreadMap.GetValueOrDefault(conversation.Id),
+                last));
         }
+
         return result;
+    }
+
+    /// <summary>Bỏ ẩn mọi thành viên đang ẩn hội thoại (khi có tin mới). Trả về danh sách user vừa được bỏ ẩn.</summary>
+    public async Task<List<Guid>> UnhideMembersAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        var hidden = await _db.ConversationMembers
+            .Where(x => x.ConversationId == conversationId && x.IsActive && x.IsHidden)
+            .ToListAsync(cancellationToken);
+
+        foreach (var member in hidden)
+            member.Unhide();
+
+        return hidden.Select(x => x.UserId).ToList();
     }
 
     public Task<Conversation?> GetConversationAsync(Guid conversationId, bool tracking, CancellationToken cancellationToken)
@@ -83,7 +187,7 @@ public sealed class ChatRepository : IChatRepository
             where member.ConversationId == conversationId
                 && member.UserId != userId
                 && member.IsActive
-            select employeeProfile == null ? user.FullName : employeeProfile.FullName)
+            select employeeProfile != null && employeeProfile.FullName != null && employeeProfile.FullName.Trim() != "" ? employeeProfile.FullName : ((user.FirstName ?? "") + " " + (user.LastName ?? "")).Trim())
             .FirstOrDefaultAsync(cancellationToken);
 
     public Task<bool> IsActiveUserAsync(Guid userId, CancellationToken cancellationToken)
@@ -324,6 +428,7 @@ public sealed class ChatRepository : IChatRepository
     }
 
     public async Task AddConversationAsync(Conversation conversation, CancellationToken cancellationToken) => await _db.Conversations.AddAsync(conversation, cancellationToken);
+    public Task AddMemberAsync(ConversationMember member, CancellationToken cancellationToken) { _db.Entry(member).State = EntityState.Added; return Task.CompletedTask; }
     public async Task AddMessageAsync(Message message, CancellationToken cancellationToken) => await _db.Messages.AddAsync(message, cancellationToken);
 
     public async Task<MessageReaction?> GetReactionAsync(

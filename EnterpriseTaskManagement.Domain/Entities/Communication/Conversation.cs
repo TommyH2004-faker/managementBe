@@ -404,13 +404,20 @@ public sealed class Conversation : AggregateRoot
         if (!IsManager(actorUserId))
             return Result.Failure(ChatErrors.NotManager);
 
-        var desc = description?.Trim();
+        if (description is not null)
+        {
+            var desc = description.Trim();
 
-        if (desc is not null && desc.Length > DescriptionMaxLength)
-            return Result.Failure(ChatErrors.InvalidName);
+            if (desc.Length > DescriptionMaxLength)
+                return Result.Failure(ChatErrors.DescriptionTooLong);
 
-        Description = desc;
-        AvatarUrl = avatarUrl?.Trim();
+            Description = string.IsNullOrEmpty(desc) ? null : desc;
+        }
+
+        if (avatarUrl is not null)
+        {
+            AvatarUrl = string.IsNullOrWhiteSpace(avatarUrl) ? null : avatarUrl.Trim();
+        }
 
         return Result.Success();
     }

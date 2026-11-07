@@ -1,4 +1,4 @@
-using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+﻿using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Features.Chat.Commands.UploadAttachment;
@@ -264,6 +264,9 @@ public sealed class SendMessageCommandHandler
             await Chats.AddMentionAsync(mention, cancellationToken);
 
         // Một lần lưu: tin nhắn + tệp + mention + thông báo + người nhận
+        // Có tin mới: hội thoại đã lưu trữ tự hiện lại ở danh sách chính
+        await Chats.UnhideMembersAsync(request.ConversationId, cancellationToken);
+
         await UnitOfWork.SaveChangesAsync(cancellationToken);
 
         var item = ToMessageItem(message) with

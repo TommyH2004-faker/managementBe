@@ -16,6 +16,7 @@ using EnterpriseTaskManagement.Infrastructure.Persistence;
 using EnterpriseTaskManagement.Infrastructure.Repositories;
 using EnterpriseTaskManagement.Infrastructure.Security;
 using EnterpriseTaskManagement.Infrastructure.Services;
+using EnterpriseTaskManagement.Infrastructure.AI;
 
 using EnterpriseTaskManagement.API.Filters;
 
@@ -185,6 +186,7 @@ builder.Services.AddScoped<IAuditLogger, AuditLogger>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IChatRepository, ChatRepository>();
+builder.Services.AddSingleton<IChatConnectionTracker, ChatConnectionTracker>();
 builder.Services.AddScoped<IChatNotifier, ChatNotifier>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ChatUserIdProvider>();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
@@ -231,6 +233,7 @@ builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<ITaskNotificationRecipientResolver, TaskNotificationRecipientResolver>();
 builder.Services.AddScoped<IProjectNotificationRecipientResolver, ProjectNotificationRecipientResolver>();
 builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
+builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IAuditTrail, AuditTrail>();
 builder.Services.AddScoped<IActivityTrail, ActivityTrail>();
 // ============================================================
@@ -253,6 +256,11 @@ builder.Services.Configure<DeadlineNotificationOptions>(
 builder.Services.AddHostedService<OutboxProcessorService>();
 builder.Services.AddHostedService<DeadlineNotificationService>();
 
+// ============================================================
+// AI CHATBOT (GEMINI HYBRID RAG)
+// ============================================================
+builder.Services.AddAIServices(builder.Configuration);
+
 
 // ============================================================
 // EMAIL
@@ -268,8 +276,8 @@ builder.Services.Configure<EmailSettings>(
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(
-        builder.Configuration
-            .GetConnectionString("DefaultConnection")));
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        npgsqlOptions => npgsqlOptions.UseVector()));
 
 
 // ============================================================
@@ -299,7 +307,10 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.CustomSchemaIds(type => type.FullName?.Replace("+", ".") ?? type.Name);
+});
 
 
 // ============================================================

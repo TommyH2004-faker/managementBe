@@ -26,14 +26,25 @@ public abstract class AuditableEntity
 
     public virtual void MarkCreated(Guid? userId)
     {
-        CreatedAt = DateTime.UtcNow;
-        CreatedBy = userId;
+        if (CreatedAt == default)
+        {
+            CreatedAt = DateTime.UtcNow;
+        }
+
+        // Chỉ gán nếu userId có giá trị, hoặc nếu CreatedBy chưa từng được gán trước đó
+        if (userId.HasValue && userId.Value != Guid.Empty)
+        {
+            CreatedBy = userId.Value;
+        }
     }
 
     public virtual void MarkUpdated(Guid? userId)
     {
         UpdatedAt = DateTime.UtcNow;
-        UpdatedBy = userId;
+        if (userId.HasValue && userId.Value != Guid.Empty)
+        {
+            UpdatedBy = userId.Value;
+        }
     }
 
     public virtual void SoftDelete(Guid? userId)

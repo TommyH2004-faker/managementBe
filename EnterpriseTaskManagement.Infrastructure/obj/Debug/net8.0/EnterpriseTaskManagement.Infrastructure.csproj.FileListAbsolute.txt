@@ -18,3 +18,8 @@ D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\ne
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\EnterpriseTaskManagement.Infrastructure.pdb
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\EnterpriseTaskManagement.Infrastructure.genruntimeconfig.cache
 D:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\ref\EnterpriseTaskManagement.Infrastructure.dll
+d:\EnterpriseTaskManagement\EnterpriseTaskManagement.Infrastructure\obj\Debug\net8.0\EFCoreNpgsqlPgvector.cs
+C:\Temp\be_build\EnterpriseTaskManagement.Infrastructure.deps.json
+C:\Temp\be_build\EnterpriseTaskManagement.Infrastructure.runtimeconfig.json
+C:\Temp\be_build\EnterpriseTaskManagement.Infrastructure.dll
+C:\Temp\be_build\EnterpriseTaskManagement.Infrastructure.pdb

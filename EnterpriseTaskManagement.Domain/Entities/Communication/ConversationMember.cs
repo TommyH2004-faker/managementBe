@@ -162,6 +162,8 @@ public sealed class ConversationMember : BaseEntity
 
         IsActive = true;
         LeftAt = null;
+        IsHidden = false;
+        HiddenAt = null;
         JoinedAt = DateTime.UtcNow;
         Role = ConversationMemberRole.Member;
         LastReadAt = null;
