@@ -469,4 +469,26 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
+
+// ============================================================
+// TỰ ĐỘNG TẠO EXTENSION VECTƠ & CHẠY DATABASE MIGRATIONS
+// ============================================================
+using (var scope = app.Services.CreateScope())
+{
+    var services = scope.ServiceProvider;
+    var logger = services.GetRequiredService<ILogger<Program>>();
+    try
+    {
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        logger.LogInformation("Đang kiểm tra và áp dụng Database Migrations...");
+        db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
+        db.Database.Migrate();
+        logger.LogInformation("Cơ sở dữ liệu đã sẵn sàng!");
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Đã xảy ra lỗi khi tự động cập nhật Migration CSDL.");
+    }
+}
+
 app.Run();

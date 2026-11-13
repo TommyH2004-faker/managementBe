@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   # ------------------------------------------------------------
-  # CSDL: PostgreSQL 16 tÃ­ch há»£p sáºµn extension pgvector cho AI
+  # CSDL: PostgreSQL 16 tích hợp sẵn extension pgvector cho AI
   # ------------------------------------------------------------
   db:
     image: pgvector/pgvector:pg16
@@ -10,7 +10,7 @@ services:
     restart: always
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-EnterpriseTaskDb}
-      POSTGRES_USER: ${POSTGRES_USER:-etm_user}
+      POSTGRES_USER: ${POSTGRES_USER:-etm_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       TZ: Asia/Ho_Chi_Minh
     volumes:
@@ -33,7 +33,7 @@ services:
       - db
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-EnterpriseTaskDb};Username=${POSTGRES_USER:-etm_user};Password=${POSTGRES_PASSWORD};Include Error Detail=true
+      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-EnterpriseTaskDb};Username=${POSTGRES_USER:-etm_admin};Password=${POSTGRES_PASSWORD};Include Error Detail=true
       - JwtOptions__Issuer=EnterpriseTaskManagement
       - JwtOptions__Audience=EnterpriseTaskManagementClient
       - JwtOptions__SecretKey=${JWT_SECRET_KEY}
@@ -41,21 +41,21 @@ services:
       - JwtOptions__RefreshTokenExpirationInDays=${JWT_REFRESH_DAYS:-7}
       - AppUrls__BackendBaseUrl=${BACKEND_BASE_URL:-https://api.yourdomain.com}
       - AppUrls__FrontendBaseUrl=${FRONTEND_BASE_URL:-https://yourdomain.com}
-      # CORS: Cho phÃ©p frontend gá» i API
-      - Cors__AllowedOrigins__0=${CORS_ORIGIN_0:-https://yourdomain.com}
-      - Cors__AllowedOrigins__1=${CORS_ORIGIN_1:-https://www.yourdomain.com}
-      - Cors__AllowedOrigins__2=${CORS_ORIGIN_2:-https://your-project.vercel.app}
-      # AI Gemini
+      # CORS: Cấu hình origin cho phép Frontend truy cập
+      - Cors__AllowedOrigins__0=${CORS_ORIGIN_0}
+      - Cors__AllowedOrigins__1=${CORS_ORIGIN_1}
+      - Cors__AllowedOrigins__2=${CORS_ORIGIN_2}
+      # Cấu hình AI Gemini
       - AI__Gemini__ApiKey=${GEMINI_API_KEY}
       - AI__Gemini__ChatModel=gemini-flash-lite-latest
       - AI__Gemini__RouterModel=gemini-flash-lite-latest
       - AI__Gemini__EmbeddingModel=gemini-embedding-001
       - AI__Gemini__EmbeddingDimensions=768
-      # Cloudinary
+      # Cấu hình Cloudinary
       - Cloudinary__CloudName=${CLOUDINARY_CLOUD_NAME}
       - Cloudinary__ApiKey=${CLOUDINARY_API_KEY}
       - Cloudinary__ApiSecret=${CLOUDINARY_API_SECRET}
-      # Email SMTP
+      # Cấu hình Email SMTP
       - EmailSettings__Host=smtp.gmail.com
       - EmailSettings__Port=587
       - EmailSettings__EnableSsl=true
