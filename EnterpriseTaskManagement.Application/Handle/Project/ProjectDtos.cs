@@ -20,7 +20,6 @@ public record ProjectSummary(
     DateTime? EndDate,
     string Priority,
     string Status,
-    bool IsActive,
     DateTime CreatedAt,
     DateTime? UpdatedAt,
     
@@ -46,7 +45,6 @@ public  class ProjectDetail
     public DateTime? EndDate { get; init; }
     public string Priority { get; init; } = default!;
     public string Status { get; init; } = default!;
-    public bool IsActive { get; init; }
     public string? StatusReason { get; init; }
     public Guid? StatusChangedBy { get; init; }
     public DateTime? StatusChangedAt { get; init; }
@@ -135,7 +133,6 @@ public sealed record BoardSummary(
     string Description,
     string BoardType,
     bool IsDefault,
-    bool IsActive,
     int ColumnCount,
     int TaskCount);
 
@@ -148,7 +145,6 @@ public sealed class BoardDetail
     public string Description { get; init; } = string.Empty;
     public string BoardType { get; init; } = default!;
     public bool IsDefault { get; init; }
-    public bool IsActive { get; init; }
     public IReadOnlyList<ColumnDetail> Columns { get; init; } = [];
 }
 
@@ -161,7 +157,6 @@ public sealed class ColumnDetail
     public int WipLimit { get; init; }
     public string Color { get; init; } = default!;
     public bool IsCompletedColumn { get; init; }
-    public bool IsActive { get; init; }
     public IReadOnlyList<TaskCard> Tasks { get; init; } = [];
 }
 

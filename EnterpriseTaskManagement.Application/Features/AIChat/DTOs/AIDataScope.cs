@@ -1,4 +1,3 @@
-
 namespace EnterpriseTaskManagement.Application.Features.AIChat.DTOs;
 
 /// <summary>
@@ -26,9 +25,26 @@ public sealed record AIDataScope
         = Array.Empty<Guid>();
 
     /// <summary>
+    /// Danh sách dự án do tài khoản này trực tiếp làm Quản lý (Project Manager).
+    /// </summary>
+    public IReadOnlyCollection<Guid> ManagedProjectIds { get; init; }
+        = Array.Empty<Guid>();
+
+    /// <summary>
+    /// Danh sách phòng ban do tài khoản này trực tiếp làm Trưởng phòng (Department Manager).
+    /// </summary>
+    public IReadOnlyCollection<Guid> ManagedDepartmentIds { get; init; }
+        = Array.Empty<Guid>();
+
+    public bool IsAdmin { get; init; }
+
+    public bool IsProjectManager { get; init; }
+
+    public bool IsDepartmentManager { get; init; }
+
+    /// <summary>
     /// Chỉ true khi hệ thống phân quyền xác nhận
     /// tài khoản được phép xem toàn bộ dữ liệu dự án.
-    /// Không đồng nghĩa đơn thuần với IsAdmin.
     /// </summary>
     public bool CanAccessAllProjects { get; init; }
 

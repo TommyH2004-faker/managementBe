@@ -8,6 +8,7 @@ using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmployee;
@@ -18,6 +19,7 @@ public sealed class CreateEmployeeCommandHandler
     private readonly IUserRepository _userRepository;
     private readonly IEmployeeProfileRepository _employeeRepository;
     private readonly IDepartmentRepository _departmentRepository;
+    private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
@@ -30,6 +32,7 @@ public sealed class CreateEmployeeCommandHandler
         IEmployeeProfileRepository employeeRepository,
         IAuditTrail audit,
         IDepartmentRepository departmentRepository,
+        IDepartmentMemberRepository departmentMemberRepository,
         IPositionRepository positionRepository,
         IPasswordHasher passwordHasher,
         ITemporaryPasswordGenerator temporaryPasswordGenerator,
@@ -39,6 +42,7 @@ public sealed class CreateEmployeeCommandHandler
         _userRepository = userRepository;
         _employeeRepository = employeeRepository;
         _departmentRepository = departmentRepository;
+        _departmentMemberRepository = departmentMemberRepository;
         _positionRepository = positionRepository;
         _passwordHasher = passwordHasher;
         _temporaryPasswordGenerator = temporaryPasswordGenerator;
@@ -152,6 +156,17 @@ public sealed class CreateEmployeeCommandHandler
         newValues: new { employee.Id, UserId = user.Id, employeeCode, email, request.DepartmentId, request.PositionId, Department = department.Name, Position = position.Name },
         cancellationToken: cancellationToken);
         await _employeeRepository.AddAsync(employee, cancellationToken);
+
+        var deptMemberResult = DepartmentMember.Create(
+            request.DepartmentId,
+            user.Id,
+            DepartmentMemberRole.Member,
+            request.JoinedDate ?? DateTime.UtcNow);
+
+        if (deptMemberResult.IsSuccess)
+        {
+            await _departmentMemberRepository.AddAsync(deptMemberResult.Value!, cancellationToken);
+        }
 
         user.RaiseEmployeeCreated(
             employee.Id,

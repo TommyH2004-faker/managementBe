@@ -23,7 +23,9 @@ public sealed class GetDashboardSummaryQueryHandler
         CancellationToken cancellationToken)
     {
         var summary = await _dashboardRepository.GetSummaryAsync(
-            cancellationToken);
+            cancellationToken,
+            request.FromDate,
+            request.ToDate);
 
         return Result.Success(summary);
     }

@@ -62,12 +62,20 @@ if (plan is null)
     return InvalidPlan("Gemini không trả về Query Plan.");
 }
 
+var isPersonal = IsPersonalQuery(userMessage);
+plan = plan with
+{
+    UserQuestion = userMessage,
+    IsPersonal = isPersonal
+};
+
 _logger.LogInformation(
-    "QUERY PLAN RESULT: Message={Message}, Route={Route}, Entity={Entity}, Limit={Limit}",
+    "QUERY PLAN RESULT: Message={Message}, Route={Route}, Entity={Entity}, Limit={Limit}, IsPersonal={IsPersonal}",
     userMessage,
     plan.Route,
     plan.Entity,
-    plan.Limit);
+    plan.Limit,
+    plan.IsPersonal);
 
 var validation = _validator.Validate(plan);
 
@@ -104,5 +112,29 @@ return new AIQueryPlanGenerationResult(
             },
             false,
             new[] { error });
+    }
+
+    private static bool IsPersonalQuery(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var lower = message.ToLowerInvariant();
+        return lower.Contains("của tôi") ||
+               lower.Contains("cho tôi") ||
+               lower.Contains("tôi có") ||
+               lower.Contains("tôi đang") ||
+               lower.Contains("tôi cần") ||
+               lower.Contains("tôi phải") ||
+               lower.Contains("của mình") ||
+               lower.Contains("cho mình") ||
+               lower.Contains("mình có") ||
+               lower.Contains("mình đang") ||
+               lower.Contains("giao cho tôi") ||
+               lower.Contains("giao cho mình") ||
+               lower.Contains("được giao") ||
+               lower.Contains("my task") ||
+               lower.Contains("my tasks") ||
+               lower.Contains("assigned to me");
     }
 }

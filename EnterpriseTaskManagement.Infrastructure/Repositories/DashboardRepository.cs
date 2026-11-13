@@ -232,4 +232,144 @@ public sealed class DashboardRepository : IDashboardRepository
             TasksByPriority: tasksByPriority
         );
     }
+
+    public async Task<DashboardWeeklyTrendResponse> GetWeeklyTrendAsync(
+        CancellationToken cancellationToken = default,
+        int numberOfWeeks = 4,
+        DateTime? fromDate = null,
+        DateTime? toDate = null)
+    {
+        var now = DateTime.UtcNow;
+        var today = now.Date;
+
+        DateTime overallStartDate;
+        DateTime overallEndDate;
+        var intervals = new List<(DateTime Start, DateTime End, string Label)>();
+
+        if (fromDate.HasValue && toDate.HasValue)
+        {
+            var startUtc = DateTime.SpecifyKind(fromDate.Value.Date, DateTimeKind.Utc);
+            var endUtc = DateTime.SpecifyKind(toDate.Value.Date, DateTimeKind.Utc);
+
+            if (startUtc > endUtc)
+            {
+                (startUtc, endUtc) = (endUtc, startUtc);
+            }
+
+            overallStartDate = startUtc;
+            overallEndDate = endUtc.AddDays(1);
+
+            int totalDays = (int)(endUtc - startUtc).TotalDays + 1;
+
+            if (totalDays <= 14)
+            {
+                for (int d = 0; d < totalDays; d++)
+                {
+                    var dayStart = startUtc.AddDays(d);
+                    var dayEnd = dayStart.AddDays(1);
+                    string label = dayStart.ToString("dd/MM");
+                    intervals.Add((dayStart, dayEnd, label));
+                }
+            }
+            else
+            {
+                int bucketCount = (int)Math.Ceiling(totalDays / 7.0);
+                for (int b = 0; b < bucketCount; b++)
+                {
+                    var bStart = startUtc.AddDays(b * 7);
+                    var bEnd = bStart.AddDays(7);
+                    if (bEnd > overallEndDate)
+                    {
+                        bEnd = overallEndDate;
+                    }
+                    var labelEnd = bEnd.AddDays(-1);
+                    string label = $"Tuần {b + 1} ({bStart:dd/MM} - {labelEnd:dd/MM})";
+                    intervals.Add((bStart, bEnd, label));
+                }
+            }
+        }
+        else
+        {
+            if (numberOfWeeks <= 0) numberOfWeeks = 4;
+
+            overallStartDate = today.AddDays(-((numberOfWeeks * 7) - 1));
+            overallEndDate = today.AddDays(1);
+
+            for (int i = 0; i < numberOfWeeks; i++)
+            {
+                var weekStart = today.AddDays(-((numberOfWeeks - i) * 7 - 1));
+                var weekEnd = weekStart.AddDays(7);
+                var labelEndDate = weekEnd.AddDays(-1);
+                string weekLabel = $"Tuần {i + 1} ({weekStart:dd/MM} - {labelEndDate:dd/MM})";
+                intervals.Add((weekStart, weekEnd, weekLabel));
+            }
+        }
+
+        var scopedProjectIds = _projectAccess
+            .ApplyScope(_db.Projects)
+            .Select(project => project.Id);
+
+        var recentTasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => scopedProjectIds.Contains(t.ProjectId) &&
+                        !t.IsDeleted &&
+                        !t.IsArchived &&
+                        ((t.CreatedAt >= overallStartDate && t.CreatedAt < overallEndDate) ||
+                         (t.CompletedDate.HasValue && t.CompletedDate.Value >= overallStartDate && t.CompletedDate.Value < overallEndDate)))
+            .Select(t => new
+            {
+                t.Id,
+                t.CreatedAt,
+                t.CompletedDate,
+                t.Status,
+                t.DueDate
+            })
+            .ToListAsync(cancellationToken);
+
+        var weekList = new List<DashboardWeeklyTrendDto>();
+
+        for (int i = 0; i < intervals.Count; i++)
+        {
+            var (iStart, iEnd, iLabel) = intervals[i];
+
+            var createdInInterval = recentTasks.Count(t => t.CreatedAt >= iStart && t.CreatedAt < iEnd);
+
+            var completedInInterval = recentTasks.Count(t =>
+                t.Status == TaskStatus.Done &&
+                ((t.CompletedDate.HasValue && t.CompletedDate.Value >= iStart && t.CompletedDate.Value < iEnd) ||
+                 (!t.CompletedDate.HasValue && t.CreatedAt >= iStart && t.CreatedAt < iEnd)));
+
+            var inProgressInInterval = recentTasks.Count(t =>
+                t.Status == TaskStatus.InProgress &&
+                t.CreatedAt < iEnd);
+
+            double completionRate = createdInInterval > 0
+                ? Math.Round((double)completedInInterval / createdInInterval * 100, 1)
+                : (completedInInterval > 0 ? 100.0 : 0.0);
+
+            weekList.Add(new DashboardWeeklyTrendDto(
+                WeekNumber: i + 1,
+                WeekLabel: iLabel,
+                StartDate: iStart,
+                EndDate: iEnd.AddDays(-1),
+                TasksCreated: createdInInterval,
+                TasksCompleted: completedInInterval,
+                TasksInProgress: inProgressInInterval,
+                CompletionRate: completionRate
+            ));
+        }
+
+        int totalCreated = weekList.Sum(w => w.TasksCreated);
+        int totalCompleted = weekList.Sum(w => w.TasksCompleted);
+        double avgCompletionRate = totalCreated > 0
+            ? Math.Round((double)totalCompleted / totalCreated * 100, 1)
+            : (totalCompleted > 0 ? 100.0 : 0.0);
+
+        return new DashboardWeeklyTrendResponse(
+            TotalTasksCreated: totalCreated,
+            TotalTasksCompleted: totalCompleted,
+            AverageCompletionRate: avgCompletionRate,
+            Weeks: weekList
+        );
+    }
 }

@@ -34,7 +34,7 @@ public sealed class LabelRepository : ILabelRepository
         return await _context.Labels
             .Where(x =>
                 x.ProjectId == projectId &&
-                x.IsActive)
+                !x.IsDeleted)
             .OrderBy(x => x.Name)
             .ToListAsync(cancellationToken);
     }

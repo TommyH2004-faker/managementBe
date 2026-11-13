@@ -12,4 +12,6 @@ public sealed record ConversationListItem(
     bool IsMuted,
     int MemberCount,
     int UnreadCount,
-    LastMessageItem? LastMessage);
+    LastMessageItem? LastMessage,
+    Guid? OtherUserId = null,
+    DateTime? OtherUserLastLoginAt = null);

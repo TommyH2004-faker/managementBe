@@ -1,8 +1,10 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 
+[AuthorizePermission(PermissionConstants.Task.Move)]
 public sealed record MoveTaskCommand(
     Guid TaskId,
     Guid ColumnId,

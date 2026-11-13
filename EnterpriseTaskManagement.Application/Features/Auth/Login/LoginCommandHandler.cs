@@ -127,6 +127,14 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
             return Result.Failure<LoginResponse>(loginStateResult.Error);
         }
 
+        // 4b. Auto-Rehash mật khẩu cũ (10.000 vòng -> 600.000 vòng) minh bạch khi đăng nhập
+        if (_passwordHasher.NeedsRehash(user.PasswordHash.Hash))
+        {
+            var upgradedHash = _passwordHasher.Hash(request.Password);
+            user.UpgradePasswordHash(upgradedHash);
+            await _userRepository.UpdateAsync(user, cancellationToken);
+        }
+
         // 5. Trích xuất Roles & Permissions
         var roles = user.UserRoles
             .Where(ur => ur.Id != Guid.Empty)

@@ -9,5 +9,6 @@ public sealed record ConversationMemberDetail(
     bool IsActive,
     DateTime JoinedAt,
     bool IsMuted,
-    bool IsPinned
+    bool IsPinned,
+    DateTime? LastLoginAt = null
 );

@@ -25,6 +25,18 @@ public class UserRepository : IUserRepository
         await _context.Users.AddAsync(user, cancellationToken);
     }
 
+    public Task UpdateLastSeenAsync(
+        Guid userId,
+        DateTime seenAt,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.Users
+            .Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(u => u.LastSeenAt, seenAt),
+                cancellationToken);
+    }
+
     public async Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Users

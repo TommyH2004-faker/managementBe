@@ -21,10 +21,10 @@ public sealed class EmailService : IEmailService
         _logger = logger;
     }
 
-    public async Task SendRegistrationEmailAsync(
-        string email,
+    public async Task SendEmailAsync(
+        string toEmail,
         string subject,
-        string body,
+        string htmlBody,
         CancellationToken cancellationToken = default)
     {
         var message = new MimeMessage();
@@ -35,25 +35,29 @@ public sealed class EmailService : IEmailService
                 _settings.FromEmail));
 
         message.To.Add(
-            MailboxAddress.Parse(email));
+            MailboxAddress.Parse(toEmail));
 
         message.Subject = subject;
 
         message.Body = new BodyBuilder
         {
-            HtmlBody = body
+            HtmlBody = htmlBody
         }.ToMessageBody();
 
         using var smtp = new SmtpClient();
+
+        var socketOptions = !_settings.EnableSsl
+            ? SecureSocketOptions.None
+            : _settings.Port == 465
+                ? SecureSocketOptions.SslOnConnect
+                : SecureSocketOptions.StartTls;
 
         try
         {
             await smtp.ConnectAsync(
                 _settings.Host,
                 _settings.Port,
-                _settings.EnableSsl
-                    ? SecureSocketOptions.StartTls
-                    : SecureSocketOptions.None,
+                socketOptions,
                 cancellationToken);
 
             await smtp.AuthenticateAsync(
@@ -70,17 +74,26 @@ public sealed class EmailService : IEmailService
                 cancellationToken);
 
             _logger.LogInformation(
-                "Registration email sent successfully to {Email}",
-                email);
+                "Email '{Subject}' sent successfully to {Email}",
+                subject,
+                toEmail);
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "Failed to send registration email to {Email}",
-                email);
+                "Failed to send email '{Subject}' to {Email}",
+                subject,
+                toEmail);
 
             throw;
         }
     }
+
+    public Task SendRegistrationEmailAsync(
+        string email,
+        string subject,
+        string body,
+        CancellationToken cancellationToken = default)
+        => SendEmailAsync(email, subject, body, cancellationToken);
 }

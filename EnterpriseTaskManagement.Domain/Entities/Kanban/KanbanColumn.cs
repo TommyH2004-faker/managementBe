@@ -29,7 +29,6 @@ public sealed class KanbanColumn : BaseEntity
         Color = "#6c757d";
 
         IsCompletedColumn = columnType == ColumnType.Done;
-        IsActive = true;
     }
 
     /// <summary>
@@ -72,11 +71,6 @@ public sealed class KanbanColumn : BaseEntity
     /// Có phải column hoàn thành hay không.
     /// </summary>
     public bool IsCompletedColumn { get; private set; }
-
-    /// <summary>
-    /// Column đang hoạt động.
-    /// </summary>
-    public bool IsActive { get; private set; }
 
     public static Result<KanbanColumn> Create(
         Guid boardId,
@@ -172,20 +166,6 @@ public sealed class KanbanColumn : BaseEntity
     public Result UnmarkAsCompletedColumn()
     {
         IsCompletedColumn = false;
-
-        return Result.Success();
-    }
-
-    public Result Activate()
-    {
-        IsActive = true;
-
-        return Result.Success();
-    }
-
-    public Result Deactivate()
-    {
-        IsActive = false;
 
         return Result.Success();
     }

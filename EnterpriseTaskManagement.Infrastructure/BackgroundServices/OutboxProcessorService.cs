@@ -84,10 +84,6 @@ public sealed class OutboxProcessorService : BackgroundService
             scope.ServiceProvider
                 .GetRequiredService<IOutboxRepository>();
 
-        var publisher =
-            scope.ServiceProvider
-                .GetRequiredService<IPublisher>();
-
         var stopwatch = Stopwatch.StartNew();
 
         var messages =
@@ -107,20 +103,23 @@ public sealed class OutboxProcessorService : BackgroundService
             messages.Count,
             string.Join(",", messages.Select(x => x.Id)),
             string.Join(",", messages.Select(x => x.CorrelationId ?? "none")));
-                    await Parallel.ForEachAsync(
-            messages,
 
+        // Mỗi message chạy trên một IServiceScope độc lập để tránh xung đột đa luồng trên DbContext
+        await Parallel.ForEachAsync(
+            messages,
             new ParallelOptions
             {
                 MaxDegreeOfParallelism = _options.WorkerCount,
                 CancellationToken = cancellationToken
             },
-
             async (message, token) =>
             {
+                using var messageScope = _serviceProvider.CreateScope();
+                var messagePublisher = messageScope.ServiceProvider.GetRequiredService<IPublisher>();
+
                 await ProcessMessageAsync(
                     message,
-                    publisher,
+                    messagePublisher,
                     token);
             });
 
@@ -263,6 +262,18 @@ public sealed class OutboxProcessorService : BackgroundService
             var eventType = Type.GetType(
                 message.EventType,
                 throwOnError: false);
+
+            if (eventType is null)
+            {
+                var typeNameOnly = message.EventType.Split(',', 2)[0].Trim();
+                var shortName = typeNameOnly.Split('.').LastOrDefault();
+                var appAssembly = typeof(EnterpriseTaskManagement.Application.AssemblyReference).Assembly;
+
+                eventType = appAssembly.GetType(typeNameOnly, throwOnError: false)
+                    ?? appAssembly.GetTypes().FirstOrDefault(t =>
+                        typeof(INotification).IsAssignableFrom(t) &&
+                        string.Equals(t.Name, shortName, StringComparison.Ordinal));
+            }
 
             if (eventType is null)
             {

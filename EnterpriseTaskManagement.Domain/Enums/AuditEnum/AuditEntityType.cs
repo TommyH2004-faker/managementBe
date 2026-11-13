@@ -55,6 +55,8 @@ public enum AuditEntityType
     ProjectMember = 17,
     /// <summary>Gán nhân viên cho task.</summary>
     TaskAssignment = 18,
+    /// <summary>Thành viên phòng ban (EntityId = departmentId).</summary>
+    DepartmentMember = 21,
 
     // ── THIẾT LẬP BẢO MẬT ────────────────────────────────────────
     /// <summary>Thiết lập bảo mật hệ thống.</summary>

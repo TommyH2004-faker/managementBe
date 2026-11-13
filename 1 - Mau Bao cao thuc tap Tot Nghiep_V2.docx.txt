@@ -1,0 +1,566 @@
+﻿Phụ lục 1: Mẫu bìa báo cáo  khổ A4 (210x297mm)
+
+
+  
+
+BỘ CÔNG THƯƠNG  
+TRƯỜNG ĐẠI HỌC ĐIỆN LỰC
+  KHOA ĐIỆN TOÁN VÀ CÔNG NGHỆ SỐ NĂNG LƯỢNG
+
+
+  
+
+                
+BÁO CÁO THỰC TẬP TỐT NGHIỆP 
+(Chữ hoa TimeNewRoman 18, bold)
+
+
+ĐỀ TÀI:
+(Chữ hoa TimeNewRoman 18-30, bold)
+….TÊN ĐỀ TÀI……
+
+
+
+
+Giảng viên hướng dẫn
+	: (IN HOA)
+	Sinh viên thực hiện
+	: (IN HOA)
+	Mã sinh viên
+	: 
+	Ngành
+	: CÔNG NGHỆ THÔNG TIN
+	Chuyên ngành
+	: 
+	Lớp
+	: 
+	Khóa
+	: 
+	
+
+	
+
+	Hà Nội, tháng ….. năm ….. (Chữ hoa TimeNewRoman 14, bold)
+
+
+	
+
+	
+
+	
+
+	
+
+	
+
+	
+
+IN Tờ Quyết định của nhà trường cử đi thực tập (trang đầu) + 01 Tờ Có tên mình trong ds (highlight tên của mình) 
+________________
+
+
+ĐỀ CƯƠNG THỰC TẬP TỐT NGHIỆP.
+1. Tên đề tài: ……………………………………………………………………...........
+2. Sinh viên thực hiện:
+                Họ và tên:                                           MSSV:                               
+                Số điện thoại:                                         Email: 
+                Vị trí thực tập:  
+3. Giảng viên hướng dẫn:
+Họ và tên:                                                              Học vị:  
+Số điện thoại:                                                 Email :  
+Đơn vị công tác: Khoa Công nghệ thông tin, Trường đại học Điện lực. 
+4. Mô tả tóm tắt đề tài 
+….………………………………………………………………………………………………………………………………………………………………………………………………………
+5. Nội dung báo cáo thực tập: (đây là ví dụ tham khảo, không phải format)
+        Chương 1. Đặt vấn đề cần giải quyết
+* Nêu vấn đề cần giải quyết là gì? Tại sao cần giải quyết vấn đề đó? 
+* Nêu tổng quan về phương pháp/giải pháp sẽ sử dụng để giải quyết vấn đề đó.
+        Chương 2.  Chi tiết giải pháp kỹ thuật công nghệ
+* Nêu cơ sở kiến thức liên quan đến vấn đề ở chương 1
+* Nêu chi tiết giải pháp kỹ thuật/công nghệ sử dụng
+Chương 3. Triển khai giải pháp 
+* Cài đặt, demo kết quả
+Kết luận và hướng nghiên cứu trong tương lai.
+        - Những kết quả đạt được. - Những hạn chế và hướng phát triển.
+Ý kiến của Giảng viên hướng dẫn:
+ ▢ Đồng ý cho bảo vệ       ▢ Không đồng ý cho bảo vệ 
+
+
+
+
+
+
+Giảng viên hướng dẫn
+(Ký, Ghi rõ họ tên)
+	Sinh viên thực hiện
+(Ký, Ghi rõ họ tên)
+
+
+
+
+	________________
+
+
+PHIẾU ĐÁNH GIÁ THỰC TẬP TỐT NGHIỆP
+(Dành cho cán bộ hướng dẫn tại doanh nghiệp)
+
+
+Họ và tên cán bộ hướng dẫn: …………………………………………………………        
+Đơn vị công tác: ..……………………………………………………………………..
+Chức vụ hiện tại: ……………………………………………………………………..
+Trình độ đào tạo: ▢ Đại học  ▢ Thạc sĩ  ▢ Tiến sĩ 
+Chuyên ngành tốt nghiệp: ............................................................................................
+Số điện thoại: …………………   Email: ……………………………………………        
+Họ và tên sinh viên: …………………………………………………………………..        
+Mã sinh viên: ………………………        Lớp: …………………
+Ví trí thực tập: ……………………………………………………………………….
+Thời gian thực tập: Từ 07/09/2026 đến 07/11/2026
+Tiêu chí đánh giá:
+Tiêu chí 
+đánh giá
+	Yếu (0 - 39%)
+	Trung Bình
+(40-54%)
+	Khá (55-69%)
+	Giỏi (70-84%)
+	Xuất sắc 
+(85-100%)
+	Điểm tối đa
+	Điểm (lẻ đến 0.25)
+	1. Ý thức, thái độ
+	5,0
+	
+
+	1.1 Chấp hành nội quy của đơn vị
+	Không chấp hành các nội quy, quy chế của đơn vị
+	Thường xuyên vi phạm nội quy, quy chế của đơn vị
+	Có vi phạm một vài nội quy, quy chế của đơn vị
+	Chấp hành nội quy, quy chế của đơn vị
+	Chấp hành tốt nội quy, quy chế của đơn vị
+	1,0
+	
+
+	1.2 Thái độ làm việc
+	Rất thụ động với công việc được giao
+	Thụ động với công việc được giao
+	Hoàn thành công việc được giao
+	Tích cực đối với công việc được giao
+	Rất tích cực đối với công việc được giao
+	1,0
+	
+
+	1.3 Ý thức học hỏi
+	Không có thái độ học hỏi
+	Rất ít học hỏi và tiếp thu thêm kiến thức mới
+	Có thái độ học hỏi và tiếp thu thêm kiến thức mới
+	Tích cực học hỏi, tiếp thu thêm kiến thức
+	Rất tích cực học hỏi, tiếp thu thêm các kiến thức mới
+	1,0
+	
+
+	1.4 Tinh thần đồng đội
+	Không có thái độ hợp tác trong làm việc nhóm
+	Có thái độ chưa tích cực trong các hoạt động nhóm 
+	Hoàn thành các công việc trong nhóm
+	Hoàn thành tốt vai trò trong nhóm
+	Luôn sẵn sàng phối hợp và hỗ trợ trong công việc nhóm
+	1,0
+	
+
+	1.5 Kiến thức và kỹ năng thu nhận
+	Thu nhận kém kiến thức và kỹ năng được yêu cầu.
+	Thu nhận một phần các kiến thức cơ bản và kỹ năng được yêu cầu
+	Thu nhận ở mức cơ bản kiến thức và kỹ năng được yêu cầu. 
+	Thu nhận đầy đủ kiến thức và kỹ năng được yêu cầu. 
+	Thu nhận rất tốt kiến thức và kỹ năng được yêu cầu.
+	1,0
+	
+
+	2. Đánh giá kết quả thực hiện
+	5,0
+	
+
+	2.1 Hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu đặt ra
+	Hầu hết không hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu đặt ra
+	Hoàn thành báo cáo thực tập; hầu hết các nội dung thực nghiệm chưa hoàn thành theo yêu cầu
+	Hoàn thành báo cáo thực tập; hoàn thành các nội dung cơ bản của thực nghiệm theo yêu cầu.
+	Một số nội dung chưa hoàn thành và đảm bảo đầy đủ theo yêu cầu
+	Hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu
+	5,0
+	
+
+	TỔNG
+	
+
+	
+
+	
+
+	
+
+	
+
+	10
+	
+
+	Nhận xét: 
+Nêu rõ ưu, nhược điểm và những nội dung cần chỉnh sửa trong đồ án, câu hỏi (nếu có). 
+…………………………………………………………………………………………
+…………………………………………………………………………………………
+…………………………………………………………………………………………
+…………………………………………………………………………………………
+
+
+Xác nhận của đơn vị thực tập
+(Đóng dấu)
+	Cán bộ hướng dẫn tại đơn vị
+(Ký và ghi rõ họ tên)
+	
+
+ĐÁNH GIÁ ĐỒ ÁN THỰC TẬP TỐT NGHIỆP
+(Dành cho cán bộ chấm thi)
+Tiêu chí đánh giá:
+Tiêu chí 
+đánh giá
+	Yếu (0 - 39%)
+	Trung Bình
+(40-54%)
+	Khá (55-69%)
+	Giỏi (70-84%)
+	Xuất sắc 
+(85-100%)
+	Điểm tối đa
+	CB 1 (Cho lẻ đến 0.25)
+	CB 2 (Cho lẻ đến 0.25)
+	1. Báo cáo kết quả
+	3,0
+	
+
+	
+
+	Nội dung trình bày đầy đủ, thời gian trình bày phù hợp
+	- Không có tài liệu trình bày, nội dung trình bày gần như không có
+	- Có chuẩn bị tài liệu trình bày, tuy nhiên tài liệu còn sơ sài.
+- Thời gian trình bày các phần chưa hợp lý 
+	- Có chuẩn bị tài liệu, tài liệu bố cục chưa hợp lý
+- Thời gian trình bày chưa hợp lý
+	- Có chuẩn bị tài liệu, bố cục tài liệu hợp lý
+- Thời gian trình bày phù hợp
+	- Có sáng tạo trong cách thức trình bày kết quả
+- Thời gian trình bày được phân bổ hợp lý
+	1,0
+	
+
+	
+
+	Kết quả trả lời các câu hỏi phản biện và câu hỏi khác
+	- Không trả lời hoặc nội dung trả lời sai
+	- Trả lời được ít hơn 50% số câu hỏi, kết quả trả lời chưa tốt
+	- Trả lời được ít hơn 70% câu hỏi, kết quả trả lời phù hợp với nội dung câu hỏi
+	- Trả lời được ít hơn 85% câu hỏi, kết quả trả lời tốt so với nội dung câu hỏi
+	- Trả lời được toàn bộ câu hỏi, kết quả trả lời tốt so với nội dung câu hỏi
+	2,0
+	
+
+	
+
+	2. Đánh giá kết quả thực hiện
+	6,0
+	
+
+	
+
+	2.1 Hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu học phần thực tập tốt nghiệp
+	Hầu hết không hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu của học phần.
+	Hoàn thành báo cáo thực tập; hầu hết các nội dung thực nghiệm chưa hoàn thành theo yêu cầu của học phần.
+	Hoàn thành báo cáo thực tập; hoàn thành các nội dung cơ bản của thực nghiệm theo yêu cầu của học phần.
+	Một số nội dung chưa hoàn thành và đảm bảo đầy đủ theo yêu cầu của học phần.
+	Hoàn thành và đảm bảo đầy đủ nội dung theo yêu cầu của học phần.
+	4,0
+	
+
+	
+
+	2.2 Đảm bảo yêu cầu về hình thức trình bày, bản vẽ, tham khảo, tỉ lệ trùng lặp 
+	- Hình thức trình bày, cấu trúc, định dạng không đúng quy định.
+- Không trích dẫn tham khảo với các nội dung tham khảo
+- Tỉ lệ trùng lặp dưới 20%
+	- Hình thức trình bày, cấu trúc, định dạng … phần lớn không đúng quy định.
+- Còn rất nhiều nội dung tham khảo chưa trích dẫn
+- Tỉ lệ trùng lặp dưới 20%
+	- Hình thức trình bày, cấu trúc, định dạng, … của nhiều nội dung không đúng quy định.
+- Còn nhiều nội dung tham khảo chưa trích dẫn.
+- Tỉ lệ trùng lặp dưới 20%
+	- Hình thức trình bày, cấu trúc, định dạng, … của một số nội dung không đúng quy định.
+- Còn một số nội dung tham khảo chưa trích dẫn
+- Tỉ lệ trùng lặp dưới 20%
+	- Hình thức trình bày, cấu trúc, định dạng, … đúng quy định và thống nhất.
+- Các nội dung tham khảo được trích dẫn hết
+- Tỉ lệ trùng lặp dưới 20%
+	2,0
+	
+
+	
+
+	3. Tính khoa học và ứng dụng thực tiễn
+	1,0
+	
+
+	
+
+	3.1 Tính mới, tính sáng tạo
+	Đề tài không có tính mới, tính sáng tạo
+	Đề tài có tính sáng tạo, có điểm mới so với các nội dung kế thừa.
+	0,5
+	
+
+	
+
+	3.2 Phạm vi và mức độ ứng dụng
+	Không có khả năng áp dụng cũng như không có hướng phát triển cao hơn trong tương lai
+	Có khả năng ứng dụng vào thực tế nhưng khó có khả năng phát triển cao hơn trong tương lai
+	Có khả năng ứng dụng vào thực tế và có thể định hướng phát triển cao hơn trong tương lai
+	0,5
+	
+
+	
+
+	TỔNG
+	
+
+	
+
+	
+
+	
+
+	
+
+	10
+	
+
+	
+
+	Lưu ý: Điểm chấm làm tròn đến một chữ số thập phân
+Ngày        tháng      năm 20…
+Cán bộ chấm thi 1
+(Ký và ghi rõ họ tên)
+	Cán bộ chấm thi 2
+(Ký và ghi rõ họ tên)
+
+
+
+
+	Phụ lục 5: Mục lục- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+Trình bày form theo quyết định số 1627/QĐ-ĐHDL 
+MỤC LỤC
+
+
+LỜI NÓI ĐẦU        1
+CHƯƠNG 1: TỔNG QUAN VỀ TRA CỨU ẢNH        2
+1.1 Tổng quan về tra cứu ảnh dựa vào nội dung        2
+1.1.1 Một số khái niệm cơ bản        2
+1.1.2 Các chức năng của một hệ thống tra cứu ảnh dựa vào nội dung        2
+CHƯƠNG 2: PHƯƠNG PHÁP TRA CỨU ẢNH DỰA VÀO PHƯƠNG PHÁP ĐỐI SÁNH CÂY PHÂN CẤP        3
+2.1 Các độ đo khoảng cách        3
+2.1.1 Độ đo tương tự        3
+2.1.2 Độ sai khác biệt về màu sắc        3
+2.1.3 Tra cứu ảnh ảnh dựa vào hình dạng        3
+CHƯƠNG 3: XÂY DỰNG VÀ ĐÁNH GIÁ HỆ THỐNG        4
+3.1 Biểu đồ hệ thống        4
+3.1.1 Mô hình hệ thống        4
+3.1.2 Biểu đồ Use-Case        4
+KẾT LUẬN        5
+TÀI LIỆU THAM KHẢO        6
+
+
+
+
+________________
+
+
+Phụ lục 6: Danh mục từ viết tắt- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+
+
+DANH MỤC TỪ VIẾT TẮT
+
+
+CSI
+	Current source Inverters
+	Bộ biến đổi nguồn dòng
+	VSI
+	Voltage source Inverters
+	Bộ biến đổi nguồn áp
+	EMTP
+	ElectroMagnetic transients program
+Chương trình tính toán quá độ điện từ
+	
+
+	EAF
+	Electric Arc Furnace
+	Lò hồ quang điện
+	PWM
+	Pulse Width Modulation
+Bộ điều khiển biến điệu độ rộng xung
+	
+
+	THD
+	Total harmonic distortion
+	Tổng độ méo hài
+	TDD
+	Total deman distortion
+	Độ méo yêu cầu tổng
+	TVSS
+	Transient Voltage surge suppressors
+	Bộ bảo vệ quá áp
+	SVC
+	Static VAR Compensator
+
+	Bộ bù tĩnh công suất phản kháng có điều khiển
+	TCR
+	Thyristor Controlled Reactor
+
+	Bộ kháng điều khiển bằng thyristor
+	TSC
+	Thyristor Switched Capacitor
+
+	Bộ tụ đóng mở bằng thyristor 
+	TSR
+	Thyristor Switched Reactor
+
+	Bộ kháng đóng mở bằng thyristor
+	
+
+________________
+Phụ lục 7: Danh mục hình ảnh- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+DANH MỤC HÌNH ẢNH
+Hình 1.1: Kiến trúc hệ thống tra cứu ảnh dựa vào nội dung        2
+Hình 2.1: Phân hoạch phân cấp của một ảnh.        5
+Hình 2.2: Ví dụ cấu trúc cây cho hình ảnh cơ sở dữ liệu và ảnh con truy vấn.        7
+Hình 2.3: Thuật toán HTM.        9
+Hình 2.4: Mô phỏng thuật toán HTM        11
+Hình 3.1: Các hình ảnh phục hồi với thông tin phản hồi của người dùng.        32
+Hình 3.2: Hình ảnh cơ sở dữ liệu I1 trước và sau khi thông tin phản hồi.        35
+Hình 3.3: Quy trình tổng thể của phản hồi liên quan trong CBsIR.        36
+
+
+
+
+
+
+
+
+________________
+Phụ lục 8: Danh mục bảng biểu- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+DANH MỤC BẢNG BIỂU
+Bảng 1.1: Bảng lưu trữ thông tin các ảnh Image.        7
+Bảng 2.1: Bảng lưu trữ đặc trưng của ảnh Feature        25
+Bảng 3.1: Bảng lưu trữ thông tin độ lệch chuẩn của tập ảnh        45
+
+
+________________
+Phụ lục 8: Lời cảm ơn- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+
+
+LỜI CẢM ƠN
+Trong quá trình thực hiện luận văn này, ….
+Xin chân thành cảm ơn các anh, các chị và các bạn học lớp … trường Đại Học Điện Lực đã luôn động viên, giúp đỡ và nhiệt tình chia sẻ với tôi những kinh nghiệm học tập, công tác trong suốt khoá học.
+Và lời cuối cùng, tôi xin bày tỏ lòng chân thành và biết ơn tới cha mẹ, anh chị, những người trong gia đình và bạn bè đã luôn ở bên cạnh tôi những lúc khó khăn nhất, giúp tôi vượt qua khó khăn trong học tập cũng như trong cuộc sống.
+
+
+	Hà nội, ngày 16 tháng 12 năm 2013
+Sinh viên thực hiện
+
+
+
+
+Nguyễn Văn A
+	
+
+        
+________________
+
+
+
+
+        
+Phụ lục 10: Lời nói đầu- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+
+
+LỜI NÓI ĐẦU
+Hình ảnh là một đối tượng đã khá thân quen với chúng ta trong cuộc sống thường ngày. Chúng ta bắt gặp những hình ảnh ở mọi lúc, mọi nơi ta sống. Hình ảnh được nhận biết qua ánh sáng truyền tới mắt ta và tới võng mạc. Dựa trên cơ chế này mà các bức ảnh đã ra đời như một sự mô phỏng lại màu sắc các đối tượng trên vật thể. Những bức ảnh này mang nhiều thông tin đối với con người. Nhưng đối với máy tính, nó không có nghĩa gì cả. 
+….
+Đề tài này em xin được trình bày về các cơ sở lý thuyết tra cứu ảnh màu, tìm hiểu và xây dựng hệ thống tra cứu ảnh con sử dụng với kĩ thuật sử dụng đối sánh cây phân cấp.
+Tên đề tài: “Nghiên cứu và xây dựng hệ thống tra cứu ảnh con dựa vào nội dung sử dụng phản hồi liên quan”.
+Nội dung báo cáo bao gồm 03 chương: 
+Chương 1: Trình bày tổng quan về tra cứu ảnh dựa vào nội dung.
+Chương 2: Trình bày tra cứu ảnh sử dụng cây đối sánh phân cấp.
+Chương 3: Trình bày về việc xây dựng và đánh giá hệ thống.
+________________
+
+
+Phụ lục 11: Nội dung chương - Title: Heading 1; font: TimeNewRoman, 14, bold. Các tiểu mục: heading 1, heading 2, heading 3. Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal; First line: 1,
+CHƯƠNG 1: TỔNG QUAN VỀ TRA CỨU ẢNH
+Trình bày phần dẫn nhập đến vào nội dung sẽ trình bày trong chương này …… ………  …… …… … …… … … … … … … … … …………………………………………………………………………….…………………………………………………………………………….
+1.1 Tổng quan về tra cứu ảnh dựa vào nội dung 
+Trình bày các khái niệm cơ bản được sử dụng trong đồ án …… …………………………………………………………………………….. …………………………………………………………………………….…………………………………………………………………………….
+1.1.1 Một số khái niệm cơ bản
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+1.1.2 Các chức năng của một hệ thống tra cứu ảnh dựa vào nội dung
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+
+
+
+
+
+
+________________
+CHƯƠNG 2: PHƯƠNG PHÁP TRA CỨU ẢNH DỰA VÀO PHƯƠNG PHÁP ĐỐI SÁNH CÂY PHÂN CẤP
+
+
+Trình bày phần dẫn nhập đến vào nội dung sẽ trình bày trong chương này …… ………  …… …… … …… … … … … … … … … …………………………………………………………………………….…………………………………………………………………………….
+2.1 Các độ đo khoảng cách
+Trình bày các khái niệm độ đo khoảng cách …… …………………………………………………………………………….. …………………………………………………………………………….…………………………………………………………………………….
+2.1.1 Độ đo tương tự
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+2.1.2 Độ sai khác biệt về màu sắc
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+2.1.3 Tra cứu ảnh ảnh dựa vào hình dạng
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+________________
+CHƯƠNG 3: XÂY DỰNG VÀ ĐÁNH GIÁ HỆ THỐNG
+
+
+Trình bày phần dẫn nhập đến vào nội dung sẽ trình bày trong chương này …… ………  …… …… … …… … … … … … … … … …………………………………………………………………………….…………………………………………………………………………….
+3.1 Biểu đồ hệ thống
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+3.1.1 Mô hình hệ thống
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+3.1.2 Biểu đồ Use-Case
+…………………………………………………………………………………………………………………………………………………….…………………………………………………………………………….
+________________
+Phụ lục 12: Kết luận- Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+
+
+KẾT LUẬN
+Trình bày tóm tắt các kết quả sinh viên đã đạt được trong quá trình thực hiện thực tập tốt nghiệp, hướng phát triển trong tương lai, ……………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………………… ...
+________________
+Phụ lục 13: Tài liệu tham khảo - Title: TimeNewRoman 14, bold.  Dãn dòng: Before:0; After:6, Line spacing: multiple, At: 1.2. Paragraph: Specal: First line : 1cm
+TÀI LIỆU THAM KHẢO
+[1] Cách viết tài liệu tham khảo là sách
+Tên tác giả (năm xuất bản). Tên sách. Nhà xuất bản, Nơi xuất bản.
+[2] Tài liệu tham khảo là một chương của sách
+Tên tác giả (năm xuất bản). Tên của chương sách. In: Tên tác giả sách, tên sách. Nhà xuất bản, Nơi xuất bản, pp. số trang đầu- số trang cuối của chương.
+[3] Cách viết tài liệu tham khảo là luận văn/ luận án/ khóa luận
+Tên tác giả (năm xuất bản). Tên đề tài luận văn/ luận án/ khóa luận. Luận văn (học vị), Khoa chuyên ngành, tên Trường Đại học.
+[4] Tài liệu tham khảo trích dẫn từ nguồn internet/website
+Tên tác giả (năm). Tên tài liệu [online], ngày tháng năm truy cập nguồn thông tin, từ <đường dẫn để tiếp cận tài liệu đó>.
+[5] Tài liệu tham khảo trích dẫn từ nguồn báo in hàng ngày
+Tên tác giả (năm xuất bản). Tên bài báo, tên báo, chuyên mục, ngày ấn bản.
+
+
+Biswas Asit K and John Kolars (1997). Core and Periphery: A Comprehensive Approach to Middle Eastern Water. Oxford University Press, UK.
+Phí Mạnh Hồng (2010). Sự lựa chọn của người tiêu dùng. In: Phí Mạnh Hồng, Kinh tế vi mô. NXB Đại học Quốc gia Hà Nội, Hà Nội, pp.99-128.
+Nguyễn Đức Núi (2014). Nghiên cứu xâm nhập mặn nước ngầm khu vực ven biển Hà Tĩnh và đề xuất các giải pháp bảo vệ, sử dụng hợp lý. Luận văn thạc sỹ, Khoa môi trường, Trường Đại học quốc gia Hà Nội.
+Lê Hiệp (2020). Toàn cảnh dịch Covid-19 tới 30.3: Lây nhiễm trong cộng đồng sẽ tăng lên, 31/03/2020, từ https://thanhnien.vn/thoi-su/toan-canh-dich-covid-19-toi-303-lay-nhiem-trong-cong-dong-se-tang-len-1203365.html
+Lê Hiệp (2020). Toàn cảnh dịch Covid-19 tới 30.3: Lây nhiễm trong cộng đồng sẽ tăng lên, Thanh Niên, Thời sự, 30/03/2020.

@@ -16,6 +16,26 @@ public sealed class ChatRepository : IChatRepository
 
     public ChatRepository(ApplicationDbContext db) => _db = db;
 
+    public async Task<Dictionary<Guid, DateTime?>> GetUserLastSeenAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken)
+    {
+        if (userIds.Count == 0)
+            return new Dictionary<Guid, DateTime?>();
+
+        var ids = userIds.Distinct().ToList();
+
+        return await _db.Users
+            .AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .Select(u => new
+            {
+                u.Id,
+                LastActiveAt = u.LastSeenAt ?? u.LastLoginAt
+            })
+            .ToDictionaryAsync(x => x.Id, x => x.LastActiveAt, cancellationToken);
+    }
+
     public async Task<List<ConversationListItem>> ListConversationsAsync(Guid userId, string? search, string? scope, CancellationToken cancellationToken)
     {
         var mode = (scope ?? "active").Trim().ToLowerInvariant();
@@ -88,7 +108,7 @@ public sealed class ChatRepository : IChatRepository
             .Select(x => x.conversation.Id)
             .ToList();
 
-        var otherNameMap = new Dictionary<Guid, string>();
+        var otherInfoMap = new Dictionary<Guid, (string Name, Guid UserId, DateTime? LastLoginAt)>();
         if (directIds.Count > 0)
         {
             var others = await (from member in _db.ConversationMembers.AsNoTracking()
@@ -103,6 +123,8 @@ public sealed class ChatRepository : IChatRepository
                                 select new
                                 {
                                     member.ConversationId,
+                                    member.UserId,
+                                    LastActiveAt = user.LastSeenAt ?? user.LastLoginAt,
                                     Name = employeeProfile != null
                                         && employeeProfile.FullName != null
                                         && employeeProfile.FullName.Trim() != ""
@@ -112,16 +134,27 @@ public sealed class ChatRepository : IChatRepository
                 .ToListAsync(cancellationToken);
 
             foreach (var group in others.GroupBy(x => x.ConversationId))
-                otherNameMap[group.Key] = group.First().Name;
+            {
+                var first = group.First();
+                otherInfoMap[group.Key] = (first.Name, first.UserId, first.LastActiveAt);
+            }
         }
 
         var result = new List<ConversationListItem>(rows.Count);
         foreach (var row in rows)
         {
             var conversation = row.conversation;
-            var name = conversation.ConversationType == ConversationType.Direct
-                ? otherNameMap.GetValueOrDefault(conversation.Id) ?? conversation.Name
-                : conversation.Name;
+            var isDirect = conversation.ConversationType == ConversationType.Direct;
+            var name = conversation.Name;
+            Guid? otherUserId = null;
+            DateTime? otherUserLastLogin = null;
+
+            if (isDirect && otherInfoMap.TryGetValue(conversation.Id, out var otherInfo))
+            {
+                name = otherInfo.Name ?? conversation.Name;
+                otherUserId = otherInfo.UserId;
+                otherUserLastLogin = otherInfo.LastLoginAt;
+            }
 
             if (!string.IsNullOrWhiteSpace(search) &&
                 (name ?? string.Empty).IndexOf(search.Trim(), StringComparison.OrdinalIgnoreCase) < 0)
@@ -145,7 +178,9 @@ public sealed class ChatRepository : IChatRepository
                 row.member.IsMuted,
                 memberCountMap.GetValueOrDefault(conversation.Id),
                 unreadMap.GetValueOrDefault(conversation.Id),
-                last));
+                last,
+                otherUserId,
+                otherUserLastLogin));
         }
 
         return result;

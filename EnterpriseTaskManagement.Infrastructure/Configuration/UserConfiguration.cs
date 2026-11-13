@@ -147,6 +147,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.LastLoginAt)
             .HasPrecision(3);
 
+        builder.Property(x => x.LastSeenAt)
+            .HasPrecision(3);
+
         builder.Property(x => x.LastPasswordChangedAt)
             .HasPrecision(3);
 

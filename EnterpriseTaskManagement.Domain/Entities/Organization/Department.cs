@@ -67,6 +67,9 @@ public sealed class Department : AggregateRoot
 
     public Result AssignManager(Guid userId)
     {
+        if (!IsActive)
+            return Result.Failure(DepartmentError.Inactive);
+
         ManagerUserId = userId;
 
         return Result.Success();

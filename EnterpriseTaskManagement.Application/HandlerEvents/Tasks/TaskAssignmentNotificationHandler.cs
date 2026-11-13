@@ -11,16 +11,16 @@ public sealed class TaskAssignmentNotificationHandler :
     INotificationHandler<TaskCompletedEvent>
 {
     private readonly INotificationService _notificationService;
-    private readonly IProjectNotificationRecipientResolver _projectRecipientResolver;
+    private readonly ITaskNotificationRecipientResolver _taskRecipientResolver;
     private readonly ILogger<TaskAssignmentNotificationHandler> _logger;
 
     public TaskAssignmentNotificationHandler(
         INotificationService notificationService,
-        IProjectNotificationRecipientResolver projectRecipientResolver,
+        ITaskNotificationRecipientResolver taskRecipientResolver,
         ILogger<TaskAssignmentNotificationHandler> logger)
     {
         _notificationService = notificationService;
-        _projectRecipientResolver = projectRecipientResolver;
+        _taskRecipientResolver = taskRecipientResolver;
         _logger = logger;
     }
 
@@ -30,18 +30,19 @@ public sealed class TaskAssignmentNotificationHandler :
     {
         try
         {
-            var recipients = await _projectRecipientResolver.ResolveActiveMembersAsync(
-                notification.ProjectId,
-                notification.ActorUserId,
-                cancellationToken);
+            if (notification.RemovedAssigneeEmployeeIds is null ||
+                notification.RemovedAssigneeEmployeeIds.Count == 0)
+            {
+                return;
+            }
 
-            await _notificationService.SendToUsersAsync(
-                "Phân công task thay đổi",
-                $"Một thành viên đã được gỡ khỏi task '{notification.TaskTitle}'.",
+            await _notificationService.SendToEmployeesAsync(
+                "Gỡ phân công công việc",
+                $"Bạn đã được gỡ khỏi task '{notification.TaskTitle}'.",
                 NotificationType.Assignment,
                 NotificationPriority.Normal,
                 notification.ActorUserId,
-                recipients,
+                notification.RemovedAssigneeEmployeeIds,
                 notification.TaskId,
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
@@ -60,8 +61,8 @@ public sealed class TaskAssignmentNotificationHandler :
     {
         try
         {
-            var recipients = await _projectRecipientResolver.ResolveActiveMembersAsync(
-                notification.ProjectId,
+            var recipients = await _taskRecipientResolver.ResolveAsync(
+                notification.TaskId,
                 notification.ActorUserId,
                 cancellationToken);
 

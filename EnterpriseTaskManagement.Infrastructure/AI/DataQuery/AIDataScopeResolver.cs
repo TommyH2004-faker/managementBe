@@ -1,4 +1,3 @@
-
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.AIChat.DTOs;
 using EnterpriseTaskManagement.Application.Features.AIChat.Interfaces;
@@ -35,7 +34,6 @@ public sealed class AIDataScopeResolver : IAIDataScopeResolver
         var isAdmin = _currentUser.IsAdmin;
 
         // 1. Tìm hồ sơ nhân viên bằng Users.Id.
-        // Không sử dụng EmployeeId claim vì CurrentUser có fallback UserId.
         var employee = await _dbContext.EmployeeProfiles
             .AsNoTracking()
             .Where(x => x.UserId == currentUserId)
@@ -56,21 +54,33 @@ public sealed class AIDataScopeResolver : IAIDataScopeResolver
             ? employee.DepartmentId
             : (Guid?)null;
 
-        // 2. Lấy các dự án mà tài khoản tham gia.
-        // ProjectMembers.EmployeeId tham chiếu Users.Id.
+        // 2. Lấy các dự án mà tài khoản tham gia (với tư cách thành viên).
+        // Hỗ trợ cả trường hợp ProjectMembers.EmployeeId lưu Users.Id hoặc EmployeeProfile.Id.
         var memberProjectIds = await _dbContext.ProjectMembers
             .AsNoTracking()
             .Where(x =>
-                x.EmployeeId == currentUserId &&
+                (x.EmployeeId == currentUserId || (employeeId.HasValue && x.EmployeeId == employeeId.Value)) &&
                 x.IsActive)
             .Select(x => x.ProjectId)
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        // 3. Lấy các dự án mà tài khoản là Project Manager.
+        // 3. Lấy các dự án mà tài khoản là Quản lý dự án (Project Manager).
+        // Hỗ trợ cả ManagerId lưu Users.Id hoặc EmployeeProfile.Id.
         var managedProjectIds = await _dbContext.Projects
             .AsNoTracking()
-            .Where(x => x.ManagerId == currentUserId)
+            .Where(x =>
+                x.ManagerId == currentUserId ||
+                (employeeId.HasValue && x.ManagerId == employeeId.Value))
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        // 4. Xác định phòng ban mà tài khoản quản lý (Trưởng phòng).
+        var managedDepartmentIds = await _dbContext.Departments
+            .AsNoTracking()
+            .Where(x =>
+                x.ManagerUserId == currentUserId ||
+                (employeeId.HasValue && x.ManagerUserId == employeeId.Value))
             .Select(x => x.Id)
             .ToListAsync(cancellationToken);
 
@@ -79,36 +89,47 @@ public sealed class AIDataScopeResolver : IAIDataScopeResolver
             .Distinct()
             .ToHashSet();
 
-        // 4. Xác định phòng ban mà tài khoản quản lý.
-        var managedDepartmentIds = await _dbContext.Departments
-            .AsNoTracking()
-            .Where(x => x.ManagerUserId == currentUserId)
-            .Select(x => x.Id)
-            .ToListAsync(cancellationToken);
+        // 5. Nếu là Trưởng phòng, bổ sung tất cả các dự án thuộc phòng ban quản lý
+        if (managedDepartmentIds.Count > 0)
+        {
+            var deptProjectIds = await _dbContext.Projects
+                .AsNoTracking()
+                .Where(x => managedDepartmentIds.Contains(x.DepartmentId))
+                .Select(x => x.Id)
+                .ToListAsync(cancellationToken);
 
-        var allowedDepartmentIds = new HashSet<Guid>(
-            managedDepartmentIds);
+            allowedProjectIds.UnionWith(deptProjectIds);
+        }
+
+        var allowedDepartmentIds = new HashSet<Guid>(managedDepartmentIds);
 
         if (departmentId.HasValue)
         {
             allowedDepartmentIds.Add(departmentId.Value);
         }
 
-        // 5. Admin có quyền truy cập toàn bộ phạm vi.
-        // Không cần tải toàn bộ ProjectId/DepartmentId vào bộ nhớ.
+        var isProjectManager = managedProjectIds.Count > 0;
+        var isDepartmentManager = managedDepartmentIds.Count > 0;
+
+        // 6. Admin có quyền truy cập toàn bộ phạm vi.
         if (isAdmin)
         {
-        return new AIDataScope
-        {
-            UserId = currentUserId,
-            EmployeeId = employeeId,
-            DepartmentId = departmentId,
-            AllowedProjectIds = allowedProjectIds,
-            AllowedDepartmentIds = allowedDepartmentIds,
-            CanAccessAllProjects = true,
-            CanAccessAllDepartments = true
-        };
-    }
+            return new AIDataScope
+            {
+                UserId = currentUserId,
+                EmployeeId = employeeId,
+                DepartmentId = departmentId,
+                AllowedProjectIds = allowedProjectIds,
+                AllowedDepartmentIds = allowedDepartmentIds,
+                ManagedProjectIds = managedProjectIds,
+                ManagedDepartmentIds = managedDepartmentIds,
+                IsAdmin = true,
+                IsProjectManager = isProjectManager,
+                IsDepartmentManager = isDepartmentManager,
+                CanAccessAllProjects = true,
+                CanAccessAllDepartments = true
+            };
+        }
 
         return new AIDataScope
         {
@@ -117,6 +138,11 @@ public sealed class AIDataScopeResolver : IAIDataScopeResolver
             DepartmentId = departmentId,
             AllowedProjectIds = allowedProjectIds,
             AllowedDepartmentIds = allowedDepartmentIds,
+            ManagedProjectIds = managedProjectIds,
+            ManagedDepartmentIds = managedDepartmentIds,
+            IsAdmin = false,
+            IsProjectManager = isProjectManager,
+            IsDepartmentManager = isDepartmentManager,
             CanAccessAllProjects = false,
             CanAccessAllDepartments = false
         };

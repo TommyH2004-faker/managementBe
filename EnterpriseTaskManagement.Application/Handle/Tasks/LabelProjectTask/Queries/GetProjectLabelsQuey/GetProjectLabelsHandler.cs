@@ -33,8 +33,7 @@ public sealed class GetProjectLabelsHandler
                 x.ProjectId,
                 x.Name,
                 x.Color,
-                x.Description,
-                x.IsActive))
+                x.Description))
             .ToList();
 
         return Result.Success<

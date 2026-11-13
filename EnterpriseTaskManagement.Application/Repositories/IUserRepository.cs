@@ -38,4 +38,9 @@ public interface IUserRepository
         string phoneNumber,
         Guid? excludeUserId = null,
         CancellationToken cancellationToken = default);
+
+    Task UpdateLastSeenAsync(
+        Guid userId,
+        DateTime seenAt,
+        CancellationToken cancellationToken = default);
 }

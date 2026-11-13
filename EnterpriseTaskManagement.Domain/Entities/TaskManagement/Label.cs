@@ -27,8 +27,6 @@ public sealed class Label : AggregateRoot
         Color = color.Trim();
 
         Description = description?.Trim() ?? string.Empty;
-
-        IsActive = true;
     }
 
     /// <summary>
@@ -52,10 +50,6 @@ public sealed class Label : AggregateRoot
     /// </summary>
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>
-    /// Đang sử dụng.
-    /// </summary>
-    public bool IsActive { get; private set; }
     private readonly List<Label> _labels = new();
 
     public IReadOnlyCollection<Label> Labels
@@ -120,26 +114,6 @@ public sealed class Label : AggregateRoot
     public Result UpdateDescription(string? description)
     {
         Description = description?.Trim() ?? string.Empty;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Vô hiệu hóa Label.
-    /// </summary>
-    public Result Deactivate()
-    {
-        IsActive = false;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Kích hoạt lại Label.
-    /// </summary>
-    public Result Activate()
-    {
-        IsActive = true;
 
         return Result.Success();
     }

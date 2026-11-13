@@ -28,5 +28,10 @@ public static class DepartmentError
             "Department.Name.AlreadyExists",
             "Department name already exists.",
             ErrorType.Conflict);
-    
+
+    public static readonly Error Inactive =
+        new(
+            "Department.Inactive",
+            "Phòng ban đã ngừng hoạt động, không thể thực hiện thao tác.",
+            ErrorType.Validation);
 }

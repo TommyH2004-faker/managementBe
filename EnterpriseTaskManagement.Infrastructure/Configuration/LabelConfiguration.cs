@@ -27,9 +27,6 @@ public sealed class LabelConfiguration : IEntityTypeConfiguration<Label>
         builder.Property(x => x.Description)
             .HasMaxLength(500);
 
-        builder.Property(x => x.IsActive)
-            .HasDefaultValue(true);
-
         builder.HasIndex(x => x.ProjectId);
 
         // Không cho phép trùng tên Label trong cùng một Project
@@ -43,5 +40,7 @@ public sealed class LabelConfiguration : IEntityTypeConfiguration<Label>
         .WithMany()
         .HasForeignKey(x => x.ProjectId)
         .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasQueryFilter(x => !x.IsDeleted);
     }
 }

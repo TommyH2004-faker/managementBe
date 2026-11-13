@@ -18,15 +18,21 @@ public sealed class TaskChangeNotificationHandler :
 {
     private readonly INotificationService _notifications;
     private readonly IProjectNotificationRecipientResolver _projectRecipients;
+    private readonly ITaskNotificationRecipientResolver _taskRecipients;
+    private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly ILogger<TaskChangeNotificationHandler> _logger;
 
     public TaskChangeNotificationHandler(
         INotificationService notifications,
         IProjectNotificationRecipientResolver projectRecipients,
+        ITaskNotificationRecipientResolver taskRecipients,
+        IEmployeeProfileRepository employeeProfileRepository,
         ILogger<TaskChangeNotificationHandler> logger)
     {
         _notifications = notifications;
         _projectRecipients = projectRecipients;
+        _taskRecipients = taskRecipients;
+        _employeeProfileRepository = employeeProfileRepository;
         _logger = logger;
     }
 
@@ -78,10 +84,29 @@ public sealed class TaskChangeNotificationHandler :
     {
         try
         {
-            var recipients = await _projectRecipients.ResolveActiveMembersAsync(
-                notification.ProjectId,
-                notification.ActorUserId,
-                cancellationToken);
+            var recipients = new HashSet<Guid>(
+                await _projectRecipients.ResolveActiveMembersAsync(
+                    notification.ProjectId,
+                    notification.ActorUserId,
+                    cancellationToken));
+
+            // Loại trừ những người được giao task ngay lúc tạo vì họ đã nhận thông báo TASK_ASSIGNED riêng
+            if (notification.AssigneeEmployeeIds is { Count: > 0 })
+            {
+                foreach (var empId in notification.AssigneeEmployeeIds.Where(id => id != Guid.Empty).Distinct())
+                {
+                    recipients.Remove(empId);
+                    var profile = await _employeeProfileRepository.GetByIdAsync(empId, cancellationToken)
+                        ?? await _employeeProfileRepository.GetByUserIdAsync(empId, cancellationToken);
+                    if (profile is not null && profile.UserId != Guid.Empty)
+                    {
+                        recipients.Remove(profile.UserId);
+                    }
+                }
+            }
+
+            if (recipients.Count == 0)
+                return;
 
             await _notifications.SendToUsersAsync(
                 "Task mới được tạo",
@@ -114,8 +139,8 @@ public sealed class TaskChangeNotificationHandler :
         try
         {
             var recipients = explicitRecipients
-                ?? await _projectRecipients.ResolveActiveMembersAsync(
-                    notification.ProjectId,
+                ?? await _taskRecipients.ResolveAsync(
+                    notification.TaskId,
                     notification.ActorUserId,
                     cancellationToken);
 

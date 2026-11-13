@@ -3,8 +3,10 @@ using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
+using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
@@ -16,6 +18,7 @@ public sealed class UpdateEmployeeCommandHandler
     private readonly IAuditTrail _audit;
     private readonly IUserRepository _userRepository;
     private readonly IDepartmentRepository _departmentRepository;
+    private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly IUnitOfWork _unitOfWork;
 
@@ -23,6 +26,7 @@ public sealed class UpdateEmployeeCommandHandler
         IEmployeeProfileRepository employeeRepository,
         IUserRepository userRepository,
         IDepartmentRepository departmentRepository,
+        IDepartmentMemberRepository departmentMemberRepository,
         IPositionRepository positionRepository,
         IAuditTrail audit,
         IUnitOfWork unitOfWork)
@@ -30,6 +34,7 @@ public sealed class UpdateEmployeeCommandHandler
         _employeeRepository = employeeRepository;
         _userRepository = userRepository;
         _departmentRepository = departmentRepository;
+        _departmentMemberRepository = departmentMemberRepository;
         _positionRepository = positionRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
@@ -114,9 +119,52 @@ public sealed class UpdateEmployeeCommandHandler
         if (employeeUpdateResult.IsFailure)
             return employeeUpdateResult;
 
+        var oldDepartmentId = employee.DepartmentId;
+        var isDepartmentChanged = oldDepartmentId != request.DepartmentId;
+
         var departmentResult = employee.ChangeDepartment(request.DepartmentId);
         if (departmentResult.IsFailure)
             return departmentResult;
+
+        if (isDepartmentChanged)
+        {
+            // 1. Thu hồi quyền/rời khỏi phòng ban cũ
+            var oldMember = await _departmentMemberRepository.GetMemberAsync(
+                oldDepartmentId,
+                employee.UserId,
+                cancellationToken);
+
+            if (oldMember != null && oldMember.IsActive)
+            {
+                oldMember.Remove();
+                _departmentMemberRepository.Update(oldMember);
+            }
+
+            // 2. Thêm hoặc khôi phục thành viên trong phòng ban mới
+            var newMember = await _departmentMemberRepository.GetMemberAsync(
+                request.DepartmentId,
+                employee.UserId,
+                cancellationToken);
+
+            if (newMember != null)
+            {
+                newMember.Restore(DepartmentMemberRole.Member);
+                _departmentMemberRepository.Update(newMember);
+            }
+            else
+            {
+                var createdMemberResult = DepartmentMember.Create(
+                    request.DepartmentId,
+                    employee.UserId,
+                    DepartmentMemberRole.Member,
+                    DateTime.UtcNow);
+
+                if (createdMemberResult.IsSuccess)
+                {
+                    await _departmentMemberRepository.AddAsync(createdMemberResult.Value!, cancellationToken);
+                }
+            }
+        }
 
         var positionResult = employee.ChangePosition(request.PositionId);
         if (positionResult.IsFailure)
@@ -138,6 +186,26 @@ public sealed class UpdateEmployeeCommandHandler
             user.Status = request.IsActive.Value
                 ? UserStatus.Active
                 : UserStatus.Inactive;
+
+            // Đồng bộ trạng thái hoạt động trong phòng ban hiện tại
+            var currentMember = await _departmentMemberRepository.GetMemberAsync(
+                request.DepartmentId,
+                employee.UserId,
+                cancellationToken);
+
+            if (currentMember != null)
+            {
+                if (!request.IsActive.Value && currentMember.IsActive)
+                {
+                    currentMember.Remove();
+                    _departmentMemberRepository.Update(currentMember);
+                }
+                else if (request.IsActive.Value && !currentMember.IsActive)
+                {
+                    currentMember.Restore();
+                    _departmentMemberRepository.Update(currentMember);
+                }
+            }
         }
 
         var userUpdateResult = user.UpdateContactDetails(

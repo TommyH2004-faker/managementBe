@@ -30,14 +30,11 @@ public sealed class DeleteLabelHandler
                 request.Id,
                 cancellationToken);
 
-        if (label is null)
+        if (label is null || label.IsDeleted)
             return Result.Failure(
                 CommonErrors.NotFound);
 
-        var result = label.Deactivate();
-
-        if (result.IsFailure)
-            return result;
+        label.SoftDelete(null);
 
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);

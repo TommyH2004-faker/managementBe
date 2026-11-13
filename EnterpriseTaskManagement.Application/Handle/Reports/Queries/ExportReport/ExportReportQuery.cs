@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -7,6 +8,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Reports.Queries.ExportReport;
 
+[AuthorizePermission(PermissionConstants.Report.Export)]
 public sealed record ExportReportQuery(
     string Format = "excel",
     DateTime? FromDate = null,

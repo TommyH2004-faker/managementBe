@@ -23,9 +23,6 @@ public sealed class TagConfiguration : IEntityTypeConfiguration<Tag>
         builder.Property(x => x.Description)
             .HasMaxLength(500);
 
-        builder.Property(x => x.IsActive)
-            .HasDefaultValue(true);
-
         builder.HasIndex(x => x.ProjectId);
 
         // Không cho phép trùng tên Tag trong cùng một Project
@@ -39,5 +36,7 @@ public sealed class TagConfiguration : IEntityTypeConfiguration<Tag>
         .WithMany()
         .HasForeignKey(x => x.ProjectId)
         .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasQueryFilter(x => !x.IsDeleted);
     }
 }

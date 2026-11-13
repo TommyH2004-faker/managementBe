@@ -174,10 +174,6 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
                 systemInstruction = new
                 {
                     parts = new[] { new { text = systemPrompt } }
-                },
-                generationConfig = new
-                {
-                    responseMimeType = "application/json"
                 }
             };
 

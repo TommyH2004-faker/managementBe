@@ -25,7 +25,6 @@ public sealed class KanbanBoard : AggregateRoot
         Description = description?.Trim() ?? string.Empty;
     
         IsDefault = false;
-        IsActive = true;
     }
 
     public Guid ProjectId { get; private set; }
@@ -44,8 +43,6 @@ public sealed class KanbanBoard : AggregateRoot
     public BoardType BoardType { get; private set; }
 
     public bool IsDefault { get; private set; }
-
-    public bool IsActive { get; private set; }
 
     public static Result<KanbanBoard> Create(
         Guid projectId,
@@ -167,20 +164,6 @@ public sealed class KanbanBoard : AggregateRoot
     public Result RemoveDefault()
     {
         IsDefault = false;
-
-        return Result.Success();
-    }
-
-    public Result Activate()
-    {
-        IsActive = true;
-
-        return Result.Success();
-    }
-
-    public Result Deactivate()
-    {
-        IsActive = false;
 
         return Result.Success();
     }

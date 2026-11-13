@@ -48,9 +48,6 @@ public sealed class KanbanColumnConfiguration : IEntityTypeConfiguration<KanbanC
         builder.Property(x => x.IsCompletedColumn)
                .HasDefaultValue(false);
 
-        builder.Property(x => x.IsActive)
-               .HasDefaultValue(true);
-
         //==============================
         // INDEXES
         //==============================
@@ -85,5 +82,9 @@ public sealed class KanbanColumnConfiguration : IEntityTypeConfiguration<KanbanC
         // DOMAIN EVENTS
         //==============================
         builder.Ignore(x => x.DomainEvents);
+
+        // Optimistic Concurrency Control bằng cột hệ thống xmin của PostgreSQL
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
     }
 }

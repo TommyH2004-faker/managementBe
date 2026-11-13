@@ -7,6 +7,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -63,8 +64,8 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
             "onhold"     => project.PutOnHold(request.Reason, _currentUser.UserId),
             "resume"     => project.Resume(_currentUser.UserId),
             "reopen"     => project.Reopen(_currentUser.UserId),
-            "activate"   => project.Activate(),
-            "deactivate" => project.Deactivate(),
+            "activate"   => project.Status == ProjectStatus.OnHold ? project.Resume(_currentUser.UserId) : project.Start(_currentUser.UserId),
+            "deactivate" => project.PutOnHold(request.Reason ?? "Dự án tạm ngưng hoạt động.", _currentUser.UserId),
             _ => Result.Failure(ProjectErrors.InvalidProjectAction)
         };
 

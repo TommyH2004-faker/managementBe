@@ -24,8 +24,6 @@ public sealed class Tag : AggregateRoot
         Name = name.Trim();
 
         Description = description?.Trim() ?? string.Empty;
-
-        IsActive = true;
     }
 
     /// <summary>
@@ -42,11 +40,6 @@ public sealed class Tag : AggregateRoot
     /// Mô tả.
     /// </summary>
     public string Description { get; private set; } = string.Empty;
-
-    /// <summary>
-    /// Đang sử dụng.
-    /// </summary>
-    public bool IsActive { get; private set; }
 
     public static Result<Tag> Create(
         Guid projectId,
@@ -88,26 +81,6 @@ public sealed class Tag : AggregateRoot
     public Result UpdateDescription(string? description)
     {
         Description = description?.Trim() ?? string.Empty;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Vô hiệu hóa Tag.
-    /// </summary>
-    public Result Deactivate()
-    {
-        IsActive = false;
-
-        return Result.Success();
-    }
-
-    /// <summary>
-    /// Kích hoạt lại Tag.
-    /// </summary>
-    public Result Activate()
-    {
-        IsActive = true;
 
         return Result.Success();
     }

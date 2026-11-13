@@ -40,7 +40,7 @@ public sealed class GetTaskLabelsHandler
                     taskLabel.LabelId,
                     cancellationToken);
 
-            if (label is null || !label.IsActive)
+            if (label is null || label.IsDeleted)
                 continue;
 
             result.Add(

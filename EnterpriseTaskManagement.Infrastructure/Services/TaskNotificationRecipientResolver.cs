@@ -24,37 +24,58 @@ public sealed class TaskNotificationRecipientResolver : ITaskNotificationRecipie
         if (task is null)
             return Array.Empty<Guid>();
 
-        var userIds = new HashSet<Guid>();
+        var candidateIds = new HashSet<Guid>();
         if (task.ReporterId != Guid.Empty)
-            userIds.Add(task.ReporterId);
+            candidateIds.Add(task.ReporterId);
 
-        var managerUserId = await _db.Projects
+        var managerId = await _db.Projects
+            .AsNoTracking()
             .Where(x => x.Id == task.ProjectId)
-            .Join(
-                _db.EmployeeProfiles,
-                project => project.ManagerId,
-                employee => employee.Id,
-                (_, employee) => employee.UserId)
+            .Select(x => x.ManagerId)
             .SingleOrDefaultAsync(cancellationToken);
 
-        if (managerUserId != Guid.Empty)
-            userIds.Add(managerUserId);
+        if (managerId != Guid.Empty)
+            candidateIds.Add(managerId);
 
-        var assigneeEmployeeIds = await _db.TaskAssignments
+        var assigneeIds = await _db.TaskAssignments
+            .AsNoTracking()
             .Where(x => x.TaskId == taskId && x.IsActive)
             .Select(x => x.EmployeeId)
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        var assigneeUserIds = await _db.EmployeeProfiles
-            .Where(x => assigneeEmployeeIds.Contains(x.Id) && x.IsActive)
+        foreach (var id in assigneeIds.Where(x => x != Guid.Empty))
+            candidateIds.Add(id);
+
+        var watcherIds = await _db.TaskWatchers
+            .AsNoTracking()
+            .Where(x => x.TaskId == taskId && x.IsActive)
+            .Select(x => x.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in watcherIds.Where(x => x != Guid.Empty))
+            candidateIds.Add(id);
+
+        if (candidateIds.Count == 0)
+            return Array.Empty<Guid>();
+
+        var userIdsFromProfiles = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(x => x.IsActive && (candidateIds.Contains(x.Id) || candidateIds.Contains(x.UserId)))
             .Select(x => x.UserId)
             .ToListAsync(cancellationToken);
 
-        foreach (var userId in assigneeUserIds.Where(x => x != Guid.Empty))
-            userIds.Add(userId);
+        var directUserIds = await _db.Users
+            .AsNoTracking()
+            .Where(u => candidateIds.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
 
-        userIds.Remove(actorUserId);
-        return userIds.ToArray();
+        return userIdsFromProfiles
+            .Concat(directUserIds)
+            .Where(x => x != Guid.Empty && x != actorUserId)
+            .Distinct()
+            .ToArray();
     }
 }

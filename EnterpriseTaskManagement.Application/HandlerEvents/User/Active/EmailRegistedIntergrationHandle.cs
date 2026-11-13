@@ -91,7 +91,7 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
                 </html>
                 """;
 
-            await _emailService.SendRegistrationEmailAsync(
+            await _emailService.SendEmailAsync(
                 notification.Email,
                 "Kích hoạt tài khoản",
                 body,

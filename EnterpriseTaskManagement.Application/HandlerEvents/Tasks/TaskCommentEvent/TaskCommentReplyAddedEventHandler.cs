@@ -9,15 +9,18 @@ public sealed class TaskCommentReplyAddedEventHandler
     : INotificationHandler<TaskCommentReplyAddedEvent>
 {
     private readonly ITaskCommentRepository _commentRepository;
+    private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly INotificationService _notificationService;
     private readonly ILogger<TaskCommentReplyAddedEventHandler> _logger;
 
     public TaskCommentReplyAddedEventHandler(
         ITaskCommentRepository commentRepository,
+        IEmployeeProfileRepository employeeProfileRepository,
         INotificationService notificationService,
         ILogger<TaskCommentReplyAddedEventHandler> logger)
     {
         _commentRepository = commentRepository;
+        _employeeProfileRepository = employeeProfileRepository;
         _notificationService = notificationService;
         _logger = logger;
     }
@@ -35,13 +38,31 @@ public sealed class TaskCommentReplyAddedEventHandler
             if (parentComment is null || parentComment.EmployeeId == Guid.Empty)
                 return;
 
-            var recipients = new[] { parentComment.EmployeeId }
-                .Where(userId => userId != notification.AuthorUserId)
-                .Distinct()
-                .ToArray();
+            var parentAuthorProfile = await _employeeProfileRepository.GetByIdAsync(parentComment.EmployeeId, cancellationToken)
+                ?? await _employeeProfileRepository.GetByUserIdAsync(parentComment.EmployeeId, cancellationToken);
 
-            if (recipients.Length == 0)
+            var parentAuthorUserId = parentAuthorProfile?.UserId is Guid resolvedUserId && resolvedUserId != Guid.Empty
+                ? resolvedUserId
+                : parentComment.EmployeeId;
+
+            if (parentAuthorUserId == notification.AuthorUserId)
                 return;
+
+            // Nếu tác giả comment gốc đã được @mention trong câu trả lời này,
+            // họ đã nhận thông báo TASK_MENTIONED nên không gửi trùng TASK_COMMENT_REPLIED.
+            if (notification.MentionedEmployeeIds is { Count: > 0 })
+            {
+                foreach (var mentionedId in notification.MentionedEmployeeIds.Where(id => id != Guid.Empty).Distinct())
+                {
+                    if (mentionedId == parentAuthorUserId || mentionedId == parentComment.EmployeeId)
+                        return;
+
+                    var mentionedProfile = await _employeeProfileRepository.GetByIdAsync(mentionedId, cancellationToken)
+                        ?? await _employeeProfileRepository.GetByUserIdAsync(mentionedId, cancellationToken);
+                    if (mentionedProfile?.UserId == parentAuthorUserId)
+                        return;
+                }
+            }
 
             var preview = notification.Content.Trim();
             if (preview.Length > 100)
@@ -53,7 +74,7 @@ public sealed class TaskCommentReplyAddedEventHandler
                 type: NotificationType.Comment,
                 priority: NotificationPriority.Normal,
                 senderUserId: notification.AuthorUserId,
-                recipientUserIds: recipients,
+                recipientUserIds: new[] { parentAuthorUserId },
                 taskId: notification.TaskId,
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,

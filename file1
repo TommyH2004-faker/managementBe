@@ -1,0 +1,6 @@
+"Id","Code","DisplayName","Description"
+"eb04b744-8050-4162-8226-ffa546e49ea2","ADMINS","Administrator","Manage organizationgfhgf"
+"90ea6972-d3b0-4acb-ac4c-c5ceb5568206","DEPARTMENT_MANAGER","Department Manager","Department manager"
+"530770a3-2a45-4842-8b03-97f179b4ff9e","EMPLOYEE","Employee","Normal employee"
+"1c590c72-287b-471e-8f67-5c5a9400684a","MANAGER","MANAGER_PROJECT","Quản lý dự án"
+"e1f8f703-63e9-4635-b4cc-d06307547dfe","SUPER_ADMIN","Super Administrator","Full system access"

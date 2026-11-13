@@ -4,6 +4,9 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.JsonWebTokens;
 
@@ -13,11 +16,16 @@ public class PermissionChecker : IPermissionChecker
 {
     private readonly IUserRepository _userRepository;
     private readonly IMemoryCache _cache;
+    private readonly ApplicationDbContext _context;
 
-    public PermissionChecker(IUserRepository userRepository, IMemoryCache cache)
+    public PermissionChecker(
+        IUserRepository userRepository,
+        IMemoryCache cache,
+        ApplicationDbContext context)
     {
         _userRepository = userRepository;
         _cache = cache;
+        _context = context;
     }
 
     public async Task<bool> HasPermissionAsync(ClaimsPrincipal user, string permission)
@@ -46,6 +54,12 @@ public class PermissionChecker : IPermissionChecker
         if (dbUser is null)
             return false;
 
+        // SUPER_ADMIN có toàn quyền trên toàn hệ thống (Bypass)
+        if (dbUser.UserRoles.Any(ur => ur.Role != null && string.Equals(ur.Role.Code.Value, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
         var cacheKey = $"user_permissions_{dbUser.Id}";
 
         if (!_cache.TryGetValue<HashSet<string>>(cacheKey, out var perms))
@@ -63,6 +77,46 @@ public class PermissionChecker : IPermissionChecker
             _cache.Set(cacheKey, perms, TimeSpan.FromMinutes(5));
         }
 
-        return perms.Contains(permission);
+        if (perms.Contains(permission))
+        {
+            return true;
+        }
+
+        // Contextual: Nếu là quyền quản lý thành viên phòng ban, cho phép nếu user là Trưởng/Phó phòng của ít nhất 1 phòng ban
+        if (permission.StartsWith("DEPARTMENT_MEMBER.", StringComparison.OrdinalIgnoreCase))
+        {
+            var isDeptHead = await _context.DepartmentMembers
+                .AsNoTracking()
+                .AnyAsync(dm => dm.UserId == dbUser.Id && dm.IsActive &&
+                               (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead));
+
+            if (isDeptHead)
+            {
+                return true;
+            }
+        }
+
+        // Contextual: Nếu là quyền xem dự án / kanban / task mà user tham gia dự án với tư cách thành viên hoặc quản lý
+        if (string.Equals(permission, "PROJECT.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.VIEW_STATISTIC", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT_MEMBER.VIEW", StringComparison.OrdinalIgnoreCase) ||
+            permission.StartsWith("TASK.", StringComparison.OrdinalIgnoreCase))
+        {
+            var isProjectParticipant = await _context.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(pm => (pm.EmployeeId == dbUser.Id ||
+                                _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == pm.EmployeeId)) &&
+                                pm.IsActive)
+                || await _context.Projects
+                .AsNoTracking()
+                .AnyAsync(p => p.ManagerId == dbUser.Id && !p.IsDeleted);
+
+            if (isProjectParticipant)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -1,4 +1,3 @@
-﻿
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Chat;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Queries.GetMessageQuery;
@@ -48,10 +47,26 @@ public abstract class ChatHandlerBase
             .Distinct()
             .ToArray();
 
-        // Lấy tên tất cả thành viên trong một lần gọi repository.
+        // Lấy tên và thời điểm hoạt động gần nhất của tất cả thành viên.
         var userNames = await Chats.GetUserNamesAsync(
             memberUserIds,
             cancellationToken);
+        var userLastSeen = await Chats.GetUserLastSeenAsync(
+            memberUserIds,
+            cancellationToken);
+
+        Guid? otherUserId = null;
+        DateTime? otherUserLastSeen = null;
+        if (conversation.ConversationType == ConversationType.Direct)
+        {
+            var otherMember = conversation.Members.FirstOrDefault(m => m.UserId != viewerUserId && m.IsActive)
+                ?? conversation.Members.FirstOrDefault(m => m.UserId != viewerUserId);
+            otherUserId = otherMember?.UserId;
+            if (otherUserId.HasValue && userLastSeen.TryGetValue(otherUserId.Value, out var seen))
+            {
+                otherUserLastSeen = seen;
+            }
+        }
 
         return new ConversationDetail(
             conversation.Id,
@@ -72,6 +87,8 @@ public abstract class ChatHandlerBase
                             ? resolvedName
                             : "Thành viên";
 
+                    userLastSeen.TryGetValue(member.UserId, out var memberSeenAt);
+
                     return new ConversationMemberDetail(
                         member.UserId,
                         fullName,
@@ -79,9 +96,12 @@ public abstract class ChatHandlerBase
                         member.IsActive,
                         member.JoinedAt,
                         member.IsMuted,
-                        member.IsPinned);
+                        member.IsPinned,
+                        memberSeenAt);
                 })
-                .ToList());
+                .ToList(),
+            otherUserId,
+            otherUserLastSeen);
     }
 
     protected static MessageListItem ToMessageItem(Message message)

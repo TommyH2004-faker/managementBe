@@ -85,6 +85,9 @@ public sealed class User : AggregateRoot
     /// Last login time
     public DateTime? LastLoginAt { get; set; }
 
+    /// Last realtime activity / disconnect time (persisted across server restarts)
+    public DateTime? LastSeenAt { get; set; }
+
     /// IP of last login
     public string? LastLoginIp { get; set; }
 
@@ -280,6 +283,7 @@ public sealed class User : AggregateRoot
         FailedLoginCount = 0;
         LockoutEnd = null;
         LastLoginAt = DateTime.UtcNow;
+        LastSeenAt = DateTime.UtcNow;
 
         return Result.Success();
     }
@@ -368,6 +372,14 @@ public sealed class User : AggregateRoot
         LastPasswordChangedAt = passwordCredential.ChangedAt;
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Tự động nâng cấp độ mạnh thuật toán băm khi đăng nhập mà vẫn giữ nguyên trạng thái MustChangePassword.
+    /// </summary>
+    public void UpgradePasswordHash(string upgradedHash, string algorithm = "PBKDF2-SHA256")
+    {
+        PasswordHash = PasswordHash.UpgradeHash(upgradedHash, algorithm);
     }
     /// <summary>
     /// Hệ thống đặt mật khẩu tạm thời khi người dùng quên mật khẩu.

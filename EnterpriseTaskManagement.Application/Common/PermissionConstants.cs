@@ -88,6 +88,14 @@ public static class PermissionConstants
         public const string Reopen = "PROJECT.REOPEN";
     }
 
+    public static class DepartmentMember
+    {
+        public const string View = "DEPARTMENT_MEMBER.VIEW";
+        public const string Add = "DEPARTMENT_MEMBER.ADD";
+        public const string ChangeRole = "DEPARTMENT_MEMBER.CHANGE_ROLE";
+        public const string Remove = "DEPARTMENT_MEMBER.REMOVE";
+    }
+
     public static class ProjectMember
     {
         public const string View = "PROJECT_MEMBER.VIEW";
@@ -105,6 +113,32 @@ public static class PermissionConstants
         public const string Create = "EMPLOYEE.CREATE";
         public const string Update = "EMPLOYEE.UPDATE";
         public const string Delete = "EMPLOYEE.DELETE";
+    }
+    public static class Task
+    {
+        public const string View = "TASK.VIEW";
+        public const string Create = "TASK.CREATE";
+        public const string Update = "TASK.UPDATE";
+        public const string Delete = "TASK.DELETE";
+        public const string Move = "TASK.MOVE";
+        public const string Assign = "TASK.ASSIGN";
+        public const string Comment = "TASK.COMMENT";
+    }
+    public static class Position
+    {
+        public const string View = "POSITION.VIEW";
+        public const string Create = "POSITION.CREATE";
+        public const string Update = "POSITION.UPDATE";
+        public const string Delete = "POSITION.DELETE";
+    }
+    public static class Report
+    {
+        public const string View = "REPORT.VIEW";
+        public const string Export = "REPORT.EXPORT";
+    }
+    public static class AuditLog
+    {
+        public const string View = "AUDIT_LOG.VIEW";
     }
     public static class Chat
 {

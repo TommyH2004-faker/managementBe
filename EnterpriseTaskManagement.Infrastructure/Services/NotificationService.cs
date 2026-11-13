@@ -57,12 +57,25 @@ public sealed class NotificationService : INotificationService
             return;
 
         var userIds = await _db.EmployeeProfiles
+            .AsNoTracking()
             .Where(e =>
                 e.IsActive &&
                 (empIds.Contains(e.Id) || empIds.Contains(e.UserId)))
             .Select(e => e.UserId)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+        var directUserIds = await _db.Users
+            .AsNoTracking()
+            .Where(u => empIds.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+
+        userIds = userIds
+            .Concat(directUserIds)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
 
         if (userIds.Count == 0)
         {

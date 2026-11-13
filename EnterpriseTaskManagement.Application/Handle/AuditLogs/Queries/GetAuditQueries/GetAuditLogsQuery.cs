@@ -1,12 +1,13 @@
-
-
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
+
 namespace EnterpriseTaskManagement.Application.Handle.AuditLogs.Queries.GetAuditLogs;
 
+[AuthorizePermission(PermissionConstants.AuditLog.View)]
 public sealed record GetAuditLogsQuery(
     string? Search = null,
     AuditModule? Module = null,

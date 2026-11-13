@@ -10,18 +10,18 @@ public sealed class TaskMovedEventHandler : INotificationHandler<TaskMovedEvent>
 {
     private readonly INotificationService _notificationService;
     private readonly ITaskItemRepository _taskItemRepository;
-    private readonly IProjectNotificationRecipientResolver _projectRecipients;
+    private readonly ITaskNotificationRecipientResolver _taskRecipients;
     private readonly ILogger<TaskMovedEventHandler> _logger;
 
     public TaskMovedEventHandler(
         INotificationService notificationService,
         ITaskItemRepository taskItemRepository,
-        IProjectNotificationRecipientResolver projectRecipients,
+        ITaskNotificationRecipientResolver taskRecipients,
         ILogger<TaskMovedEventHandler> logger)
     {
         _notificationService = notificationService;
         _taskItemRepository = taskItemRepository;
-        _projectRecipients = projectRecipients;
+        _taskRecipients = taskRecipients;
         _logger = logger;
     }
 
@@ -29,12 +29,20 @@ public sealed class TaskMovedEventHandler : INotificationHandler<TaskMovedEvent>
     {
         try
         {
+            // Nếu chuyển sang cột Done thì TaskCompletedEvent đã gửi thông báo hoàn thành,
+            // tránh bắn trùng 2 thông báo cùng lúc cho 1 thao tác kéo thả.
+            if (notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Done &&
+                notification.OldStatus != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            {
+                return;
+            }
+
             var task = await _taskItemRepository.GetByIdAsync(notification.TaskId, cancellationToken);
             if (task is null)
                 return;
 
-            var recipientUserIds = await _projectRecipients.ResolveActiveMembersAsync(
-                notification.ProjectId!.Value,
+            var recipientUserIds = await _taskRecipients.ResolveAsync(
+                notification.TaskId,
                 notification.MovedByUserId,
                 cancellationToken);
 
@@ -53,8 +61,8 @@ public sealed class TaskMovedEventHandler : INotificationHandler<TaskMovedEvent>
                 senderUserId: notification.MovedByUserId,
                 recipientUserIds: recipientUserIds,
                 taskId: notification.TaskId,
-                projectId: notification.ProjectId,
-                boardId: notification.BoardId,
+                projectId: notification.ProjectId ?? task.ProjectId,
+                boardId: notification.BoardId ?? task.BoardId,
                 notificationCode: "TASK_MOVED",
                 cancellationToken: cancellationToken);
         }

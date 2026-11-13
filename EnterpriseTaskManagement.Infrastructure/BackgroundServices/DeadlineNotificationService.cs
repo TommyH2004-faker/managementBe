@@ -74,6 +74,7 @@ public sealed class DeadlineNotificationService : BackgroundService
         var audit = scope.ServiceProvider.GetRequiredService<IAuditTrail>();
         var activity = scope.ServiceProvider.GetRequiredService<IActivityTrail>();
         var projectRecipients = scope.ServiceProvider.GetRequiredService<IProjectNotificationRecipientResolver>();
+        var taskRecipients = scope.ServiceProvider.GetRequiredService<ITaskNotificationRecipientResolver>();
         var now = DateTime.UtcNow;
         var dueSoonUntil = now.AddHours(Math.Max(1, _options.DueSoonHours));
 
@@ -128,8 +129,8 @@ public sealed class DeadlineNotificationService : BackgroundService
                 continue;
             }
 
-            var recipients = await projectRecipients.ResolveActiveMembersAsync(
-                task.ProjectId,
+            var recipients = await taskRecipients.ResolveAsync(
+                task.Id,
                 Guid.Empty,
                 cancellationToken);
 
@@ -184,8 +185,8 @@ public sealed class DeadlineNotificationService : BackgroundService
                 continue;
             }
 
-            var recipients = await projectRecipients.ResolveActiveMembersAsync(
-                task.ProjectId,
+            var recipients = await taskRecipients.ResolveAsync(
+                task.Id,
                 Guid.Empty,
                 cancellationToken);
 
@@ -219,8 +220,7 @@ public sealed class DeadlineNotificationService : BackgroundService
             .Where(x =>
                 x.EndDate.HasValue &&
                 x.EndDate.Value <= now &&
-                x.Status == ProjectStatus.Active &&
-                x.IsActive)
+                x.Status == ProjectStatus.Active)
             .ToListAsync(cancellationToken);
 
         foreach (var project in projects)

@@ -97,10 +97,8 @@ public sealed class OutboxMessage
 
         AggregateId = aggregateId;
 
-        EventType =
-            integrationEvent
-            .GetType()
-            .AssemblyQualifiedName!;
+        var type = integrationEvent.GetType();
+        EventType = $"{type.FullName}, {type.Assembly.GetName().Name}";
 
 
         EventData = eventData;

@@ -1,7 +1,9 @@
 
+using System.Net;
 using EnterpriseTaskManagement.Application.Abstractions.Email;
 using EnterpriseTaskManagement.Application.IntergrationEvent.Employee;
 using MediatR;
+using Microsoft.Extensions.Configuration;
 
 namespace EnterpriseTaskManagement.Application.HandlerEvents.Employee;
 
@@ -9,17 +11,30 @@ public sealed class EmployeeCreatedIntegrationEventHandler
     : INotificationHandler<EmployeeCreatedIntegrationEvent>
 {
     private readonly IEmailService _emailService;
+    private readonly IConfiguration _configuration;
 
-    public EmployeeCreatedIntegrationEventHandler(IEmailService emailService)
+    public EmployeeCreatedIntegrationEventHandler(
+        IEmailService emailService,
+        IConfiguration configuration)
     {
         _emailService = emailService;
+        _configuration = configuration;
     }
 
     public Task Handle(
         EmployeeCreatedIntegrationEvent notification,
         CancellationToken cancellationToken)
     {
-        var subject = "Thông báo tạo tài khoản nhân viên";
+        var subject = "Thông báo cấp tài khoản nhân viên - Hệ thống Quản lý Công việc";
+        var frontendUrl = (_configuration["AppUrls:FrontendBaseUrl"] ?? "http://localhost:5173").TrimEnd('/');
+        var loginLink = WebUtility.HtmlEncode($"{frontendUrl}/login");
+        var fullName = WebUtility.HtmlEncode(notification.FullName);
+        var employeeCode = WebUtility.HtmlEncode(notification.EmployeeCode);
+        var departmentName = WebUtility.HtmlEncode(notification.DepartmentName);
+        var positionName = WebUtility.HtmlEncode(notification.PositionName);
+        var email = WebUtility.HtmlEncode(notification.Email);
+        var username = WebUtility.HtmlEncode(notification.Username);
+        var temporaryPassword = WebUtility.HtmlEncode(notification.TemporaryPassword);
 
         var body = $"""
         <!DOCTYPE html>
@@ -88,7 +103,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                         margin: 0 0 12px;
                                         font-size: 16px;
                                     ">
-                                        Xin chào <strong>{notification.FullName}</strong>,
+                                        Xin chào <strong>{fullName}</strong>,
                                     </p>
 
                                     <p style="
@@ -139,7 +154,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 font-weight: 600;
                                                 color: #111827;
                                             ">
-                                                {notification.EmployeeCode}
+                                                {employeeCode}
                                             </td>
                                         </tr>
 
@@ -158,7 +173,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 color: #111827;
                                                 border-top: 1px solid #e5e7eb;
                                             ">
-                                                {notification.DepartmentName}
+                                                {departmentName}
                                             </td>
                                         </tr>
 
@@ -177,7 +192,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 color: #111827;
                                                 border-top: 1px solid #e5e7eb;
                                             ">
-                                                {notification.PositionName}
+                                                {positionName}
                                             </td>
                                         </tr>
 
@@ -195,7 +210,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 color: #111827;
                                                 border-top: 1px solid #e5e7eb;
                                             ">
-                                                {notification.Email}
+                                                {email}
                                             </td>
                                         </tr>
 
@@ -237,7 +252,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 font-weight: 700;
                                                 color: #1d4ed8;
                                             ">
-                                                {notification.Username}
+                                                {username}
                                             </td>
                                         </tr>
 
@@ -258,11 +273,27 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                                 font-family: monospace;
                                                 font-size: 15px;
                                             ">
-                                                {notification.TemporaryPassword}
+                                                {temporaryPassword}
                                             </td>
                                         </tr>
 
                                     </table>
+
+                                    <div style="text-align: center; margin: 26px 0 8px;">
+                                        <a href="{loginLink}"
+                                           style="
+                                               display: inline-block;
+                                               background-color: #2563eb;
+                                               color: #ffffff;
+                                               text-decoration: none;
+                                               font-size: 15px;
+                                               font-weight: 600;
+                                               padding: 14px 32px;
+                                               border-radius: 8px;
+                                           ">
+                                            Đăng nhập hệ thống ngay
+                                        </a>
+                                    </div>
 
                                 </td>
                             </tr>
@@ -380,7 +411,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
         </html>
         """;
 
-        return _emailService.SendRegistrationEmailAsync(
+        return _emailService.SendEmailAsync(
             notification.Email,
             subject,
             body,

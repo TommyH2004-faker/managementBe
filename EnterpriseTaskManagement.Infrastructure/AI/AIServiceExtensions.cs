@@ -70,7 +70,6 @@ public static class AIServiceExtensions
         services.AddScoped<AIQueryRouter>();
         services.AddScoped<AIContextBuilder>();
         services.AddScoped<AIPromptBuilder>();
-        services.AddScoped<AIEntityResolver>();
 
         // 9. Background Worker đồng bộ vector tri thức
         services.AddHostedService<KnowledgeSyncWorker>();

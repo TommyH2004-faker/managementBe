@@ -6,7 +6,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
 
-[AuthorizePermission(PermissionConstants.Project.Update)]
+[AuthorizePermission(PermissionConstants.Task.Create)]
 public sealed record CreateTaskCommand(
     Guid ProjectId,
     Guid BoardId,

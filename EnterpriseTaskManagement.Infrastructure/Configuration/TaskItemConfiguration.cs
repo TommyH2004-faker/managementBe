@@ -147,6 +147,10 @@ public sealed class TaskItemConfiguration
 
         builder.HasIndex(x => x.IsDeleted);
 
+        // Optimistic Concurrency Control bằng cột hệ thống xmin của PostgreSQL
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
+
         builder.HasIndex(x => new
         {
             x.ColumnId,

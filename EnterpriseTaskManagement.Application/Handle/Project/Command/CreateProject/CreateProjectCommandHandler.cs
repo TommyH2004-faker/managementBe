@@ -15,18 +15,21 @@ public sealed class CreateProjectCommandHandler
     : IRequestHandler<CreateProjectCommand, Result<ProjectDetail>>
 {
     private readonly IProjectRepository _projectRepository;
+    private readonly IDepartmentRepository _departmentRepository;
     private readonly IKanbanBoardRepository _boardRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     public CreateProjectCommandHandler(
         IProjectRepository projectRepository,
+        IDepartmentRepository departmentRepository,
         IKanbanBoardRepository boardRepository,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork)
     {
         _projectRepository = projectRepository;
+        _departmentRepository = departmentRepository;
         _boardRepository = boardRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
@@ -37,6 +40,26 @@ public sealed class CreateProjectCommandHandler
         CreateProjectCommand request,
         CancellationToken cancellationToken)
     {
+        // ============================================================
+        // 0. Validate Department Active Status
+        // ============================================================
+
+        var department = await _departmentRepository.GetByIdAsync(
+            request.DepartmentId,
+            cancellationToken);
+
+        if (department is null || department.IsDeleted)
+        {
+            return Result.Failure<ProjectDetail>(
+                DepartmentError.NotFound);
+        }
+
+        if (!department.IsActive)
+        {
+            return Result.Failure<ProjectDetail>(
+                DepartmentError.Inactive);
+        }
+
         // ============================================================
         // 1. Check duplicate project code
         // ============================================================

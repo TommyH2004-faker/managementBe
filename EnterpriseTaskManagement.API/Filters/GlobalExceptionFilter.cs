@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
 
 namespace EnterpriseTaskManagement.API.Filters;
 
@@ -59,6 +60,29 @@ public class GlobalExceptionFilter : IExceptionFilter
             })
             {
                 StatusCode = StatusCodes.Status401Unauthorized
+            };
+
+            context.ExceptionHandled = true;
+            return;
+        }
+
+        // Optimistic Concurrency Conflict (2 người cùng sửa 1 bản ghi cùng lúc)
+        if (context.Exception is DbUpdateConcurrencyException concurrencyEx)
+        {
+            _logger.LogWarning(
+                concurrencyEx,
+                "Optimistic concurrency conflict detected on {Path}.",
+                context.HttpContext.Request.Path);
+
+            context.Result = new ObjectResult(new
+            {
+                status = StatusCodes.Status409Conflict,
+                errorCode = "CONCURRENCY_CONFLICT",
+                message = "Dữ liệu này vừa được một thành viên khác cập nhật. Hệ thống đã đồng bộ lại phiên bản mới nhất, vui lòng kiểm tra và thao tác lại.",
+                traceId = context.HttpContext.TraceIdentifier
+            })
+            {
+                StatusCode = StatusCodes.Status409Conflict
             };
 
             context.ExceptionHandled = true;

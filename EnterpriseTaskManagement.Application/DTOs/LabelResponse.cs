@@ -4,6 +4,5 @@ public sealed record LabelResponse(
     Guid ProjectId,
     string Name,
     string Color,
-    string Description,
-    bool IsActive
+    string Description
 );

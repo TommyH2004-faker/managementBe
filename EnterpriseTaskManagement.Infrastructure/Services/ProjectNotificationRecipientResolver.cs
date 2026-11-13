@@ -16,7 +16,7 @@ public sealed class ProjectNotificationRecipientResolver
         Guid actorUserId,
         CancellationToken cancellationToken = default)
     {
-        var memberIds = await _db.ProjectMembers
+        var candidateIds = await _db.ProjectMembers
             .AsNoTracking()
             .Where(x => x.ProjectId == projectId && x.IsActive)
             .Select(x => x.EmployeeId)
@@ -24,27 +24,33 @@ public sealed class ProjectNotificationRecipientResolver
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        var memberUserIds = await _db.EmployeeProfiles
-            .Where(x => memberIds.Contains(x.Id) && x.IsActive)
+        var managerId = await _db.Projects
+            .AsNoTracking()
+            .Where(x => x.Id == projectId)
+            .Select(x => x.ManagerId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (managerId != Guid.Empty)
+            candidateIds.Add(managerId);
+
+        if (candidateIds.Count == 0)
+            return Array.Empty<Guid>();
+
+        var userIdsFromProfiles = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(x => x.IsActive && (candidateIds.Contains(x.Id) || candidateIds.Contains(x.UserId)))
             .Select(x => x.UserId)
             .ToListAsync(cancellationToken);
 
-        memberUserIds.AddRange(memberIds);
+        var directUserIds = await _db.Users
+            .AsNoTracking()
+            .Where(u => candidateIds.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
 
-        var managerUserId = await _db.Projects
-            .Where(x => x.Id == projectId)
-            .Join(
-                _db.EmployeeProfiles,
-                project => project.ManagerId,
-                employee => employee.Id,
-                (_, employee) => employee.UserId)
-            .SingleOrDefaultAsync(cancellationToken);
-
-        if (managerUserId != Guid.Empty)
-            memberUserIds.Add(managerUserId);
-
-        return memberUserIds
-            .Where(x => x != actorUserId)
+        return userIdsFromProfiles
+            .Concat(directUserIds)
+            .Where(x => x != Guid.Empty && x != actorUserId)
             .Distinct()
             .ToArray();
     }

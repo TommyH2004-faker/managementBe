@@ -109,8 +109,7 @@
 //                 b.Description,
 //                 b.BoardType.ToString(),
 //                 b.IsDefault,
-//                 b.IsActive,
-//                 b.Columns.Count(c => c.IsActive),
+//                 b.Columns.Count(c => !c.IsDeleted),
 //                 _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived)))
 //             .ToListAsync(cancellationToken);
 
@@ -610,8 +609,7 @@ public sealed class ProjectRepository : IProjectRepository
                 b.Description,
                 b.BoardType.ToString(),
                 b.IsDefault,
-                b.IsActive,
-                b.Columns.Count(c => c.IsActive),
+                b.Columns.Count,
                 _db.TaskItems.Count(t =>
                     t.BoardId == b.Id &&
                     !t.IsArchived &&
@@ -632,7 +630,6 @@ public sealed class ProjectRepository : IProjectRepository
             EndDate = project.EndDate,
             Priority = project.Priority.ToString(),
             Status = project.Status.ToString(),
-            IsActive = project.IsActive,
             StatusReason = project.StatusReason,
             StatusChangedBy = project.StatusChangedBy,
             StatusChangedAt = project.StatusChangedAt,
@@ -745,7 +742,6 @@ public sealed class ProjectRepository : IProjectRepository
                 p.EndDate,
                 p.Priority.ToString(),
                 p.Status.ToString(),
-                p.IsActive,
                 p.CreatedAt,
                 p.UpdatedAt,
 

@@ -74,6 +74,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
     public DbSet<Department> Departments => Set<Department>();
+    public DbSet<DepartmentMember> DepartmentMembers => Set<DepartmentMember>();
     public DbSet<EmployeeProfile> EmployeeProfiles => Set<EmployeeProfile>();
     public DbSet<Position> Positions => Set<Position>();
     public DbSet<Checklist> Checklists => Set<Checklist>();
@@ -137,57 +138,72 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Ignore<Task>();
 
     }
-        /// <summary>
-        /// Publish domain events before the final save so handlers can add
-        /// additional tracked entities such as outbox messages.
-        /// </summary>
+    private bool _isDispatchingDomainEvents;
+
+    /// <summary>
+    /// Publish domain events safely (clearing events before publishing to prevent re-entrancy)
+    /// so handlers can stage additional tracked entities such as outbox messages in the same transaction.
+    /// </summary>
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)
     {
-        var domainEntities = ChangeTracker
-            .Entries<BaseEntity>()
-            .Where(x => x.Entity.DomainEvents.Any())
-            .ToList();
-
-        var domainEvents = domainEntities
-            .SelectMany(x => x.Entity.DomainEvents)
-            .ToList();
-
         try
         {
-            var userId = _currentUser.UserId;
-            foreach (var entry in ChangeTracker.Entries<IAuditable>())
-            {
-                var auditable = (AuditableEntity)entry.Entity;
-                if (entry.State == EntityState.Added)
-                {
-                    auditable.MarkCreated(userId);
+            ApplyAuditMetadata();
 
-                    // Fallback an toàn cho background jobs nếu CreatedBy là bắt buộc nhưng không có người dùng hiện tại
-                    if ((!auditable.CreatedBy.HasValue || auditable.CreatedBy == Guid.Empty) && entry.Entity is Notification)
+            if (!_isDispatchingDomainEvents)
+            {
+                _isDispatchingDomainEvents = true;
+                try
+                {
+                    var totalPublished = 0;
+                    const int maxDispatchPasses = 10;
+                    var pass = 0;
+
+                    while (pass < maxDispatchPasses)
                     {
-                        auditable.MarkCreated(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+                        var domainEntities = ChangeTracker
+                            .Entries<BaseEntity>()
+                            .Where(x => x.Entity.DomainEvents.Any())
+                            .ToList();
+
+                        if (domainEntities.Count == 0)
+                            break;
+
+                        var domainEvents = domainEntities
+                            .SelectMany(x => x.Entity.DomainEvents)
+                            .ToList();
+
+                        // Xóa DomainEvents NGAY TRƯỚC KHI Publish để triệt tiêu hoàn toàn lỗi đệ quy / lặp sự kiện
+                        foreach (var entity in domainEntities)
+                        {
+                            entity.Entity.ClearDomainEvents();
+                        }
+
+                        foreach (var domainEvent in domainEvents)
+                        {
+                            await _mediator.Publish(domainEvent, cancellationToken);
+                        }
+
+                        totalPublished += domainEvents.Count;
+                        pass++;
+
+                        // Cập nhật metadata cho các entity mới được thêm bởi DomainEvent handler
+                        ApplyAuditMetadata();
+                    }
+
+                    if (totalPublished > 0)
+                    {
+                        _logger.LogInformation(
+                            "Published {Count} domain event(s).",
+                            totalPublished);
                     }
                 }
-                else if (entry.State == EntityState.Modified)
+                finally
                 {
-                    auditable.MarkUpdated(userId);
+                    _isDispatchingDomainEvents = false;
                 }
             }
-
-            foreach (var domainEvent in domainEvents)
-            {
-                await _mediator.Publish(domainEvent, cancellationToken);
-            }
-
-            foreach (var entity in domainEntities)
-            {
-                entity.Entity.ClearDomainEvents();
-            }
-
-            _logger.LogInformation(
-                "Published {Count} domain events.",
-                domainEvents.Count);
 
             return await base.SaveChangesAsync(cancellationToken);
         }
@@ -198,6 +214,32 @@ public class ApplicationDbContext : DbContext
                 "Error publishing domain events or saving changes.");
 
             throw;
+        }
+    }
+
+    private void ApplyAuditMetadata()
+    {
+        var userId = _currentUser.UserId;
+        foreach (var entry in ChangeTracker.Entries<IAuditable>())
+        {
+            var auditable = (AuditableEntity)entry.Entity;
+            if (entry.State == EntityState.Added)
+            {
+                if (!auditable.CreatedBy.HasValue || auditable.CreatedBy == Guid.Empty)
+                {
+                    auditable.MarkCreated(userId);
+                }
+
+                // Fallback an toàn cho background jobs nếu CreatedBy là bắt buộc nhưng không có người dùng hiện tại
+                if ((!auditable.CreatedBy.HasValue || auditable.CreatedBy == Guid.Empty) && entry.Entity is Notification)
+                {
+                    auditable.MarkCreated(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+                }
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                auditable.MarkUpdated(userId);
+            }
         }
     }
     

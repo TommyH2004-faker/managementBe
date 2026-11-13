@@ -36,8 +36,34 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Common.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Kiểm tra cấu hình bắt buộc lúc khởi động để tránh lỗi ngầm khi deploy lên Server thật
+var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(defaultConnection))
+{
+    throw new InvalidOperationException(
+        "Thiếu cấu hình Database! Vui lòng thiết lập biến môi trường 'ConnectionStrings__DefaultConnection' (hoặc trong appsettings.Development.json khi chạy local).");
+}
+
+var jwtSecretKey = builder.Configuration["JwtOptions:SecretKey"];
+if (string.IsNullOrWhiteSpace(jwtSecretKey) || jwtSecretKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Thiếu hoặc chuỗi 'JwtOptions__SecretKey' quá ngắn (< 32 ký tự)! Vui lòng cấu hình biến môi trường bảo mật trước khi chạy hệ thống.");
+}
+
+// Hỗ trợ Reverse Proxy (Nginx / Cloudflare / IIS) khi gắn Domain + HTTPS thật
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 
 // ============================================================
@@ -71,6 +97,12 @@ builder.Services.AddMediatR(cfg =>
         typeof(
             EnterpriseTaskManagement.API.Common.Authorization
                 .ProjectAccessBehavior<,>));
+
+    // 3. Realtime broadcast cho Project / Kanban / Task sau khi lưu DB thành công
+    cfg.AddOpenBehavior(
+        typeof(
+            EnterpriseTaskManagement.API.Common.Realtime
+                .ProjectRealtimeBroadcastBehavior<,>));
 });
 
 builder.Services.AddValidatorsFromAssembly(
@@ -88,6 +120,7 @@ builder.Services.AddScoped<
     IPermissionChecker,
     PermissionChecker>();
 builder.Services.AddScoped<IProjectAccessService, ProjectAccessService>();
+builder.Services.AddScoped<IDepartmentAccessService, DepartmentAccessService>();
 
 
 // ============================================================
@@ -209,10 +242,9 @@ builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IPermissionRepository, PermissionRepository>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
-builder.Services.AddScoped<IProjectInvitationRepository, ProjectInvitationRepository>();
-builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 builder.Services.AddScoped<IEmailVerificationRepository, EmailVerificationRepository>();
 builder.Services.AddScoped<IDepartmentRepository, DepartmentRepository>();
+builder.Services.AddScoped<IDepartmentMemberRepository, DepartmentMemberRepository>();
 builder.Services.AddScoped<IPositionRepository, PositionRepository>();
 builder.Services.AddScoped<IEmployeeProfileRepository, EmployeeProfileRepository>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
@@ -229,6 +261,7 @@ builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<INotificationNotifier, NotificationNotifier>();
+builder.Services.AddScoped<IProjectRealtimeNotifier, SignalRProjectRealtimeNotifier>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<ITaskNotificationRecipientResolver, TaskNotificationRecipientResolver>();
 builder.Services.AddScoped<IProjectNotificationRecipientResolver, ProjectNotificationRecipientResolver>();
@@ -281,7 +314,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 
 
 // ============================================================
-// MVC + GLOBAL EXCEPTION FILTER
+// MVC + GLOBAL EXCEPTION FILTER + CORS + RATE LIMITING
 // ============================================================
 
 builder.Services.AddControllers(options =>
@@ -289,17 +322,111 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<GlobalExceptionFilter>();
 });
 builder.Services.AddSignalR();
+
+var configuredOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? Array.Empty<string>();
+
+var frontendBaseUrl = builder.Configuration["AppUrls:FrontendBaseUrl"];
+var allowedOrigins = configuredOrigins
+    .Concat(string.IsNullOrWhiteSpace(frontendBaseUrl) ? Array.Empty<string>() : new[] { frontendBaseUrl })
+    .Concat(builder.Environment.IsDevelopment()
+        ? new[] { "http://localhost:5173", "http://localhost:3000" }
+        : Array.Empty<string>())
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
         policy
-            .WithOrigins("http://localhost:5173")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
     });
 });
+
+// Rate Limiting chống Brute-Force mật khẩu & bảo vệ hạn mức gửi Gmail
+var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 10);
+var authWindowSeconds = builder.Configuration.GetValue("RateLimiting:AuthWindowSeconds", 60);
+var emailPermitLimit = builder.Configuration.GetValue("RateLimiting:EmailPermitLimit", 3);
+var emailWindowSeconds = builder.Configuration.GetValue("RateLimiting:EmailWindowSeconds", 300);
+var globalPermitLimit = builder.Configuration.GetValue("RateLimiting:GlobalPermitLimit", 180);
+var globalWindowSeconds = builder.Configuration.GetValue("RateLimiting:GlobalWindowSeconds", 60);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsJsonAsync(new
+        {
+            status = StatusCodes.Status429TooManyRequests,
+            errorCode = "TOO_MANY_REQUESTS",
+            message = "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi ít phút rồi thử lại.",
+            traceId = context.HttpContext.TraceIdentifier
+        }, cancellationToken: token);
+    };
+
+    options.AddPolicy("auth-strict", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"auth:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authPermitLimit,
+                Window = TimeSpan.FromSeconds(authWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("auth-email", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"email:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = emailPermitLimit,
+                Window = TimeSpan.FromSeconds(emailWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        // Không giới hạn luồng kết nối / gói tin WebSocket của SignalR
+        if (httpContext.Request.Path.StartsWithSegments("/hubs"))
+        {
+            return RateLimitPartition.GetNoLimiter("signalr-hubs");
+        }
+
+        var userKey = httpContext.User.FindFirst("sub")?.Value
+            ?? httpContext.Connection.RemoteIpAddress?.ToString()
+            ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"global:{userKey}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = globalPermitLimit,
+                Window = TimeSpan.FromSeconds(globalWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -324,6 +451,8 @@ var app = builder.Build();
 // HTTP PIPELINE
 // ============================================================
 
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -335,6 +464,7 @@ app.UseHttpsRedirection();
 app.UseCors("Frontend");
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

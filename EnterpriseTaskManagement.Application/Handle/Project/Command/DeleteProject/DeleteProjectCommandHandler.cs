@@ -49,14 +49,14 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
         if (project.Status is not (ProjectStatus.Planning or ProjectStatus.Cancelled))
             return Result.Failure(ProjectErrors.CannotDeleteActiveProject);
 
-        var oldValues = new { project.Status, project.IsActive, project.IsDeleted };
+        var oldValues = new { project.Status, project.IsDeleted };
         project.SoftDelete(_currentUser.UserId);
 
         await _audit.RecordAsync(
             AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.Delete,
             $"Đã xóa mềm dự án '{project.Name}'.",
             oldValues,
-            new { project.Status, project.IsActive, project.IsDeleted, project.DeletedAt },
+            new { project.Status, project.IsDeleted, project.DeletedAt },
             cancellationToken: cancellationToken);
         await _activity.RecordAsync(
             ActivityType.ProjectUpdated, project.Id, $"Đã xoá dự án '{project.Name}'",

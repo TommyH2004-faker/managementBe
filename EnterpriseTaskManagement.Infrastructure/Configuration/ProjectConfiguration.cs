@@ -74,12 +74,6 @@ public sealed class ProjectConfiguration
             .HasConversion<int>()
             .IsRequired();
 
-
-
-        builder.Property(x => x.IsActive)
-            .HasDefaultValue(true)
-            .IsRequired();
-
         builder.Property(x => x.StatusReason)
             .HasMaxLength(1000);
 
@@ -111,7 +105,10 @@ public sealed class ProjectConfiguration
 
         builder.HasIndex(x => x.Status);
 
-        builder.HasIndex(x => x.IsActive);
         builder.HasQueryFilter(x => !x.IsDeleted);
+
+        // Optimistic Concurrency Control bằng cột hệ thống xmin của PostgreSQL
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
     }
 }

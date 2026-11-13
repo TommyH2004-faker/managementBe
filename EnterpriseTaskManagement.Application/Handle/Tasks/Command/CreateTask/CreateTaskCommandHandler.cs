@@ -100,8 +100,7 @@ public sealed class CreateTaskCommandHandler
             cancellationToken);
 
         if (column is null ||
-            column.BoardId != request.BoardId ||
-            !column.IsActive)
+            column.BoardId != request.BoardId)
         {
             return Result.Failure<TaskCard>(
                 CommonErrors.Validation);

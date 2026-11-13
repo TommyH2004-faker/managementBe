@@ -201,7 +201,6 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
         Description = board.Description,
         BoardType = board.BoardType.ToString(),
         IsDefault = board.IsDefault,
-        IsActive = board.IsActive,
 
         // 4. Mapping Columns và Tasks
         Columns = board.Columns
@@ -215,7 +214,6 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 WipLimit = c.WipLimit,
                 Color = c.Color,
                 IsCompletedColumn = c.IsCompletedColumn,
-                IsActive = c.IsActive,
 
                 Tasks = tasks
                     .Where(t => t.ColumnId == c.Id)
@@ -235,8 +233,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
         .AnyAsync(
             b =>
                 b.Id == boardId &&
-                b.ProjectId == projectId &&
-                b.IsActive,
+                b.ProjectId == projectId,
             cancellationToken);
 }
 
@@ -253,7 +250,6 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 b.Description,
                 b.BoardType.ToString(),
                 b.IsDefault,
-                b.IsActive,
                 b.Columns.Count,
                 _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived && !t.IsDeleted)))
             .ToListAsync(cancellationToken);
@@ -273,7 +269,6 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 b.Description,
                 b.BoardType.ToString(),
                 b.IsDefault,
-                b.IsActive,
                 b.Columns.Count,
                 _db.TaskItems.Count(t => t.BoardId == b.Id && !t.IsArchived && !t.IsDeleted)))
             .ToListAsync(cancellationToken);

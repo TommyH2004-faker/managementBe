@@ -14,7 +14,7 @@ public sealed class TaskCommentAddedEventHandler : INotificationHandler<TaskComm
     private readonly ITaskItemRepository _taskItemRepository;
     private readonly ITaskAssignmentRepository _taskAssignmentRepository;
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
-    private readonly IProjectNotificationRecipientResolver _projectRecipients;
+    private readonly ITaskNotificationRecipientResolver _taskRecipients;
     private readonly ILogger<TaskCommentAddedEventHandler> _logger;
 
     public TaskCommentAddedEventHandler(
@@ -22,14 +22,14 @@ public sealed class TaskCommentAddedEventHandler : INotificationHandler<TaskComm
         ITaskItemRepository taskItemRepository,
         ITaskAssignmentRepository taskAssignmentRepository,
         IEmployeeProfileRepository employeeProfileRepository,
-        IProjectNotificationRecipientResolver projectRecipients,
+        ITaskNotificationRecipientResolver taskRecipients,
         ILogger<TaskCommentAddedEventHandler> logger)
     {
         _notificationService = notificationService;
         _taskItemRepository = taskItemRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
         _employeeProfileRepository = employeeProfileRepository;
-        _projectRecipients = projectRecipients;
+        _taskRecipients = taskRecipients;
         _logger = logger;
     }
 
@@ -58,10 +58,15 @@ public sealed class TaskCommentAddedEventHandler : INotificationHandler<TaskComm
             {
                 foreach (var empId in mentionedEmpIds)
                 {
-                    var profile = await _employeeProfileRepository.GetByIdAsync(empId, cancellationToken);
+                    var profile = await _employeeProfileRepository.GetByIdAsync(empId, cancellationToken)
+                        ?? await _employeeProfileRepository.GetByUserIdAsync(empId, cancellationToken);
                     if (profile is not null && profile.IsActive && profile.UserId != Guid.Empty)
                     {
                         mentionedUserIds.Add(profile.UserId);
+                    }
+                    else
+                    {
+                        mentionedUserIds.Add(empId);
                     }
                 }
 
@@ -84,8 +89,8 @@ public sealed class TaskCommentAddedEventHandler : INotificationHandler<TaskComm
             if (task is not null && !notification.ParentCommentId.HasValue)
             {
                 var otherUserIds = new HashSet<Guid>(
-                    await _projectRecipients.ResolveActiveMembersAsync(
-                        notification.ProjectId ?? task.ProjectId,
+                    await _taskRecipients.ResolveAsync(
+                        notification.TaskId,
                         notification.AuthorUserId,
                         cancellationToken));
 
@@ -105,8 +110,8 @@ public sealed class TaskCommentAddedEventHandler : INotificationHandler<TaskComm
                         senderUserId: notification.AuthorUserId,
                         recipientUserIds: otherUserIds,
                         taskId: notification.TaskId,
-                        projectId: notification.ProjectId,
-                        boardId: notification.BoardId,
+                        projectId: notification.ProjectId ?? task.ProjectId,
+                        boardId: notification.BoardId ?? task.BoardId,
                         notificationCode: "TASK_COMMENTED",
                         cancellationToken: cancellationToken);
                 }

@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Features.Dashboard.Queries.GetDashboardSummary;
+using EnterpriseTaskManagement.Application.Features.Dashboard.Queries.GetDashboardWeeklyTrend;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,10 +19,26 @@ public sealed class DashboardController : ApiController
 
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(
+        [FromQuery] DateTime? fromDate,
+        [FromQuery] DateTime? toDate,
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(
-            new GetDashboardSummaryQuery(),
+            new GetDashboardSummaryQuery(fromDate, toDate),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    [HttpGet("weekly-trend")]
+    public async Task<IActionResult> GetWeeklyTrend(
+        [FromQuery] int? numberOfWeeks,
+        [FromQuery] DateTime? fromDate,
+        [FromQuery] DateTime? toDate,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new GetDashboardWeeklyTrendQuery(numberOfWeeks ?? 4, fromDate, toDate),
             cancellationToken);
 
         return HandleResult(result);

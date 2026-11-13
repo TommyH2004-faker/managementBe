@@ -63,6 +63,7 @@ public sealed class AIDynamicSqlGenerator
         // Quyền truy cập do backend xác định.
         AddDataScopePredicate(
             entity,
+            plan,
             scope,
             whereParts,
             parameters);
@@ -311,6 +312,7 @@ public sealed class AIDynamicSqlGenerator
 
     private static void AddDataScopePredicate(
         AIQueryEntity entity,
+        AIQueryPlan plan,
         AIDataScope scope,
         List<string> whereParts,
         Dictionary<string, object?> parameters)
@@ -339,6 +341,11 @@ public sealed class AIDynamicSqlGenerator
                         scope.AllowedProjectIds,
                         whereParts,
                         parameters);
+                }
+
+                if (plan.IsPersonal)
+                {
+                    AddPersonalTaskFilter(scope, whereParts, parameters);
                 }
 
                 break;
@@ -387,6 +394,26 @@ public sealed class AIDynamicSqlGenerator
             default:
                 throw new InvalidOperationException(
                     $"Chưa cấu hình data scope cho entity '{entity.Name}'.");
+        }
+    }
+
+    private static void AddPersonalTaskFilter(
+        AIDataScope scope,
+        List<string> whereParts,
+        Dictionary<string, object?> parameters)
+    {
+        parameters["scope_user_id"] = scope.UserId;
+
+        if (scope.EmployeeId.HasValue)
+        {
+            parameters["scope_employee_id"] = scope.EmployeeId.Value;
+            whereParts.Add(
+                "t.\"Id\" IN (SELECT ta.\"TaskId\" FROM \"TaskAssignments\" AS ta WHERE ta.\"IsActive\" = true AND (ta.\"EmployeeId\" = @scope_user_id OR ta.\"EmployeeId\" = @scope_employee_id))");
+        }
+        else
+        {
+            whereParts.Add(
+                "t.\"Id\" IN (SELECT ta.\"TaskId\" FROM \"TaskAssignments\" AS ta WHERE ta.\"IsActive\" = true AND ta.\"EmployeeId\" = @scope_user_id)");
         }
     }
 

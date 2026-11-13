@@ -41,6 +41,16 @@ public sealed record AIQueryPlan
     /// Số lượng bản ghi tối đa.
     /// </summary>
     public int Limit { get; init; } = 20;
+
+    /// <summary>
+    /// Nội dung câu hỏi gốc của người dùng.
+    /// </summary>
+    public string? UserQuestion { get; init; }
+
+    /// <summary>
+    /// Đánh dấu câu hỏi mang tính cá nhân ("công việc của tôi", "task của tôi", "của mình").
+    /// </summary>
+    public bool IsPersonal { get; init; }
 }
 
 /// <summary>

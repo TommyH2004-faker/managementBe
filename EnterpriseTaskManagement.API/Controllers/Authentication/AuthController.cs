@@ -15,6 +15,7 @@ using EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
 using EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Auth.Refresh;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
@@ -76,6 +77,7 @@ public sealed class AuthController : ApiController
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> Login(
         [FromBody] LoginCommand command,
         CancellationToken cancellationToken)
@@ -120,6 +122,7 @@ public sealed class AuthController : ApiController
 
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> RefreshToken(
         [FromBody] RefreshTokenRequest request,
         CancellationToken cancellationToken)
@@ -268,6 +271,7 @@ public sealed class AuthController : ApiController
 
     [HttpPost("register")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-email")]
     public async Task<IActionResult> Register(
         [FromBody] CreateUserCommand command,
         CancellationToken cancellationToken)
@@ -278,6 +282,7 @@ public sealed class AuthController : ApiController
 
     [HttpGet("verify-email")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> VerifyEmail(
         [FromQuery] string email,
         [FromQuery] string code,
@@ -290,6 +295,7 @@ public sealed class AuthController : ApiController
 
     [HttpPost("forgot-password")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-email")]
     public async Task<IActionResult> ForgotPassword(
         [FromBody] ForgotPasswordCommand command,
         CancellationToken cancellationToken)

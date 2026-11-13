@@ -70,7 +70,7 @@ public sealed class AssignTaskLabelHandler
             request.LabelId,
             cancellationToken);
 
-        if (label is null || !label.IsActive)
+        if (label is null || label.IsDeleted)
         {
             return Result.Failure<Guid>(
                 CommonErrors.NotFound);

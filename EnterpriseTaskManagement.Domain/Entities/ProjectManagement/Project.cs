@@ -39,8 +39,6 @@ public sealed class Project : AggregateRoot
 
         Priority = priority;
         Status = ProjectStatus.Planning;
-
-        IsActive = true;
     }
 
     /// <summary>
@@ -106,11 +104,6 @@ public sealed class Project : AggregateRoot
     public string? StatusReason { get; private set; }
     public Guid? StatusChangedBy { get; private set; }
     public DateTime? StatusChangedAt { get; private set; }
-
-    /// <summary>
-    /// Có đang hoạt động hay không.
-    /// </summary>
-    public bool IsActive { get; private set; }
 
     public static Result<Project> Create(
         string code,
@@ -232,8 +225,6 @@ public sealed class Project : AggregateRoot
 
         ChangeStatus(ProjectStatus.Completed, null, changedBy, changedAt);
 
-        IsActive = false;
-
         return Result.Success();
     }
 
@@ -243,8 +234,6 @@ public sealed class Project : AggregateRoot
             return Result.Failure(ProjectErrors.InvalidProjectStatus);
 
         ChangeStatus(ProjectStatus.Cancelled, reason, changedBy, changedAt);
-
-        IsActive = false;
 
         return Result.Success();
     }
@@ -275,7 +264,6 @@ public sealed class Project : AggregateRoot
             return Result.Failure(ProjectErrors.InvalidProjectStatus);
 
         ChangeStatus(ProjectStatus.Active, null, changedBy, changedAt);
-        IsActive = true;
 
         return Result.Success();
     }
@@ -294,19 +282,5 @@ public sealed class Project : AggregateRoot
         StatusChangedAt = timestamp;
         _statusHistory.Add(ProjectStatusHistory.Create(
             Id, previousStatus, status, reason, changedBy, timestamp));
-    }
-
-    public Result Activate()
-    {
-        IsActive = true;
-
-        return Result.Success();
-    }
-
-    public Result Deactivate()
-    {
-        IsActive = false;
-
-        return Result.Success();
     }
 }

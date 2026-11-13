@@ -1,9 +1,11 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Reports.Queries.GetReportOverview;
 
+[AuthorizePermission(PermissionConstants.Report.View)]
 public sealed record GetReportOverviewQuery(
     DateTime? FromDate = null,
     DateTime? ToDate = null,
@@ -11,4 +13,3 @@ public sealed record GetReportOverviewQuery(
     Guid? FilterProjectId = null,
     Guid? EmployeeId = null)
     : IRequest<Result<ReportOverviewDto>>;
-

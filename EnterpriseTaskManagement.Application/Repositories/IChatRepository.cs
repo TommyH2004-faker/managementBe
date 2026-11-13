@@ -55,5 +55,9 @@ public interface IChatRepository
     Task<Dictionary<Guid, string>> GetUserNamesAsync(
         IReadOnlyCollection<Guid> userIds,
         CancellationToken cancellationToken);
+
+    Task<Dictionary<Guid, DateTime?>> GetUserLastSeenAsync(
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken);
     }
 

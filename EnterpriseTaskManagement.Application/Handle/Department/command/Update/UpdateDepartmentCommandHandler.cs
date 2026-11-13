@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -14,22 +15,33 @@ namespace EnterpriseTaskManagement.Application.Handle.Department.command.Update
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAuditTrail _audit;
         private readonly IDepartmentRepository _departmentRepository;
-
+        private readonly IDepartmentAccessService _departmentAccessService;
 
         public UpdateDepartmentCommandHandler(
             IUnitOfWork unitOfWork,
             IAuditTrail audit,
-            IDepartmentRepository departmentRepository)
+            IDepartmentRepository departmentRepository,
+            IDepartmentAccessService departmentAccessService)
         {
             _unitOfWork = unitOfWork;
             _audit = audit;
             _departmentRepository = departmentRepository;
+            _departmentAccessService = departmentAccessService;
         }
 
         public async Task<Result<DepartmentResponse>> Handle(
             UpdateDepartmentCommand request, 
             CancellationToken cancellationToken)
         {
+            var canManage = await _departmentAccessService.CanManageDepartmentAsync(
+                request.Id,
+                cancellationToken);
+
+            if (!canManage)
+            {
+                return Result.Failure<DepartmentResponse>(DepartmentMemberErrors.NotAuthorized);
+            }
+
             var department = await _departmentRepository.GetByIdAsync(
                 request.Id, 
                 cancellationToken);

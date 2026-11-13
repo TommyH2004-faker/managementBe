@@ -90,6 +90,21 @@ public sealed class PasswordCredential : ValueObject
             true);
     }
 
+    public PasswordCredential UpgradeHash(string upgradedHash, string algorithm)
+    {
+        if (string.IsNullOrWhiteSpace(upgradedHash))
+            throw new ArgumentException("Password hash is required.", nameof(upgradedHash));
+
+        if (string.IsNullOrWhiteSpace(algorithm))
+            throw new ArgumentException("Algorithm is required.", nameof(algorithm));
+
+        return new PasswordCredential(
+            upgradedHash,
+            algorithm,
+            ChangedAt,
+            MustChangePassword);
+    }
+
     protected override IEnumerable<object> GetEqualityComponents()
     {
         yield return Hash;

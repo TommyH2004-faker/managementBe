@@ -72,9 +72,6 @@ public sealed class KanbanBoardConfiguration
         builder.Property(x => x.IsDefault)
                .HasDefaultValue(false);
 
-        builder.Property(x => x.IsActive)
-               .HasDefaultValue(true);
-
         //==================================================
         // INDEXES
         //==================================================
@@ -84,8 +81,6 @@ public sealed class KanbanBoardConfiguration
         builder.HasIndex(x => x.BoardType);
 
         builder.HasIndex(x => x.IsDefault);
-
-        builder.HasIndex(x => x.IsActive);
 
         builder.HasIndex(x => x.IsDeleted);
 
