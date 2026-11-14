@@ -160,4 +160,25 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
                     && e.Email.ToLower() == normalizedEmail,
                 cancellationToken);
     }
+
+    public async Task<IReadOnlyList<PendingAccountResponseDto>> GetPendingAccountsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var items = await _context.Users
+            .AsNoTracking()
+            .Where(u => !_context.EmployeeProfiles.Any(ep => ep.UserId == u.Id)
+                     && !u.UserRoles.Any(ur => ur.Role.Code.Value == "ADMIN"))
+            .OrderByDescending(u => u.CreatedAt)
+            .Select(u => new PendingAccountResponseDto(
+                u.Id,
+                u.Username.Value,
+                u.Email.Value,
+                (u.FirstName + " " + u.LastName).Trim(),
+                u.IsEmailVerified,
+                u.Status.ToString(),
+                u.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return items;
+    }
 }

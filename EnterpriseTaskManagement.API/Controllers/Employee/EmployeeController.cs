@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmploye
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.DeleteEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetAllEmployee;
+using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPendingAccounts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,16 @@ public sealed class EmployeeController : ApiController
     public EmployeeController(IMediator mediator)
     {
         _mediator = mediator;
+    }
+
+    [HttpGet("pending-accounts")]
+    public async Task<IActionResult> GetPendingAccounts(
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new GetPendingAccountsQuery(),
+            cancellationToken);
+        return HandleResult(result);
     }
 
     [HttpPost]

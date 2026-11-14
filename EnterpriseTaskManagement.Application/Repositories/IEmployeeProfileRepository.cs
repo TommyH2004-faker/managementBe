@@ -52,4 +52,7 @@ public interface IEmployeeProfileRepository
         string email,
         Guid excludeId,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PendingAccountResponseDto>> GetPendingAccountsAsync(
+        CancellationToken cancellationToken = default);
 }

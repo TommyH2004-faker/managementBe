@@ -112,6 +112,15 @@ public class UserRepository : IUserRepository
             "Deleting user: {UserId}",
             id);
 
+        var deptMembers = await _context.DepartmentMembers
+            .Where(dm => dm.UserId == id)
+            .ToListAsync(cancellationToken);
+
+        if (deptMembers.Count > 0)
+        {
+            _context.DepartmentMembers.RemoveRange(deptMembers);
+        }
+
         _context.Users.Remove(user);
     }
 
