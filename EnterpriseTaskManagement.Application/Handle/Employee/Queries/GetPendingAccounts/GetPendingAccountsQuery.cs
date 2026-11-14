@@ -26,3 +26,4 @@ public sealed class GetPendingAccountsQueryHandler
         return Result.Success(items);
     }
 }
+

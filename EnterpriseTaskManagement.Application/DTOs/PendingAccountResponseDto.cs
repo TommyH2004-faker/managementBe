@@ -8,3 +8,4 @@ public sealed record PendingAccountResponseDto(
     bool IsEmailVerified,
     string Status,
     DateTime CreatedAt);
+
