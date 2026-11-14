@@ -37,4 +37,7 @@ public static class EmployeeErrors
 
     public static readonly Error PositionInactive =
         new("Employee.Position.Inactive", "Position is inactive.", ErrorType.Validation);
+
+    public static readonly Error AccountLocked =
+        new("Employee.Account.Locked", "Tài khoản gắn với email này đang bị khóa, không thể liên kết hồ sơ nhân sự.", ErrorType.Validation);
 }

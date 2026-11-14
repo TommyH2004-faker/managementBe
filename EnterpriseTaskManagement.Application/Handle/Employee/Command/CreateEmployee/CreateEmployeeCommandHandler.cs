@@ -84,53 +84,91 @@ public sealed class CreateEmployeeCommandHandler
         if (!position.IsActive)
             return Failure(EmployeeErrors.PositionInactive);
 
-        var username = await GenerateUsernameAsync(
-            employeeCode,
-            cancellationToken);
-
         var existingUserByEmail = await _userRepository.GetByEmailAsync(
             email,
             cancellationToken);
 
-        if (existingUserByEmail is not null)
-            return Failure(EmployeeErrors.EmailAlreadyExists);
-
-        var usernameResult = Username.Create(username);
-        if (usernameResult.IsFailure)
-            return Failure(usernameResult.Error);
-
-        var emailResult = Email.Create(email);
-        if (emailResult.IsFailure)
-            return Failure(emailResult.Error);
-
-        var temporaryPassword = _temporaryPasswordGenerator.Generate();
-        var passwordHash = _passwordHasher.Hash(temporaryPassword);
-        var passwordCredential = PasswordCredential.Create(
-            passwordHash,
-            "PBKDF2-SHA256",
-            mustChangePassword: true);
-
-        var nameParts = SplitFullName(request.FullName);
-        var userResult = User.Register(
-            usernameResult.Value!,
-            emailResult.Value!,
-            passwordCredential,
-            nameParts.FirstName,
-            nameParts.LastName,
-            Gender.Unknown);
-
-        if (userResult.IsFailure)
-            return Failure(userResult.Error);
-
-        var user = userResult.Value!;
-        user.ActivateAsAdminCreatedAccount();
         var roleId = await GetEmployeeRoleIdAsync(cancellationToken);
         if (roleId.IsFailure)
             return Failure(roleId.Error);
 
-        var assignRoleResult = user.AssignRole(roleId.Value);
-        if (assignRoleResult.IsFailure)
-            return Failure(assignRoleResult.Error);
+        User user;
+        string username;
+        string? temporaryPassword = null;
+        bool linkedExistingAccount = false;
+
+        if (existingUserByEmail is not null)
+        {
+            // Kiểm tra xem tài khoản User này đã có hồ sơ nhân sự chưa
+            var existingProfileByUserId = await _employeeRepository.GetByUserIdAsync(
+                existingUserByEmail.Id,
+                cancellationToken);
+
+            if (existingProfileByUserId is not null)
+                return Failure(EmployeeErrors.EmailAlreadyExists);
+
+            if (existingUserByEmail.Status == UserStatus.Locked)
+                return Failure(EmployeeErrors.AccountLocked);
+
+            // Tài khoản tự đăng ký (Self-Registered) đang chờ HR onboard -> Gắn hồ sơ vào User có sẵn
+            user = existingUserByEmail;
+            username = user.Username.Value;
+            linkedExistingAccount = true;
+
+            if (!user.IsEmailVerified || user.Status == UserStatus.PendingActivation)
+            {
+                user.ActivateAsAdminCreatedAccount();
+            }
+
+            var assignRoleResult = user.AssignRole(roleId.Value);
+            if (assignRoleResult.IsFailure && assignRoleResult.Error.Code != "User.RoleAlreadyAssigned")
+            {
+                return Failure(assignRoleResult.Error);
+            }
+        }
+        else
+        {
+            // Luồng tạo mới hoàn toàn: Sinh tài khoản User + Mật khẩu tạm
+            username = await GenerateUsernameAsync(
+                employeeCode,
+                cancellationToken);
+
+            var usernameResult = Username.Create(username);
+            if (usernameResult.IsFailure)
+                return Failure(usernameResult.Error);
+
+            var emailResult = Email.Create(email);
+            if (emailResult.IsFailure)
+                return Failure(emailResult.Error);
+
+            temporaryPassword = _temporaryPasswordGenerator.Generate();
+            var passwordHash = _passwordHasher.Hash(temporaryPassword);
+            var passwordCredential = PasswordCredential.Create(
+                passwordHash,
+                "PBKDF2-SHA256",
+                mustChangePassword: true);
+
+            var nameParts = SplitFullName(request.FullName);
+            var userResult = User.Register(
+                usernameResult.Value!,
+                emailResult.Value!,
+                passwordCredential,
+                nameParts.FirstName,
+                nameParts.LastName,
+                Gender.Unknown);
+
+            if (userResult.IsFailure)
+                return Failure(userResult.Error);
+
+            user = userResult.Value!;
+            user.ActivateAsAdminCreatedAccount();
+
+            var assignRoleResult = user.AssignRole(roleId.Value);
+            if (assignRoleResult.IsFailure)
+                return Failure(assignRoleResult.Error);
+
+            await _userRepository.AddAsync(user, cancellationToken);
+        }
 
         var employeeResult = EmployeeProfile.Create(
             user.Id,
@@ -145,36 +183,71 @@ public sealed class CreateEmployeeCommandHandler
 
         var employee = employeeResult.Value!;
         var joinedDateResult = employee.SetJoinedDate(
-        request.JoinedDate ?? DateTime.UtcNow);
+            request.JoinedDate ?? DateTime.UtcNow);
 
         if (joinedDateResult.IsFailure)
             return Failure(joinedDateResult.Error);
-        await _userRepository.AddAsync(user, cancellationToken);
+
+        var auditMessage = linkedExistingAccount
+            ? $"Liên kết tài khoản có sẵn '{username}' thành nhân viên '{request.FullName.Trim()}' (mã: {employeeCode})."
+            : $"Tạo nhân viên '{request.FullName.Trim()}' (mã: {employeeCode}).";
+
         await _audit.RecordAsync(
-        AuditModule.HRM, AuditEntityType.Employee, employee.Id, AuditAction.Create,
-        $"Tạo nhân viên '{request.FullName.Trim()}' (mã: {employeeCode}).",
-        newValues: new { employee.Id, UserId = user.Id, employeeCode, email, request.DepartmentId, request.PositionId, Department = department.Name, Position = position.Name },
-        cancellationToken: cancellationToken);
+            AuditModule.HRM,
+            AuditEntityType.Employee,
+            employee.Id,
+            AuditAction.Create,
+            auditMessage,
+            newValues: new
+            {
+                employee.Id,
+                UserId = user.Id,
+                employeeCode,
+                email,
+                request.DepartmentId,
+                request.PositionId,
+                Department = department.Name,
+                Position = position.Name,
+                LinkedExistingAccount = linkedExistingAccount
+            },
+            cancellationToken: cancellationToken);
+
         await _employeeRepository.AddAsync(employee, cancellationToken);
 
-        var deptMemberResult = DepartmentMember.Create(
+        var existingDeptMember = await _departmentMemberRepository.GetMemberAsync(
             request.DepartmentId,
             user.Id,
-            DepartmentMemberRole.Member,
-            request.JoinedDate ?? DateTime.UtcNow);
+            cancellationToken);
 
-        if (deptMemberResult.IsSuccess)
+        if (existingDeptMember is null)
         {
-            await _departmentMemberRepository.AddAsync(deptMemberResult.Value!, cancellationToken);
+            var deptMemberResult = DepartmentMember.Create(
+                request.DepartmentId,
+                user.Id,
+                DepartmentMemberRole.Member,
+                request.JoinedDate ?? DateTime.UtcNow);
+
+            if (deptMemberResult.IsSuccess)
+            {
+                await _departmentMemberRepository.AddAsync(deptMemberResult.Value!, cancellationToken);
+            }
+        }
+        else if (!existingDeptMember.IsActive)
+        {
+            existingDeptMember.Restore(DepartmentMemberRole.Member);
+            _departmentMemberRepository.Update(existingDeptMember);
         }
 
-        user.RaiseEmployeeCreated(
-            employee.Id,
-            employeeCode,
-            request.FullName.Trim(),
-            temporaryPassword,
-            department.Name,
-            position.Name);
+        if (!linkedExistingAccount && temporaryPassword is not null)
+        {
+            user.RaiseEmployeeCreated(
+                employee.Id,
+                employeeCode,
+                request.FullName.Trim(),
+                temporaryPassword,
+                department.Name,
+                position.Name);
+        }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -182,7 +255,8 @@ public sealed class CreateEmployeeCommandHandler
             employee.Id,
             user.Id,
             employeeCode,
-            username));
+            username,
+            linkedExistingAccount));
     }
 
     private Result<CreateEmployeeResponse> Failure(Error error)

@@ -4,4 +4,5 @@ public sealed record CreateEmployeeResponse(
     Guid EmployeeId,
     Guid UserId,
     string EmployeeCode,
-    string Username);
+    string Username,
+    bool LinkedExistingAccount = false);
