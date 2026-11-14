@@ -190,3 +190,4 @@ Khi giảng viên hỏi: *"Hệ thống của em có điểm gì nổi bật v�
    * Cho giảng viên thấy AI trả lời số liệu khớp 100% với bảng Kanban và giải thích cơ chế **Zero-Trust** (Nhân viên hỏi chỉ thấy việc của mình, Admin hỏi thấy toàn công ty).
 5. **Phút 6 — Nhật ký Kiểm toán (Audit & Activity Logs):**
    * Mở trang Activity Logs và Audit Logs để chứng minh mọi thao tác vừa demo từ đầu buổi đều đã được hệ thống ghi vết đầy đủ kèm IP và thời gian.
+
