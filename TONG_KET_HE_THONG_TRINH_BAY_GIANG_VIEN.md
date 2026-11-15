@@ -75,24 +75,33 @@ flowchart TB
 ## 3. TỔNG KẾT 8 PHÂN HỆ NGHIỆP VỤ ĐÃ HOÀN THÀNH
 
 ### Phân hệ 1: Xác thực, Bảo mật & Quản lý Phiên đăng nhập (Auth & Security)
-1. **Đăng ký & Xác thực OTP Email:** Người dùng đăng ký tài khoản, hệ thống sinh mã OTP lưu vào bảng `EmailVerifications` và gửi mail tự động để kích hoạt.
+1. **Tự đăng ký & Xác thực Email:** Người dùng tự đăng ký tài khoản, hệ thống sinh token xác thực lưu vào bảng `EmailVerifications` và gửi email kích hoạt tự động. Tài khoản tự đăng ký **chưa có hồ sơ nhân sự**, sẽ nằm trong danh sách *chờ HR duyệt* (xem Phân hệ 2).
 2. **Đăng nhập Đa lớp & Chống tấn công Brute-Force:**
-   * Kiểm tra mật khẩu băm `BCrypt`.
-   * Tự động đếm số lần nhập sai (`FailedLoginAttempts`) và khóa tài khoản tạm thời (`LockoutEndAt`) nếu sai quá 5 lần liên tiếp, kết hợp **Rate Limiting** chống spam API.
-3. **Cơ chế JWT + Refresh Token Rotation:** Cấp phát `AccessToken` ngắn hạn kèm `RefreshToken` lưu DB, tự động làm mới phiên an toàn.
-4. **Quản lý Phiên thiết bị (`UserSessions`):** Ghi nhận thiết bị, trình duyệt, địa chỉ IP đang đăng nhập; cho phép người dùng hoặc Admin **đăng xuất/thu hồi phiên từ xa** trên từng thiết bị.
-5. **Quên mật khẩu & Đổi mật khẩu:** Cấp mã khôi phục có thời hạn (`PasswordResetTokens`) qua email và thu hồi các phiên cũ khi đổi mật khẩu thành công.
+   * Mật khẩu được băm bằng **PBKDF2-HMAC-SHA256, 600.000 vòng lặp + Salt ngẫu nhiên** (chuẩn khuyến nghị OWASP).
+   * Tự động đếm số lần nhập sai (`FailedLoginCount`) và khóa tài khoản tạm thời (`LockedUntil`) khi sai quá **5 lần** liên tiếp, kết hợp **Rate Limiting** chống spam API.
+3. **Cơ chế JWT + Refresh Token Rotation:** Cấp phát `AccessToken` ngắn hạn (chứa `role`, `employee_id`, `department_id`) kèm `RefreshToken` lưu DB, tự động làm mới phiên an toàn. Quyền chi tiết (Permission) **không nhúng vào JWT** mà kiểm tra phía server để token gọn nhẹ và thu hồi quyền có hiệu lực ngay.
+4. **Quản lý Phiên thiết bị (`UserSessions`):** Ghi nhận thiết bị, trình duyệt, địa chỉ IP đang đăng nhập; giới hạn số phiên đồng thời; cho phép người dùng hoặc Admin **đăng xuất/thu hồi phiên từ xa** trên từng thiết bị hoặc toàn hệ thống.
+5. **Quên mật khẩu & Đổi mật khẩu bắt buộc:** Gửi **mật khẩu tạm thời** qua email; tài khoản đăng nhập bằng mật khẩu tạm (hoặc do HR tạo) bị gắn cờ `PasswordMustChange` và **bắt buộc đổi mật khẩu** trước khi vào hệ thống.
 
 ---
 
 ### Phân hệ 2: Quản trị Tổ chức, Nhân sự & Phân quyền Động (Organization, HR & RBAC)
 1. **Quản lý Phòng ban (`Departments`):** Tạo, sửa, xóa mềm phòng ban; bổ nhiệm Trưởng phòng (`ManagerId`); quản lý danh sách nhân sự thuộc từng phòng ban (`DepartmentMembers`).
-2. **Quản lý Chức vụ & Cấp bậc (`Positions`):** Định nghĩa các vị trí công việc kèm cấp bậc (`Level`) từ nhân viên đến quản lý cấp cao.
-3. **Hồ sơ Nhân viên (`EmployeeProfiles`):** Quản lý mã nhân viên tự động (`EmployeeCode`), thông tin liên hệ, ngày vào làm, phòng ban trực thuộc, chức vụ và người quản lý trực tiếp.
+2. **Quản lý Chức vụ & Cấp bậc (`Positions`):** Định nghĩa các vị trí công việc kèm cấp bậc (`Level`) từ nhân viên đến quản lý cấp cao; không cho xóa chức vụ đang có nhân viên.
+3. **Hồ sơ Nhân viên (`EmployeeProfiles`) – Quy trình Onboarding 2 luồng:**
+   * **Luồng A – HR tạo mới:** HR nhập mã nhân viên, họ tên, email, phòng ban, chức vụ $\rightarrow$ hệ thống **tự sinh tài khoản `User` + mật khẩu tạm**, gán role `EMPLOYEE` và gửi thông tin đăng nhập qua email.
+   * **Luồng B – Duyệt tài khoản tự đăng ký (giống Jira/Slack):** Trang Nhân viên hiển thị banner **"Tài khoản chờ duyệt"** (API `GET /api/v1/employees/pending-accounts`). HR chọn nhanh tài khoản, gán Phòng ban + Chức vụ $\rightarrow$ hệ thống **liên kết hồ sơ vào `User` có sẵn** (không tạo trùng tài khoản), kích hoạt và gán role. Tài khoản bị khóa thì không cho liên kết.
+   * **Quan hệ 1–1 User ↔ Hồ sơ:** Xóa nhân viên sẽ **xóa luôn tài khoản đăng nhập liên kết** và dọn dữ liệu `DepartmentMembers`, tránh tài khoản "mồ côi".
+   * Người dùng chưa được duyệt khi vào Dashboard sẽ thấy cảnh báo *"Tài khoản đang chờ HR gán Phòng ban & Chức vụ"*.
 4. **Phân quyền Động Đa tầng (Multi-layered Dynamic RBAC):**
    * **Cấp Hệ thống (`Roles` & `Permissions`):** Admin có thể tạo mới Role, tạo mới Permission và gán quyền động trên giao diện mà không cần sửa code.
    * **Cấp Phòng ban (`DepartmentAccessService`):** Trưởng phòng được quyền quản lý dữ liệu và nhân sự trong phạm vi phòng ban của mình.
    * **Cấp Dự án (`ProjectMembers`):** Phân quyền riêng biệt trong từng dự án (`ProjectOwner`, `ProjectManager`, `Member`, `Viewer`).
+5. **Phân quyền theo Phạm vi Dữ liệu (Data Scoping – `ProjectAccessService`):** Một bộ lọc dùng chung cho toàn hệ thống:
+   * **Admin:** thấy toàn bộ dự án/công việc.
+   * **Nhân viên:** chỉ thấy dự án mình **quản lý hoặc là thành viên**, và chỉ công việc thuộc các dự án đó.
+   * Áp dụng đồng nhất cho: **Danh sách dự án, Danh sách công việc (`getalltasks`), Chi tiết dự án/Kanban, Dashboard, Activity Logs và Trợ lý AI**.
+   * Truy cập dự án ngoài phạm vi (ví dụ gõ thẳng URL) bị chặn ở tầng Pipeline (`ProjectAccessBehavior`), **ghi Audit Log "Từ chối truy cập"** và trả thông báo: *"Dự án không tồn tại hoặc bạn chưa phải thành viên của dự án này"* – vừa rõ ràng cho người dùng, vừa không để lộ sự tồn tại của dự án.
 
 ---
 
@@ -109,7 +118,8 @@ flowchart TB
 1. **Bảng Kanban Động (`KanbanBoards` & `KanbanColumns`):**
    * Mỗi dự án tự động khởi tạo bảng Kanban với các cột trạng thái chuẩn (*Cần làm, Đang thực hiện, Đang kiểm duyệt, Hoàn thành*) và cho phép tùy chỉnh/thêm cột mới.
 2. **Kéo thả Công việc Thời gian thực (Realtime Drag & Drop):**
-   * Áp dụng thuật toán **Floating-point Position Indexing** (`PositionIndex` kiểu số thực): Khi kéo 1 thẻ vào giữa 2 thẻ khác, hệ thống chỉ tính trung bình cộng vị trí $\frac{Pos_A + Pos_B}{2}$, giúp cập nhật đúng **1 dòng duy nhất** trong CSDL với độ phức tạp $O(1)$.
+   * Mỗi thẻ có chỉ số thứ tự `Position` (số nguyên). Khi kéo thẻ, hệ thống chèn thẻ vào vị trí mới và **đánh lại thứ tự liên tục (0, 1, 2…) cho cột nguồn và cột đích trong cùng 1 Transaction**, đồng thời tự cập nhật trạng thái công việc theo loại cột (VD: kéo vào cột *Hoàn thành* $\rightarrow$ `Done`). Cách này đảm bảo thứ tự luôn liền mạch, không bị trùng/hở vị trí.
+   * Chống ghi đè khi nhiều người sửa cùng lúc bằng **Optimistic Concurrency** (cột phiên bản `xmin` của PostgreSQL): người lưu sau nhận cảnh báo *"Dữ liệu vừa được thành viên khác cập nhật"* và giao diện tự đồng bộ lại.
    * Tích hợp `ProjectRealtimeBroadcastBehavior`: Khi 1 người kéo thẻ hoặc sửa task, màn hình của **tất cả thành viên khác đang mở dự án tự động dịch chuyển thẻ ngay lập tức** qua SignalR.
 3. **Chi tiết Công việc Chuyên sâu (`TaskItems`):**
    * **Giao việc đa nhân sự (`TaskAssignments`):** Một công việc có thể giao cho nhiều người cùng phối hợp thực hiện.
@@ -142,13 +152,16 @@ flowchart TB
      * **Trưởng phòng (Manager):** Truy vấn được dữ liệu của phòng ban mình quản lý và dự án liên quan.
      * **Quản trị viên (Admin):** Truy vấn được báo cáo toàn doanh nghiệp.
    * Gợi ý câu hỏi thông minh theo 4 nhóm: *Cá nhân, Dự án, Báo cáo, Hướng dẫn*.
+   * 📄 **Chi tiết kịch bản câu hỏi demo phân quyền (Admin vs Employee):** Xem tài liệu [KICH_BAN_DEMO_AI_CHAT_PHAN_QUYEN.md](file:///d:/EnterpriseTaskManagement/KICH_BAN_DEMO_AI_CHAT_PHAN_QUYEN.md) gồm các câu hỏi mẫu, SQL sinh ngầm và so sánh kết quả trực tiếp khi demo trước Hội đồng.
 
 ---
 
 ### Phân hệ 7: Dashboard Điều hành & Báo cáo Thống kê (Executive Analytics)
-1. **Chỉ số KPI Tổng quan:** Tổng số dự án, tổng công việc, tỷ lệ hoàn thành đúng hạn, số lượng công việc quá hạn cần xử lý gấp.
-2. **Biểu đồ Xu hướng Tuần (`WeeklyTrend`):** So sánh số lượng công việc mới phát sinh và số lượng công việc hoàn thành qua từng ngày/tuần.
-3. **Phân tích Hiệu suất Nhân sự & Phòng ban:** Biểu đồ phân bổ khối lượng công việc (Workload) giúp người quản lý điều phối nguồn lực hợp lý, tránh quá tải cục bộ.
+1. **Chỉ số KPI Tổng quan:** Tổng phòng ban, tổng nhân viên, tổng dự án, tổng công việc, đang thực hiện, đã hoàn thành, quá hạn và đến hạn hôm nay (mặc định 28 ngày gần nhất, có thể lọc theo khoảng ngày).
+2. **Biểu đồ phân bổ:** Công việc theo **trạng thái** và theo **mức độ ưu tiên**.
+3. **Biểu đồ Xu hướng Tuần (`WeeklyTrend`):** So sánh số lượng công việc mới phát sinh và số lượng công việc hoàn thành qua từng ngày/tuần, kèm tỷ lệ hoàn thành.
+4. **Hoạt động gần đây & Thông báo hệ thống** ngay trên Dashboard.
+5. **Dashboard theo phạm vi quyền (Data Scoping):** Cùng một màn hình nhưng **Admin thấy số liệu toàn công ty**, còn **Nhân viên chỉ thấy số liệu của các dự án mình tham gia**. Nhân viên mới chưa được thêm vào dự án nào sẽ thấy hướng dẫn *"Bạn chưa tham gia vào dự án nào – thống kê sẽ tự xuất hiện khi được thêm vào dự án"* thay vì một màn hình trống khó hiểu.
 
 ---
 
@@ -165,7 +178,7 @@ Khi giảng viên hỏi: *"Hệ thống của em có điểm gì nổi bật v�
 | STT | Điểm nhấn kỹ thuật | Giải quyết bài toán gì? (Lý do áp dụng) |
 | :-: | :--- | :--- |
 | **1** | **Clean Architecture + CQRS (MediatR)** | Tách bạch hoàn toàn luồng Đọc (Queries tối ưu tốc độ) và luồng Ghi (Commands chặt chẽ nghiệp vụ), giúp code sạch, dễ kiểm thử và tuân thủ chuẩn SOLID. |
-| **2** | **Thuật toán $O(1)$ Floating-point Kanban Indexing** | Khi kéo thả thẻ Kanban, thay vì phải `UPDATE` lại thứ tự của hàng trăm thẻ trong cột ($O(N)$), hệ thống chỉ tính điểm giữa $\frac{Pos_A + Pos_B}{2}$ và cập nhật đúng **1 bản ghi duy nhất** ($O(1)$). |
+| **2** | **Data Scoping tập trung (`ProjectAccessService` + `ProjectAccessBehavior`)** | Thay vì kiểm tra quyền rải rác ở từng API, hệ thống dùng **1 bộ lọc phạm vi dùng chung** cho Danh sách dự án, Danh sách công việc, Dashboard, Activity Log và AI; đồng thời chặn truy cập trái phép ngay ở tầng Pipeline MediatR và ghi Audit Log. Tránh lỗi rò rỉ dữ liệu kiểu "thấy công việc của dự án mình không tham gia". |
 | **3** | **Transactional Outbox Pattern + In-Memory Channel** | Đảm bảo không bao giờ mất thông báo/email khi mạng lỗi, đồng thời tách việc gửi Email/SignalR ra xử lý ngầm bằng 8 luồng Worker, giúp API chính phản hồi tức thì. |
 | **4** | **MediatR Realtime Broadcast Behavior** | Tự động hóa việc phát tín hiệu SignalR ở tầng Pipeline: Khi bất kỳ Command nào làm thay đổi Dự án/Kanban hoàn tất, hệ thống tự động đồng bộ màn hình của mọi thành viên đang xem mà không làm rối code ở từng Handler. |
 | **5** | **AI Hybrid RAG + Zero-Trust Data Scoping** | Khắc phục nhược điểm "ảo giác số liệu" của RAG truyền thống bằng cách kết hợp sinh SQL động cho câu hỏi thống kê và Vector Search cho câu hỏi ngữ nghĩa; đồng thời khóa chặt phạm vi dữ liệu theo đúng quyền RBAC của người hỏi. |
@@ -175,9 +188,11 @@ Khi giảng viên hỏi: *"Hệ thống của em có điểm gì nổi bật v�
 
 ## 5. KỊCH BẢN DEMO GỢI Ý TRƯỚC GIẢNG VIÊN (5 - 7 PHÚT)
 
-1. **Phút 1 — Quản trị & Phân quyền (Tài khoản Admin):**
+1. **Phút 1 — Quản trị, Onboarding & Phân quyền (Tài khoản Admin):**
    * Mở Dashboard xem biểu đồ tổng quan toàn công ty.
-   * Mở trang Phòng ban, Nhân sự và trang Phân quyền động (Role & Permission) để chứng minh hệ thống phân quyền linh hoạt.
+   * Mở trang Nhân viên $\rightarrow$ banner **"Tài khoản chờ duyệt"** $\rightarrow$ chọn một tài khoản vừa tự đăng ký, gán Phòng ban + Chức vụ để duyệt.
+   * Mở trang Phòng ban và Phân quyền động (Role & Permission) để chứng minh hệ thống phân quyền linh hoạt.
+   * **Chứng minh Data Scoping:** Đăng nhập bằng nhân viên vừa duyệt $\rightarrow$ Dashboard/Công việc trống kèm hướng dẫn. Admin thêm nhân viên đó vào 1 dự án $\rightarrow$ nhân viên tải lại thấy ngay số liệu và công việc của đúng dự án đó.
 2. **Phút 2 - 3 — Quản lý Dự án & Kéo thả Kanban Realtime (Mở 2 tab trình duyệt song song):**
    * Tab 1 (Quản lý dự án) và Tab 2 (Nhân viên) cùng mở 1 bảng Kanban dự án.
    * Kéo thả 1 thẻ công việc ở Tab 1 $\rightarrow$ **Tab 2 tự động nhảy thẻ theo ngay lập tức** không cần tải lại trang.
