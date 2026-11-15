@@ -71,7 +71,7 @@ public sealed class ProjectAccessBehavior<TRequest, TResponse>
                 "Từ chối truy cập dự án ngoài phạm vi.",
                 newValues: new { Request = request.GetType().Name },
                 cancellationToken: cancellationToken);
-            return CreateFailureResponse<TResponse>(ProjectErrors.ProjectNotFound);
+            return CreateFailureResponse<TResponse>(ProjectErrors.ProjectAccessDenied);
         }
 
         if (request.GetType().Name != "ChangeProjectStatusCommand" &&

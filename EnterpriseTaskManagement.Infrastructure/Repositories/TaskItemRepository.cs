@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
@@ -10,10 +11,14 @@ namespace EnterpriseTaskManagement.Infrastructure.Repositories;
 public sealed class TaskItemRepository : ITaskItemRepository
 {
     private readonly ApplicationDbContext _db;
+    private readonly IProjectAccessService _projectAccess;
 
-    public TaskItemRepository(ApplicationDbContext db)
+    public TaskItemRepository(
+        ApplicationDbContext db,
+        IProjectAccessService projectAccess)
     {
         _db = db;
+        _projectAccess = projectAccess;
     }
 
     public async Task AddAsync(
@@ -277,9 +282,15 @@ public sealed class TaskItemRepository : ITaskItemRepository
     // 2. BASE QUERY
     // =========================================================
 
+    // Data Scoping: Admin thấy toàn bộ; nhân viên chỉ thấy công việc
+    // thuộc các dự án mình quản lý hoặc là thành viên.
+    var scopedProjectIds = _projectAccess
+        .ApplyScope(_db.Projects)
+        .Select(project => project.Id);
+
     var query = _db.TaskItems
         .AsNoTracking()
-        .Where(t => !t.IsDeleted)
+        .Where(t => !t.IsDeleted && scopedProjectIds.Contains(t.ProjectId))
         .AsQueryable();
 
 
