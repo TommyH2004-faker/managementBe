@@ -110,7 +110,7 @@ public sealed class TaskItemRepository : ITaskItemRepository
         Guid columnId,
         Guid taskId,
         int position,
-        Domain.Enums.TaskManagementEnum.TaskStatus? newStatus,
+        Domain.Enums.TaskManagementEnum.TaskStatus newStatus,
         CancellationToken cancellationToken = default)
     {
         if (columnId == Guid.Empty ||
@@ -217,30 +217,13 @@ public sealed class TaskItemRepository : ITaskItemRepository
             task);
 
         // =========================================================
-        // 4. Đổi column + position
-        //
-        // Tạm thời giữ nguyên status.
-        // Handler sẽ xử lý status theo ColumnType sau.
+        // 4. Đổi column + position + status (đã được ánh xạ bắt buộc qua TaskStatusMapper)
         // =========================================================
-
-        // var moveResult = task.MoveToColumn(
-        //     columnId,
-        //     newPosition,
-        //     task.Status);
-
-        // if (moveResult.IsFailure)
-        // {
-        //     return null;
-        // }
-        // =========================================================
-// 4. Đổi column + position + status
-// Column không map ra status (Custom) thì giữ nguyên status cũ
-// =========================================================
 
         var moveResult = task.MoveToColumn(
             columnId,
             newPosition,
-            newStatus ?? task.Status);
+            newStatus);
 
         if (moveResult.IsFailure)
         {
@@ -727,4 +710,107 @@ public sealed class TaskItemRepository : ITaskItemRepository
         pageSize,
         totalCount);
 }
+
+    public async Task<int> CountTasksExceedingEndDateAsync(
+        Guid projectId,
+        DateTime endDate,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.TaskItems
+            .Where(t => t.ProjectId == projectId &&
+                        !t.IsDeleted &&
+                        !t.IsArchived &&
+                        t.DueDate.HasValue &&
+                        t.DueDate.Value.Date > endDate.Date &&
+                        t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<int> CountTasksBeforeStartDateAsync(
+        Guid projectId,
+        DateTime startDate,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.TaskItems
+            .Where(t => t.ProjectId == projectId &&
+                        !t.IsDeleted &&
+                        !t.IsArchived &&
+                        t.StartDate.HasValue &&
+                        t.StartDate.Value.Date < startDate.Date &&
+                        t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<int> CountIncompleteTasksAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.TaskItems
+            .Where(t => t.ProjectId == projectId &&
+                        !t.IsDeleted &&
+                        !t.IsArchived &&
+                        t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TaskItem>> GetSubtasksAsync(
+        Guid parentTaskId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => t.ParentTaskId == parentTaskId && !t.IsDeleted && !t.IsArchived)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<int> CountTasksInColumnExcludingAsync(
+        Guid columnId,
+        Guid? excludeTaskId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _db.TaskItems.Where(x =>
+            x.ColumnId == columnId &&
+            !x.IsArchived &&
+            !x.IsDeleted);
+
+        if (excludeTaskId.HasValue && excludeTaskId.Value != Guid.Empty)
+        {
+            query = query.Where(x => x.Id != excludeTaskId.Value);
+        }
+
+        return query.CountAsync(cancellationToken);
+    }
+
+    public async Task<List<string>> GetTitlesByProjectIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId && !t.IsDeleted)
+            .Select(t => t.Title)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(List<TaskItem> OverdueTasks, List<TaskItem> ReviewTasks)> GetRiskBottlenecksAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        var overdueTasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId && !t.IsDeleted && t.DueDate.HasValue && t.DueDate.Value < now && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            .OrderBy(t => t.DueDate)
+            .Take(5)
+            .ToListAsync(cancellationToken);
+
+        var reviewTasks = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId && !t.IsDeleted && t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Review)
+            .OrderByDescending(t => t.UpdatedAt ?? t.CreatedAt)
+            .Take(5)
+            .ToListAsync(cancellationToken);
+
+        return (overdueTasks, reviewTasks);
+    }
 }

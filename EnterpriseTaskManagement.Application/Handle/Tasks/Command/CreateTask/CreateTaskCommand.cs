@@ -25,5 +25,6 @@ public sealed record CreateTaskCommand(
     decimal EstimateHour,
 
     IReadOnlyCollection<Guid> AssigneeIds,
-    IReadOnlyCollection<Guid> LabelIds
+    IReadOnlyCollection<Guid> LabelIds,
+    Guid? ParentTaskId = null
 ) : IRequest<Result<TaskCard>>;

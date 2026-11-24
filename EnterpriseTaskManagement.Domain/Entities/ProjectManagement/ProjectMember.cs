@@ -46,9 +46,10 @@ public sealed class ProjectMember : BaseEntity
 
     public bool IsActive { get; private set; }
 
-        public static Result<ProjectMember> Create(
+    public static Result<ProjectMember> Create(
         Guid projectId,
-        Guid userId)
+        Guid userId,
+        ProjectMemberRole role = ProjectMemberRole.Developer)
     {
         if (projectId == Guid.Empty)
             return Result.Failure<ProjectMember>(
@@ -63,10 +64,18 @@ public sealed class ProjectMember : BaseEntity
             Id = Guid.NewGuid(),
             ProjectId = projectId,
             EmployeeId = userId,
+            Role = role,
+            JoinedDate = DateTime.UtcNow,
             IsActive = true,
         };
 
         return Result.Success(member);
+    }
+
+    public Result ChangeRole(ProjectMemberRole role)
+    {
+        Role = role;
+        return Result.Success();
     }
 
     public Result Remove()

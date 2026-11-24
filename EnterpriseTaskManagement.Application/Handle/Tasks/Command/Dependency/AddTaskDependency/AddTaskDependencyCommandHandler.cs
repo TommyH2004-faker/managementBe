@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -8,6 +9,7 @@ using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.Dependency.AddTaskDependency;
@@ -22,7 +24,9 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
 {
     private readonly ITaskDependencyRepository _dependencyRepository;
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IProjectRepository _projectRepository;
     private readonly IProjectAccessService _projectAccessService;
+    private readonly ITaskScheduleValidator _scheduleValidator;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
@@ -31,7 +35,9 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
     public AddTaskDependencyCommandHandler(
         ITaskDependencyRepository dependencyRepository,
         ITaskItemRepository taskItemRepository,
+        IProjectRepository projectRepository,
         IProjectAccessService projectAccessService,
+        ITaskScheduleValidator scheduleValidator,
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
@@ -39,7 +45,9 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
     {
         _dependencyRepository = dependencyRepository;
         _taskItemRepository = taskItemRepository;
+        _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
+        _scheduleValidator = scheduleValidator;
         _currentUser = currentUser;
         _audit = audit;
         _activity = activity;
@@ -64,9 +72,22 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         if (predecessor.ProjectId != successor.ProjectId)
             return Result.Failure<Guid>(new Error("Dependency.DifferentProjects", "Hai công việc phụ thuộc phải cùng thuộc một dự án.", ErrorType.Validation));
 
+        var project = await _projectRepository.GetByIdAsync(predecessor.ProjectId, cancellationToken);
+        if (project is null || project.IsDeleted)
+            return Result.Failure<Guid>(ProjectErrors.ProjectNotFound);
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, _currentUser.IsAdmin || project.ManagerId == currentUserId.Value);
+        if (guardResult.IsFailure)
+            return Result.Failure<Guid>(guardResult.Error);
+
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(predecessor.ProjectId, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)
             return Result.Failure<Guid>(memberCheck.Error);
+
+        // Kiểm tra ràng buộc ngày Finish-to-Start: Predecessor.DueDate <= Successor.StartDate
+        var dateCheck = _scheduleValidator.ValidateDependencyDates(predecessor, successor);
+        if (dateCheck.IsFailure)
+            return Result.Failure<Guid>(dateCheck.Error);
 
         var exists = await _dependencyRepository.ExistsAsync(request.PredecessorTaskId, request.SuccessorTaskId, cancellationToken);
         if (exists)

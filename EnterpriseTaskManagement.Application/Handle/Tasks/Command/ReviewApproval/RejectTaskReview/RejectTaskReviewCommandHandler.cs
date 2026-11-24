@@ -1,0 +1,156 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
+using EnterpriseTaskManagement.Domain.Services;
+using MediatR;
+using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
+
+namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
+
+public sealed record RejectTaskReviewCommand(Guid TaskId, string Reason) : IRequest<Result>;
+
+public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskReviewCommand, Result>
+{
+    private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IKanbanColumnRepository _columnRepository;
+    private readonly IProjectRepository _projectRepository;
+    private readonly ICurrentUser _currentUser;
+    private readonly IAuditTrail _audit;
+    private readonly IActivityTrail _activity;
+    private readonly IMediator _mediator;
+    private readonly ITaskNotificationRecipientResolver _taskRecipientResolver;
+    private readonly INotificationService _notificationService;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public RejectTaskReviewCommandHandler(
+        ITaskItemRepository taskItemRepository,
+        IKanbanColumnRepository columnRepository,
+        IProjectRepository projectRepository,
+        ICurrentUser currentUser,
+        IAuditTrail audit,
+        IActivityTrail activity,
+        IMediator mediator,
+        ITaskNotificationRecipientResolver taskRecipientResolver,
+        INotificationService notificationService,
+        IUnitOfWork unitOfWork)
+    {
+        _taskItemRepository = taskItemRepository;
+        _columnRepository = columnRepository;
+        _projectRepository = projectRepository;
+        _currentUser = currentUser;
+        _audit = audit;
+        _activity = activity;
+        _mediator = mediator;
+        _taskRecipientResolver = taskRecipientResolver;
+        _notificationService = notificationService;
+        _unitOfWork = unitOfWork;
+    }
+
+    public async Task<Result> Handle(RejectTaskReviewCommand request, CancellationToken cancellationToken)
+    {
+        var trimmedReason = request.Reason?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedReason))
+            return Result.Failure(new Error("Task.RejectReasonRequired", "Vui lòng nhập lý do yêu cầu chỉnh sửa lại công việc.", ErrorType.Validation));
+
+        if (trimmedReason.Length < 5)
+            return Result.Failure(new Error("Task.RejectReasonTooShort", "Lý do yêu cầu chỉnh sửa phải có ít nhất 5 ký tự.", ErrorType.Validation));
+
+        if (_currentUser.UserId is not Guid currentUserId || currentUserId == Guid.Empty)
+            return Result.Failure(CommonErrors.Unauthorized);
+
+        var task = await _taskItemRepository.GetByIdAsync(request.TaskId, cancellationToken);
+        if (task is null || task.IsDeleted)
+            return Result.Failure(CommonErrors.NotFound);
+
+        if (task.Status != TaskStatusEnum.Review)
+            return Result.Failure(new Error("Task.NotInReviewStatus", "Chỉ có thể từ chối kiểm duyệt đối với công việc đang ở trạng thái Kiểm duyệt (Review).", ErrorType.Validation));
+
+        var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
+        if (project is null || project.IsDeleted)
+            return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        bool isManager = project.ManagerId == currentUserId;
+        bool isReporter = task.ReporterId == currentUserId;
+        bool isAdmin = _currentUser.IsAdmin;
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, isAdmin || isManager);
+        if (guardResult.IsFailure)
+            return guardResult;
+
+        if (!isManager && !isReporter && !isAdmin)
+        {
+            return Result.Failure(
+                new Error("Task.ReviewApprovalRequired", "Chỉ Quản lý dự án hoặc người giao việc mới có quyền yêu cầu chỉnh sửa lại công việc từ bước Kiểm duyệt.", ErrorType.Forbidden));
+        }
+
+        // Tìm cột InProgress thông qua TaskStatusMapper
+        var inProgressTypeResult = TaskStatusMapper.ToColumnType(TaskStatusEnum.InProgress);
+        if (inProgressTypeResult.IsFailure)
+            return Result.Failure(inProgressTypeResult.Error);
+
+        var columns = await _columnRepository.GetByBoardIdAsync(task.BoardId, cancellationToken);
+        var inProgressCol = columns.FirstOrDefault(c => c.ColumnType == inProgressTypeResult.Value);
+        if (inProgressCol is null)
+            return Result.Failure(new Error("Board.ColumnNotFound", "Không tìm thấy cột 'Đang thực hiện' (InProgress) trong bảng Kanban này.", ErrorType.NotFound));
+
+        // Chuyển về cột InProgress (tắt thông báo TaskMoved để tránh trùng lặp với thông báo TASK_REJECTED)
+        var moveResult = await _mediator.Send(new MoveTaskCommand(task.Id, inProgressCol.Id, 0, SuppressMovedNotification: true), cancellationToken);
+        if (moveResult.IsFailure)
+            return moveResult;
+
+        await _audit.RecordAsync(
+            AuditModule.ProjectManagement,
+            AuditEntityType.Task,
+            task.Id,
+            AuditAction.ChangeStatus,
+            $"Yêu cầu sửa lại công việc '{task.Title}'. Lý do: {trimmedReason}",
+            cancellationToken: cancellationToken);
+
+        await _activity.RecordAsync(
+            ActivityType.TaskRejected,
+            task.Id,
+            $"Yêu cầu sửa lại: {trimmedReason}",
+            cancellationToken: cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Gửi thông báo lý do yêu cầu chỉnh sửa tới Assignees, Reporter, PM và Watchers (trừ actor)
+        try
+        {
+            var recipientUserIds = await _taskRecipientResolver.ResolveAsync(
+                task.Id,
+                currentUserId,
+                cancellationToken);
+
+            if (recipientUserIds.Count > 0)
+            {
+                await _notificationService.SendToUsersAsync(
+                    title: "Yêu cầu chỉnh sửa công việc",
+                    content: $"Công việc '{task.Title}' cần chỉnh sửa lại: {trimmedReason}",
+                    type: NotificationType.Task,
+                    priority: NotificationPriority.High,
+                    senderUserId: currentUserId,
+                    recipientUserIds: recipientUserIds,
+                    taskId: task.Id,
+                    projectId: task.ProjectId,
+                    boardId: task.BoardId,
+                    notificationCode: "TASK_REJECTED",
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch
+        {
+            // Logging can be ignored or suppressed so main transaction succeeds
+        }
+
+        return Result.Success();
+    }
+}

@@ -8,5 +8,6 @@ namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 public sealed record MoveTaskCommand(
     Guid TaskId,
     Guid ColumnId,
-    int Position
+    int Position,
+    bool SuppressMovedNotification = false
 ) : IRequest<Result>;

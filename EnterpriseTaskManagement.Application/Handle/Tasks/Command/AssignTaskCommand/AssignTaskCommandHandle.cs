@@ -9,6 +9,7 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.AssignTaskCommand;
@@ -17,6 +18,7 @@ public sealed class AssignTaskCommandHandler
     : IRequestHandler<AssignTaskCommand, Result>
 {
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IProjectRepository _projectRepository;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly ITaskAssignmentRepository _taskAssignmentRepository;
@@ -27,6 +29,7 @@ public sealed class AssignTaskCommandHandler
     public AssignTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
         ITaskAssignmentRepository taskAssignmentRepository,
+        IProjectRepository projectRepository,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
@@ -35,6 +38,7 @@ public sealed class AssignTaskCommandHandler
     {
         _taskItemRepository = taskItemRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
+        _projectRepository = projectRepository;
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
@@ -70,11 +74,64 @@ public sealed class AssignTaskCommandHandler
             return Result.Failure(CommonErrors.NotFound);
         }
 
+        // 3.1. Kiểm tra dự án & quyền thao tác: Chỉ Admin, PM, hoặc Reporter mới được gán/đổi Assignee.
+        var project = await _projectRepository.GetByIdAsync(
+            task.ProjectId,
+            cancellationToken);
+
+        if (project is null)
+        {
+            return Result.Failure(CommonErrors.NotFound);
+        }
+
+        bool isManager = project.ManagerId == assignedBy.Value;
+        bool isReporter = task.ReporterId == assignedBy.Value;
+        bool isAdmin = _currentUser.IsAdmin;
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdmin || isManager);
+        if (guardResult.IsFailure)
+            return guardResult;
+
+        if (!isManager && !isReporter && !isAdmin)
+        {
+            return Result.Failure(new Error(
+                "Task.AssigneeForbidden",
+                "Chỉ Quản lý dự án, Người giao việc hoặc Quản trị viên mới có quyền phân công người thực hiện.",
+                Domain.Enums.ErrorType.Forbidden));
+        }
+
         // 4. Chuẩn hóa danh sách EmployeeId.
         var employeeIds = (request.EmployeeIds ?? Enumerable.Empty<Guid>())
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToHashSet();
+
+        // 4.1. Kiểm tra hợp lệ: Các thành viên được gán phải thuộc dự án.
+        if (employeeIds.Count > 0)
+        {
+            var projectMembers = await _projectRepository.GetMembersByProjectIdAsync(
+                task.ProjectId,
+                cancellationToken);
+
+            var validMemberUserAndProfileIds = projectMembers
+                .Select(m => m.EmployeeId)
+                .Concat(projectMembers.Where(m => m.User?.EmployeeProfile != null).Select(m => m.User.EmployeeProfile.Id))
+                .ToHashSet();
+
+            if (project.ManagerId != Guid.Empty)
+            {
+                validMemberUserAndProfileIds.Add(project.ManagerId);
+            }
+
+            var invalidAssignees = employeeIds.Where(id => !validMemberUserAndProfileIds.Contains(id)).ToList();
+            if (invalidAssignees.Count > 0)
+            {
+                return Result.Failure(new Error(
+                    "Task.InvalidAssignee",
+                    "Người thực hiện được gán phải là thành viên hợp lệ của dự án.",
+                    Domain.Enums.ErrorType.Validation));
+            }
+        }
 
         // 5. Lấy toàn bộ assignment hiện có của task.
         var assignments = await _taskAssignmentRepository.GetByTaskIdAsync(

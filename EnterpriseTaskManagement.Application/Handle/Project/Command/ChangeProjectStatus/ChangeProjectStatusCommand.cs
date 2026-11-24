@@ -12,4 +12,5 @@ namespace EnterpriseTaskManagement.Application.Features.Projects.Commands.Change
 public sealed record ChangeProjectStatusCommand(
     Guid ProjectId,
     string Action,
-    string? Reason = null) : IRequest<Result>;
+    string? Reason = null,
+    bool Force = false) : IRequest<Result>;

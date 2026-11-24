@@ -77,7 +77,8 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             request.Description,
             request.StartDate,
             request.EndDate,
-            request.Priority);
+            request.Priority,
+            request.ManagerId);
 
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
@@ -92,7 +93,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
         CancellationToken cancellationToken)
     {
         var result = await mediator.Send(
-            new ChangeProjectStatusCommand(projectId, request.Action),
+            new ChangeProjectStatusCommand(projectId, request.Action, request.Reason, request.Force),
             cancellationToken);
         return HandleResult(result);
     }
@@ -158,10 +159,11 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Complete(
         Guid projectId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool force = false,
+        CancellationToken cancellationToken = default)
     {
         var result = await mediator.Send(
-            new ChangeProjectStatusCommand(projectId, "complete"),
+            new ChangeProjectStatusCommand(projectId, "complete", Force: force),
             cancellationToken);
         return HandleResult(result);
     }
@@ -319,7 +321,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
 
 /// <summary>Body cho PUT /api/v1/projects/{id}/status</summary>
-public sealed record ChangeStatusRequest(string Action);
+public sealed record ChangeStatusRequest(string Action, string? Reason = null, bool Force = false);
 
 /// <summary>Body tùy chọn cho các thao tác cần lý do.</summary>
 public sealed record StatusReasonRequest(string? Reason = null);
@@ -330,4 +332,5 @@ public sealed record UpdateProjectRequest(
     string Description,
     DateTime StartDate,
     DateTime? EndDate,
-    Domain.Enums.ProjectManagementEnum.ProjectPriority Priority);
+    Domain.Enums.ProjectManagementEnum.ProjectPriority Priority,
+    Guid? ManagerId = null);

@@ -8,6 +8,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.RemoveProjectMember;
@@ -82,6 +83,10 @@ public sealed class RemoveProjectMemberCommandHandler
                 "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền gỡ thành viên khỏi dự án.",
                 ErrorType.Forbidden));
         }
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ManageMembers, isAdminOrManager: true);
+        if (guardResult.IsFailure)
+            return guardResult;
 
         // ============================================================
         // 1.2. Không cho phép gỡ Quản lý dự án khỏi dự án

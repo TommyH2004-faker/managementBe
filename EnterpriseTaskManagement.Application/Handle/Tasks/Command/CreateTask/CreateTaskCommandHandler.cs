@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
@@ -10,6 +11,7 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +22,8 @@ public sealed class CreateTaskCommandHandler
 {
     private readonly IProjectRepository _projectRepository;
     private readonly IProjectAccessService _projectAccessService;
+    private readonly ITaskScheduleValidator _scheduleValidator;
+    private readonly IWipLimitChecker _wipLimitChecker;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IKanbanBoardRepository _boardRepository;
@@ -33,6 +37,8 @@ public sealed class CreateTaskCommandHandler
     public CreateTaskCommandHandler(
         IProjectRepository projectRepository,
         IProjectAccessService projectAccessService,
+        ITaskScheduleValidator scheduleValidator,
+        IWipLimitChecker wipLimitChecker,
         IKanbanBoardRepository boardRepository,
         IKanbanColumnRepository columnRepository,
         ITaskItemRepository taskRepository,
@@ -45,6 +51,8 @@ public sealed class CreateTaskCommandHandler
     {
         _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
+        _scheduleValidator = scheduleValidator;
+        _wipLimitChecker = wipLimitChecker;
         _boardRepository = boardRepository;
         _columnRepository = columnRepository;
         _taskRepository = taskRepository;
@@ -86,8 +94,15 @@ public sealed class CreateTaskCommandHandler
         }
 
         // =========================================================
-        // 2.1. Kiểm tra người gọi phải là thành viên, PM hoặc Admin
+        // 2.1. ProjectGuard + Kiểm tra người gọi phải là thành viên, PM hoặc Admin
         // =========================================================
+
+        var isAdminOrManager = _currentUser.IsAdmin || project.ManagerId == reporterId;
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, isAdminOrManager);
+        if (guardResult.IsFailure)
+        {
+            return Result.Failure<TaskCard>(guardResult.Error);
+        }
 
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(
             project.Id,
@@ -112,7 +127,7 @@ public sealed class CreateTaskCommandHandler
         }
 
         // =========================================================
-        // 4. Kiểm tra Column thuộc Board
+        // 4. Kiểm tra Column thuộc Board & Map Status qua TaskStatusMapper
         // =========================================================
 
         var column = await _columnRepository.GetByIdAsync(
@@ -126,72 +141,55 @@ public sealed class CreateTaskCommandHandler
                 CommonErrors.Validation);
         }
 
-        // =========================================================
-        // 5. Kiểm tra WIP Limit
-        // =========================================================
-
-        if (column.WipLimit > 0)
+        var mappedStatusResult = TaskStatusMapper.FromColumnType(column.ColumnType);
+        if (mappedStatusResult.IsFailure)
         {
-            var currentCount =
-                await _columnRepository.CountTasksAsync(
-                    column.Id,
-                    cancellationToken);
+            return Result.Failure<TaskCard>(mappedStatusResult.Error);
+        }
+        var status = mappedStatusResult.Value;
 
-            if (currentCount >= column.WipLimit)
-            {
-                return Result.Failure<TaskCard>(
-                    CommonErrors.Validation);
-            }
+        // Không cho phép tạo task mới trực tiếp vào cột Done (phải qua quy trình Review -> Done)
+        if (status == Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+        {
+            return Result.Failure<TaskCard>(new Error(
+                "Task.CannotCreateDirectlyInDone",
+                "Không thể tạo công việc trực tiếp ở cột Hoàn thành (Done). Công việc phải đi qua bước Kiểm duyệt (Review).",
+                ErrorType.Validation));
         }
 
         // =========================================================
-        // 6. Validate StartDate / DueDate và ràng buộc trong phạm vi Dự án
+        // 5. Kiểm tra WIP Limit (qua WipLimitChecker dùng chung)
         // =========================================================
 
-        if (project.EndDate.HasValue && project.EndDate.Value < DateTime.UtcNow)
+        var wipResult = await _wipLimitChecker.EnsureCanAddAsync(
+            column,
+            additionalCount: 1,
+            excludeTaskId: null,
+            cancellationToken: cancellationToken);
+        if (wipResult.IsFailure)
         {
-            return Result.Failure<TaskCard>(
-                new Error("Task.ProjectExpired", $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Vui lòng gia hạn dự án trước khi tạo thêm công việc mới.", ErrorType.Validation));
-        }
-
-        if (request.StartDate.HasValue &&
-            request.DueDate.HasValue &&
-            request.DueDate.Value.Date <
-            request.StartDate.Value.Date)
-        {
-            return Result.Failure<TaskCard>(
-                new Error("Task.InvalidDateRange", "Hạn chót công việc không thể nhỏ hơn ngày bắt đầu.", ErrorType.Validation));
-        }
-
-        if (request.StartDate.HasValue && request.StartDate.Value.Date < project.StartDate.Date)
-        {
-            return Result.Failure<TaskCard>(
-                new Error("Task.StartDateBeforeProject", $"Ngày bắt đầu công việc ({request.StartDate.Value:dd/MM/yyyy}) không thể sớm hơn ngày bắt đầu của dự án ({project.StartDate:dd/MM/yyyy}).", ErrorType.Validation));
-        }
-
-        if (request.DueDate.HasValue && project.EndDate.HasValue && request.DueDate.Value.Date > project.EndDate.Value.Date)
-        {
-            return Result.Failure<TaskCard>(
-                new Error("Task.DueDateAfterProject", $"Hạn chót công việc ({request.DueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.", ErrorType.Validation));
+            return Result.Failure<TaskCard>(wipResult.Error);
         }
 
         // =========================================================
-        // 7. Validate DueDate không được trong quá khứ
+        // 6. Validate thời gian & Subtask (qua TaskScheduleValidator dùng chung)
         // =========================================================
 
-        if (request.DueDate.HasValue)
+        var scheduleValidation = await _scheduleValidator.ValidateTaskScheduleAsync(
+            project,
+            request.StartDate,
+            request.DueDate,
+            rejectPastDueDate: true,
+            currentTaskId: null,
+            parentTaskId: request.ParentTaskId,
+            cancellationToken: cancellationToken);
+        if (scheduleValidation.IsFailure)
         {
-            var today = DateTime.UtcNow.Date;
-
-            if (request.DueDate.Value.Date < today)
-            {
-                return Result.Failure<TaskCard>(
-                    new Error("Task.DueDateInPast", "Hạn chót công việc không thể ở trong quá khứ.", ErrorType.Validation));
-            }
+            return Result.Failure<TaskCard>(scheduleValidation.Error);
         }
 
         // =========================================================
-        // 8. Validate Story Point
+        // 7. Validate Story Point & Estimate Hour
         // =========================================================
 
         if (request.StoryPoint < 0)
@@ -200,10 +198,6 @@ public sealed class CreateTaskCommandHandler
                 CommonErrors.Validation);
         }
 
-        // =========================================================
-        // 9. Validate Estimate Hour
-        // =========================================================
-
         if (request.EstimateHour < 0)
         {
             return Result.Failure<TaskCard>(
@@ -211,34 +205,13 @@ public sealed class CreateTaskCommandHandler
         }
 
         // =========================================================
-        // 10. Lấy Position tiếp theo
+        // 8. Lấy Position tiếp theo
         // =========================================================
 
         var position =
             await _taskRepository.GetNextPositionAsync(
                 request.ColumnId,
                 cancellationToken);
-
-        // =========================================================
-        // 11. Xác định Status theo Column
-        // =========================================================
-
-        var status = column.ColumnType switch
-        {
-            Domain.Enums.KanbanEnum.ColumnType.Todo
-                => Domain.Enums.TaskManagementEnum.TaskStatus.Todo,
-
-            Domain.Enums.KanbanEnum.ColumnType.InProgress
-                => Domain.Enums.TaskManagementEnum.TaskStatus.InProgress,
-
-            Domain.Enums.KanbanEnum.ColumnType.Review
-                => Domain.Enums.TaskManagementEnum.TaskStatus.Review,
-
-            Domain.Enums.KanbanEnum.ColumnType.Done
-                => Domain.Enums.TaskManagementEnum.TaskStatus.Done,
-
-            _ => Domain.Enums.TaskManagementEnum.TaskStatus.Todo
-        };
 
         // =========================================================
         // 11.5. FIX: Ép kiểu DateTime sang UTC cho PostgreSQL
@@ -275,6 +248,13 @@ public sealed class CreateTaskCommandHandler
         }
 
         var task = taskResult.Value!;
+
+        if (request.ParentTaskId.HasValue && request.ParentTaskId.Value != Guid.Empty)
+        {
+            var parentResult = task.SetParent(request.ParentTaskId.Value);
+            if (parentResult.IsFailure)
+                return Result.Failure<TaskCard>(parentResult.Error);
+        }
 
         // =========================================================
         // 13. DEBUG

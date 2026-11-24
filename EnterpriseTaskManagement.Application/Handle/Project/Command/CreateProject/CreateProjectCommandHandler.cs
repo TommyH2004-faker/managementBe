@@ -96,14 +96,20 @@ public sealed class CreateProjectCommandHandler
         var project = projectResult.Value!;
 
         // ============================================================
-        // 3. Add Project Members
+        // 3. Add Project Members + Tự động thêm ManagerId (PM) vào ProjectMembers
         //
         // MemberIds là User.Id.
         // Project có thể chứa nhân viên thuộc nhiều phòng ban khác nhau.
         // Không kiểm tra Department ở đây.
         // ============================================================
 
-        foreach (var userId in request.MemberIds.Distinct())
+        var managerMemberResult = project.EnsureManagerMember(request.ManagerId);
+        if (managerMemberResult.IsFailure)
+        {
+            return Result.Failure<ProjectDetail>(managerMemberResult.Error);
+        }
+
+        foreach (var userId in request.MemberIds.Where(id => id != Guid.Empty && id != request.ManagerId).Distinct())
         {
             var memberResult = project.AddMember(userId);
 

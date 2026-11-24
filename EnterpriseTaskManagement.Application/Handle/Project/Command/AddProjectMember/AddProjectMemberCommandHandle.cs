@@ -8,6 +8,7 @@ using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
@@ -76,6 +77,10 @@ public sealed class AddProjectMemberCommandHandler
                 "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền thêm thành viên vào dự án.",
                 ErrorType.Forbidden));
         }
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ManageMembers, isAdminOrManager: true);
+        if (guardResult.IsFailure)
+            return guardResult;
 
         // 2. Kiểm tra user.
         var user = await _userRepository.GetByIdAsync(

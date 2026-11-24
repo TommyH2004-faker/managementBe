@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.Dependency.RemoveTaskDependency;
@@ -16,6 +17,7 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
 {
     private readonly ITaskDependencyRepository _dependencyRepository;
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IProjectRepository _projectRepository;
     private readonly IProjectAccessService _projectAccessService;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
@@ -25,6 +27,7 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
     public RemoveTaskDependencyCommandHandler(
         ITaskDependencyRepository dependencyRepository,
         ITaskItemRepository taskItemRepository,
+        IProjectRepository projectRepository,
         IProjectAccessService projectAccessService,
         ICurrentUser currentUser,
         IAuditTrail audit,
@@ -33,6 +36,7 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
     {
         _dependencyRepository = dependencyRepository;
         _taskItemRepository = taskItemRepository;
+        _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
         _currentUser = currentUser;
         _audit = audit;
@@ -53,6 +57,14 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
         var successor = await _taskItemRepository.GetByIdAsync(dependency.SuccessorTaskId, cancellationToken);
         if (successor is null)
             return Result.Failure(CommonErrors.NotFound);
+
+        var project = await _projectRepository.GetByIdAsync(successor.ProjectId, cancellationToken);
+        if (project is null || project.IsDeleted)
+            return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, _currentUser.IsAdmin || project.ManagerId == currentUserId.Value);
+        if (guardResult.IsFailure)
+            return guardResult;
 
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(successor.ProjectId, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)

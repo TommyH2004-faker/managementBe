@@ -101,6 +101,12 @@ public sealed class Project : AggregateRoot
     /// Trạng thái dự án.
     /// </summary>
     public ProjectStatus Status { get; private set; }
+
+    /// <summary>
+    /// Dự án có đang bị quá hạn kết thúc hay không (chưa hoàn thành/hủy và đã qua EndDate).
+    /// </summary>
+    public bool IsOverdue => EndDate.HasValue && DateTime.UtcNow > EndDate.Value && Status != ProjectStatus.Completed && Status != ProjectStatus.Cancelled;
+
     public string? StatusReason { get; private set; }
     public Guid? StatusChangedBy { get; private set; }
     public DateTime? StatusChangedAt { get; private set; }
@@ -141,27 +147,62 @@ public sealed class Project : AggregateRoot
                 endDate,
                 priority));
     }
-    public Result AddMember(Guid employeeId)
+    public Result AddMember(Guid employeeId, ProjectMemberRole role = ProjectMemberRole.Developer)
     {
         if (employeeId == Guid.Empty)
             return Result.Failure(CommonErrors.Validation);
 
-        if (_members.Any(x =>
-            x.EmployeeId == employeeId &&
-            x.IsActive))
+        var existing = _members.FirstOrDefault(x => x.EmployeeId == employeeId);
+        if (existing is not null)
         {
-            return Result.Failure(CommonErrors.Validation);
+            if (existing.IsActive)
+                return Result.Failure(CommonErrors.Validation);
+
+            existing.Restore();
+            existing.ChangeRole(role);
+            return Result.Success();
         }
 
         var memberResult = ProjectMember.Create(
             Id,
-            employeeId);
+            employeeId,
+            role);
 
         if (memberResult.IsFailure)
             return Result.Failure(memberResult.Error);
 
         _members.Add(memberResult.Value!);
 
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Đảm bảo Quản lý dự án luôn tồn tại trong ProjectMembers với vai trò ProjectManager (idempotent).
+    /// </summary>
+    public Result EnsureManagerMember(Guid managerId)
+    {
+        if (managerId == Guid.Empty)
+            return Result.Failure(CommonErrors.Validation);
+
+        var existing = _members.FirstOrDefault(x => x.EmployeeId == managerId);
+        if (existing is not null)
+        {
+            if (!existing.IsActive)
+                existing.Restore();
+
+            existing.ChangeRole(ProjectMemberRole.ProjectManager);
+            return Result.Success();
+        }
+
+        var memberResult = ProjectMember.Create(
+            Id,
+            managerId,
+            ProjectMemberRole.ProjectManager);
+
+        if (memberResult.IsFailure)
+            return Result.Failure(memberResult.Error);
+
+        _members.Add(memberResult.Value!);
         return Result.Success();
     }
     public Result UpdateInformation(

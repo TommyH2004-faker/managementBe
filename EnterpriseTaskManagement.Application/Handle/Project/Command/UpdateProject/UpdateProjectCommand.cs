@@ -13,4 +13,5 @@ public sealed record UpdateProjectCommand(
     string Description,
     DateTime StartDate,
     DateTime? EndDate,
-    ProjectPriority Priority) : IRequest<Result>;
+    ProjectPriority Priority,
+    Guid? ManagerId = null) : IRequest<Result>;

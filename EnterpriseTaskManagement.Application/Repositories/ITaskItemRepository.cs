@@ -41,10 +41,41 @@ public interface ITaskItemRepository
         Guid columnId,
         CancellationToken cancellationToken = default);
 
+    Task<int> CountTasksExceedingEndDateAsync(
+        Guid projectId,
+        DateTime endDate,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountTasksBeforeStartDateAsync(
+        Guid projectId,
+        DateTime startDate,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountIncompleteTasksAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TaskItem>> GetSubtasksAsync(
+        Guid parentTaskId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountTasksInColumnExcludingAsync(
+        Guid columnId,
+        Guid? excludeTaskId,
+        CancellationToken cancellationToken = default);
+
+    Task<List<string>> GetTitlesByProjectIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default);
+
+    Task<(List<TaskItem> OverdueTasks, List<TaskItem> ReviewTasks)> GetRiskBottlenecksAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default);
+
     Task<TaskItem?> ReorderAsync(
         Guid columnId,
         Guid taskId,
         int position,
-        Domain.Enums.TaskManagementEnum.TaskStatus? newStatus,
+        Domain.Enums.TaskManagementEnum.TaskStatus newStatus,
         CancellationToken cancellationToken = default);
 }

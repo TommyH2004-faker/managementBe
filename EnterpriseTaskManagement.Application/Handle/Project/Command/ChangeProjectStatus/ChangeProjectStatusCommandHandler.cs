@@ -16,6 +16,7 @@ namespace EnterpriseTaskManagement.Application.Handle.Project.Command.ChangeProj
 public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangeProjectStatusCommand, Result>
 {
     private readonly IProjectRepository _projectRepository;
+    private readonly ITaskItemRepository _taskItemRepository;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
@@ -24,6 +25,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
 
     public ChangeProjectStatusCommandHandler(
         IProjectRepository projectRepository,
+        ITaskItemRepository taskItemRepository,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
@@ -31,6 +33,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         IPublisher publisher)
     {
         _projectRepository = projectRepository;
+        _taskItemRepository = taskItemRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
         _activity = activity;
@@ -46,16 +49,45 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
             request.ProjectId,
             cancellationToken);
 
-        if (project is null)
+        if (project is null || project.IsDeleted)
         {
             return Result.Failure(ProjectErrors.ProjectNotFound);
         }
 
+        var currentUserId = _currentUser.UserId;
+        bool isManager = currentUserId.HasValue && project.ManagerId == currentUserId.Value;
+        bool isAdmin = _currentUser.IsAdmin;
+
         var action = request.Action.Trim().ToLowerInvariant();
-        if (action == "reopen" && !_currentUser.IsAdmin)
+        if (action == "reopen" && !isAdmin)
             return Result.Failure(ProjectErrors.ReopenRequiresAdmin);
 
+        if (!isAdmin && !isManager)
+        {
+            return Result.Failure(new Error(
+                "Project.StatusChangeForbidden",
+                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền thay đổi trạng thái dự án.",
+                ErrorType.Forbidden));
+        }
+
         var oldStatus = project.Status;
+        var incompleteTasksOnComplete = 0;
+
+        if (action == "complete")
+        {
+            incompleteTasksOnComplete = await _taskItemRepository.CountIncompleteTasksAsync(
+                project.Id,
+                cancellationToken);
+
+            if (incompleteTasksOnComplete > 0 && !request.Force)
+            {
+                return Result.Failure(new Error(
+                    "Project.IncompleteTasksExist",
+                    $"Không thể hoàn thành dự án vì còn {incompleteTasksOnComplete} công việc chưa hoàn thành. Vui lòng hoàn tất toàn bộ công việc hoặc gửi xác nhận bắt buộc hoàn thành (force = true).",
+                    ErrorType.Validation));
+            }
+        }
+
         var result = action switch
         {
             "start"      => project.Start(_currentUser.UserId),
@@ -71,14 +103,22 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
 
         if (result.IsFailure)
             return result;
+
+        var activityDescription = action == "complete" && request.Force && incompleteTasksOnComplete > 0
+            ? $"Bắt buộc hoàn thành dự án '{project.Name}' (force) khi còn {incompleteTasksOnComplete} công việc chưa hoàn thành"
+            : $"Dự án '{project.Name}': {request.Action}";
+
         await _audit.RecordAsync(
-        AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.ChangeStatus,
-        $"Đổi trạng thái dự án '{project.Name}': {oldStatus} -> {project.Status}.",
-        newValues: new { request.Action, request.Reason, FromStatus = oldStatus, ToStatus = project.Status },
-        cancellationToken: cancellationToken);
+            AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.ChangeStatus,
+            $"Đổi trạng thái dự án '{project.Name}': {oldStatus} -> {project.Status}." +
+            (action == "complete" && request.Force && incompleteTasksOnComplete > 0
+                ? $" (Force complete với {incompleteTasksOnComplete} công việc tồn đọng)"
+                : string.Empty),
+            newValues: new { request.Action, request.Reason, request.Force, IncompleteTasksCount = incompleteTasksOnComplete, FromStatus = oldStatus, ToStatus = project.Status },
+            cancellationToken: cancellationToken);
         await _activity.RecordAsync(
-        ActivityType.ProjectStatusChanged, project.Id, $"Dự án '{project.Name}': {request.Action}",
-        cancellationToken: cancellationToken);
+            ActivityType.ProjectStatusChanged, project.Id, activityDescription,
+            cancellationToken: cancellationToken);
         try
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);

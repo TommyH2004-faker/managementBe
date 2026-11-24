@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -8,6 +9,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 public sealed class UpdateTaskCommandHandler
@@ -16,6 +18,7 @@ public sealed class UpdateTaskCommandHandler
     private readonly ITaskItemRepository _taskItemRepository;
     private readonly IProjectRepository _projectRepository;
     private readonly IProjectAccessService _projectAccessService;
+    private readonly ITaskScheduleValidator _scheduleValidator;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
@@ -26,6 +29,7 @@ public sealed class UpdateTaskCommandHandler
         ITaskItemRepository taskItemRepository,
         IProjectRepository projectRepository,
         IProjectAccessService projectAccessService,
+        ITaskScheduleValidator scheduleValidator,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
@@ -35,6 +39,7 @@ public sealed class UpdateTaskCommandHandler
         _taskItemRepository = taskItemRepository;
         _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
+        _scheduleValidator = scheduleValidator;
         _unitOfWork = unitOfWork;
         _audit = audit;
         _activity = activity;
@@ -74,10 +79,17 @@ public sealed class UpdateTaskCommandHandler
             task.ProjectId,
             cancellationToken);
 
-        bool isManager = project != null && project.ManagerId == currentUserId;
+        if (project is null || project.IsDeleted)
+            return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        bool isManager = project.ManagerId == currentUserId;
         bool isReporter = task.ReporterId == currentUserId;
         bool isAdmin = _currentUser.IsAdmin;
         bool canEditTaskFields = isAdmin || isManager || isReporter;
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdmin || isManager);
+        if (guardResult.IsFailure)
+            return guardResult;
 
         var requestedTitle = request.Title?.Trim() ?? string.Empty;
         var requestedDesc = request.Description?.Trim() ?? string.Empty;
@@ -106,39 +118,27 @@ public sealed class UpdateTaskCommandHandler
         }
 
         // =========================================================
-        // Ràng buộc thời gian với Dự án & Khóa DueDate khi quá hạn
+        // Ràng buộc thời gian tập trung (Dự án, Subtask, Dependency) & Khóa DueDate quá hạn
         // =========================================================
-        if (project != null)
+        var scheduleValidation = await _scheduleValidator.ValidateTaskScheduleAsync(
+            project,
+            request.StartDate,
+            request.DueDate,
+            rejectPastDueDate: false,
+            currentTaskId: task.Id,
+            parentTaskId: task.ParentTaskId,
+            cancellationToken: cancellationToken);
+        if (scheduleValidation.IsFailure)
+            return scheduleValidation;
+
+        // Nếu task đã quá hạn mà có thay đổi DueDate, chỉ cho phép Quản lý dự án hoặc Admin thực hiện
+        if (task.IsOverdue && request.DueDate != task.DueDate)
         {
-            if (request.StartDate.HasValue &&
-                request.DueDate.HasValue &&
-                request.DueDate.Value.Date < request.StartDate.Value.Date)
+            var isManagerOrAdmin = isAdmin || isManager;
+            if (!isManagerOrAdmin)
             {
                 return Result.Failure(
-                    new Error("Task.InvalidDateRange", "Hạn chót công việc không thể nhỏ hơn ngày bắt đầu.", ErrorType.Validation));
-            }
-
-            if (request.StartDate.HasValue && request.StartDate.Value.Date < project.StartDate.Date)
-            {
-                return Result.Failure(
-                    new Error("Task.StartDateBeforeProject", $"Ngày bắt đầu công việc ({request.StartDate.Value:dd/MM/yyyy}) không thể sớm hơn ngày bắt đầu của dự án ({project.StartDate:dd/MM/yyyy}).", ErrorType.Validation));
-            }
-
-            if (request.DueDate.HasValue && project.EndDate.HasValue && request.DueDate.Value.Date > project.EndDate.Value.Date)
-            {
-                return Result.Failure(
-                    new Error("Task.DueDateAfterProject", $"Hạn chót công việc ({request.DueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.", ErrorType.Validation));
-            }
-
-            // Nếu task đã quá hạn mà có thay đổi DueDate, chỉ cho phép Quản lý dự án hoặc Admin thực hiện
-            if (task.IsOverdue && request.DueDate != task.DueDate)
-            {
-                var isManagerOrAdmin = isAdmin || isManager;
-                if (!isManagerOrAdmin)
-                {
-                    return Result.Failure(
-                        new Error("Task.DueDateLocked", "Công việc đã quá hạn. Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền gia hạn thời hạn chót.", ErrorType.Forbidden));
-                }
+                    new Error("Task.DueDateLocked", "Công việc đã quá hạn. Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền gia hạn thời hạn chót.", ErrorType.Forbidden));
             }
         }
 
