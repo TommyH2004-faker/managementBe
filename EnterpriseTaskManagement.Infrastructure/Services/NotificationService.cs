@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
@@ -15,6 +16,7 @@ public sealed class NotificationService : INotificationService
     private readonly ApplicationDbContext _db;
     private readonly INotificationRepository _notificationRepository;
     private readonly INotificationNotifier _notifier;
+    private readonly IWebPushService _webPushService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<NotificationService> _logger;
 
@@ -22,12 +24,14 @@ public sealed class NotificationService : INotificationService
         ApplicationDbContext db,
         INotificationRepository notificationRepository,
         INotificationNotifier notifier,
+        IWebPushService webPushService,
         IUnitOfWork unitOfWork,
         ILogger<NotificationService> logger)
     {
         _db = db;
         _notificationRepository = notificationRepository;
         _notifier = notifier;
+        _webPushService = webPushService;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -243,5 +247,48 @@ public sealed class NotificationService : INotificationService
                 _logger.LogWarning(ex, "Push realtime notification failed for user {UserId}", userId);
             }
         }
+
+        // Gửi Web Push bất đồng bộ cho các mã thông báo quan trọng (lỗi push không bao giờ làm hỏng nghiệp vụ)
+        if (_webPushService.ShouldSendPush(notification.NotificationCode))
+        {
+            var deepLinkUrl = BuildDeepLinkUrl(notification.ProjectId, notification.BoardId, notification.TaskId);
+            var tag = $"{notification.NotificationCode ?? notification.Type.ToString()}:{(notification.TaskId ?? notification.ProjectId ?? notification.Id):N}";
+            var pushPayload = new WebPushPayload(
+                Title: notification.Title,
+                Body: notification.Content,
+                Url: deepLinkUrl,
+                Tag: tag,
+                NotificationId: notification.Id);
+
+            foreach (var userId in targetUserIds)
+            {
+                var setting = settings.GetValueOrDefault(userId);
+                if (setting is not null && !setting.PushNotificationEnabled)
+                    continue;
+
+                try
+                {
+                    await _webPushService.SendPushPayloadAsync(userId, pushPayload, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Web Push delivery failed for user {UserId}, NotificationId={NotificationId}", userId, notification.Id);
+                }
+            }
+        }
+    }
+
+    private static string BuildDeepLinkUrl(Guid? projectId, Guid? boardId, Guid? taskId)
+    {
+        if (projectId.HasValue && boardId.HasValue && taskId.HasValue)
+            return $"/projects/{projectId.Value}/kanban?boardId={boardId.Value}&taskId={taskId.Value}";
+
+        if (projectId.HasValue && taskId.HasValue)
+            return $"/projects/{projectId.Value}/kanban?taskId={taskId.Value}";
+
+        if (projectId.HasValue)
+            return $"/projects/{projectId.Value}";
+
+        return "/notifications";
     }
 }

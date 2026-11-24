@@ -1,22 +1,55 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkAllNotificationsReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkNotificationReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetNotificationsQuery;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetSystemNotificationsQuery;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetUnreadCountQuery;
 using EnterpriseTaskManagement.Application.Features.Notifications;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace EnterpriseTaskManagement.API.Controllers;
+
+public sealed record PushSubscriptionApiRequest(
+    string Endpoint,
+    string? P256dh,
+    string? Auth);
+
+public sealed record PushTestApiRequest(
+    string? Title,
+    string? Message);
+
+public sealed record UpdateNotificationSettingsRequest(
+    bool PushNotificationEnabled,
+    bool TaskReminderEnabled,
+    bool ProjectNotificationEnabled,
+    bool MentionNotificationEnabled);
 
 [Authorize]
 [Route("api/notifications")]
 public sealed class NotificationsController : ApiController
 {
     private readonly IMediator _mediator;
+    private readonly IWebPushService _webPushService;
+    private readonly ICurrentUser _currentUser;
+    private readonly ApplicationDbContext _db;
 
-    public NotificationsController(IMediator mediator) => _mediator = mediator;
+    public NotificationsController(
+        IMediator mediator,
+        IWebPushService webPushService,
+        ICurrentUser currentUser,
+        ApplicationDbContext db)
+    {
+        _mediator = mediator;
+        _webPushService = webPushService;
+        _currentUser = currentUser;
+        _db = db;
+    }
 
     private static string NormalizeKind(string? kind)
         => string.Equals(kind, "mention", StringComparison.OrdinalIgnoreCase)
@@ -67,19 +100,170 @@ public sealed class NotificationsController : ApiController
         return HandleResult(result);
     }
     
-[HttpGet("system")]
+    [HttpGet("system")]
+    public async Task<IActionResult> GetSystemNotifications(
+        [FromQuery] string? kind = "general",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new GetSystemNotificationsQuery(kind, page, pageSize),
+            cancellationToken);
 
-public async Task<IActionResult> GetSystemNotifications(
-    [FromQuery] string? kind = "general",
-    [FromQuery] int page = 1,
-    [FromQuery] int pageSize = 20,
-    CancellationToken cancellationToken = default)
-{
-    var result = await _mediator.Send(
-        new GetSystemNotificationsQuery(kind, page, pageSize),
-        cancellationToken);
+        return HandleResult(result);
+    }
 
-    return HandleResult(result);
-}
+    /// <summary>
+    /// Đăng ký Web Push Subscription từ Service Worker của trình duyệt.
+    /// POST /api/notifications/push/subscribe
+    /// </summary>
+    [HttpPost("push/subscribe")]
+    public async Task<IActionResult> SubscribePush(
+        [FromBody] PushSubscriptionApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is null)
+        {
+            return Unauthorized();
+        }
 
+        await _webPushService.SaveSubscriptionAsync(
+            _currentUser.UserId.Value,
+            request.Endpoint,
+            request.P256dh,
+            request.Auth,
+            Request.Headers.UserAgent.ToString(),
+            cancellationToken);
+
+        return Ok(new { message = "Đăng ký nhận thông báo đẩy Web Push thành công." });
+    }
+
+    /// <summary>
+    /// Lấy VAPID Public Key để cấu hình PushManager phía client (yêu cầu đăng nhập).
+    /// GET /api/notifications/push/public-key
+    /// </summary>
+    [HttpGet("push/public-key")]
+    public IActionResult GetVapidPublicKey()
+    {
+        var publicKey = _webPushService.GetVapidPublicKey();
+        return Ok(new { publicKey, configured = _webPushService.IsConfigured() });
+    }
+
+    /// <summary>
+    /// Lấy cài đặt thông báo của tài khoản hiện tại (đồng bộ trạng thái Push với số subscription active).
+    /// GET /api/notifications/settings
+    /// </summary>
+    [HttpGet("settings")]
+    public async Task<IActionResult> GetSettings(CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
+            return Unauthorized();
+
+        var setting = await _db.NotificationSettings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+
+        var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
+
+        var pushEnabled = (setting?.PushNotificationEnabled ?? false) && activeSubscriptions > 0;
+        return Ok(new
+        {
+            pushNotificationEnabled = pushEnabled,
+            hasActivePushSubscription = activeSubscriptions > 0,
+            activePushSubscriptions = activeSubscriptions,
+            webPushConfigured = _webPushService.IsConfigured(),
+            taskReminderEnabled = setting?.TaskReminderEnabled ?? true,
+            projectNotificationEnabled = setting?.ProjectNotificationEnabled ?? true,
+            mentionNotificationEnabled = setting?.MentionNotificationEnabled ?? true
+        });
+    }
+
+    /// <summary>
+    /// Cập nhật cài đặt thông báo của tài khoản hiện tại.
+    /// PUT /api/notifications/settings
+    /// </summary>
+    [HttpPut("settings")]
+    public async Task<IActionResult> UpdateSettings(
+        [FromBody] UpdateNotificationSettingsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
+            return Unauthorized();
+
+        var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
+        var effectivePushEnabled = request.PushNotificationEnabled && activeSubscriptions > 0;
+
+        var setting = await _db.NotificationSettings
+            .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+
+        if (setting is null)
+        {
+            setting = NotificationSetting.Create(userId);
+            setting.Update(
+                email: false,
+                push: effectivePushEnabled,
+                sms: false,
+                reminder: request.TaskReminderEnabled,
+                project: request.ProjectNotificationEnabled,
+                mention: request.MentionNotificationEnabled);
+            await _db.NotificationSettings.AddAsync(setting, cancellationToken);
+        }
+        else
+        {
+            setting.Update(
+                email: setting.EmailNotificationEnabled,
+                push: effectivePushEnabled,
+                sms: setting.SmsNotificationEnabled,
+                reminder: request.TaskReminderEnabled,
+                project: request.ProjectNotificationEnabled,
+                mention: request.MentionNotificationEnabled);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            pushNotificationEnabled = effectivePushEnabled,
+            hasActivePushSubscription = activeSubscriptions > 0,
+            activePushSubscriptions = activeSubscriptions,
+            webPushConfigured = _webPushService.IsConfigured(),
+            taskReminderEnabled = setting.TaskReminderEnabled,
+            projectNotificationEnabled = setting.ProjectNotificationEnabled,
+            mentionNotificationEnabled = setting.MentionNotificationEnabled,
+            message = request.PushNotificationEnabled && activeSubscriptions == 0
+                ? "Chưa có thiết bị nào đăng ký Web Push nên công tắc thông báo đẩy chưa thể bật."
+                : "Đã lưu cài đặt thông báo thành công."
+        });
+    }
+
+    /// <summary>
+    /// Gửi thông báo đẩy thử nghiệm tới thiết bị của người dùng hiện tại.
+    /// POST /api/notifications/push/test
+    /// </summary>
+    [HttpPost("push/test")]
+    public async Task<IActionResult> SendTestPush(
+        [FromBody] PushTestApiRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is null)
+        {
+            return Unauthorized();
+        }
+
+        var success = await _webPushService.SendPushAsync(
+            _currentUser.UserId.Value,
+            request?.Title ?? "Thông báo hệ thống Enterprise Task Management",
+            request?.Message ?? "Bạn vừa kích hoạt thành công tính năng Web Push Notification trên thiết bị này!",
+            url: "/notifications",
+            cancellationToken);
+
+        return Ok(new
+        {
+            success,
+            message = success
+                ? "Đã gửi thông báo đẩy thành công tới thiết bị của bạn."
+                : "Chưa tìm thấy thiết bị nào được đăng ký Push cho tài khoản này."
+        });
+    }
 }

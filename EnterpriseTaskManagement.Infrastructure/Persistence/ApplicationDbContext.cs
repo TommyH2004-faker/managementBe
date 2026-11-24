@@ -73,6 +73,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<KanbanColumn> KanbanColumns => Set<KanbanColumn>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationRecipient> NotificationRecipients => Set<NotificationRecipient>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<DepartmentMember> DepartmentMembers => Set<DepartmentMember>();
     public DbSet<EmployeeProfile> EmployeeProfiles => Set<EmployeeProfile>();

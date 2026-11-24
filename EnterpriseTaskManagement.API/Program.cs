@@ -280,7 +280,9 @@ builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.
 builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.IWipLimitChecker, EnterpriseTaskManagement.Application.Common.Services.WipLimitChecker>();
 builder.Services.Configure<TaskRulesOptions>(builder.Configuration.GetSection(TaskRulesOptions.SectionName));
 builder.Services.Configure<NotificationOptions>(builder.Configuration.GetSection(NotificationOptions.SectionName));
-builder.Services.AddSingleton<IWebPushService, WebPushService>();
+builder.Services.Configure<WebPushOptions>(builder.Configuration.GetSection(WebPushOptions.SectionName));
+builder.Services.AddSingleton<IWebPushTransport, WebPushClientTransport>();
+builder.Services.AddScoped<IWebPushService, WebPushService>();
 // ============================================================
 // OUTBOX
 // ============================================================
