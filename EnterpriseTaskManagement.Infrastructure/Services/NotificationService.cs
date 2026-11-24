@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -135,7 +136,7 @@ public sealed class NotificationService : INotificationService
             .ToDictionaryAsync(x => x.UserId, cancellationToken);
 
         targetUserIds = targetUserIds
-            .Where(userId => IsEnabled(settings.GetValueOrDefault(userId), type))
+            .Where(userId => NotificationSettingPolicy.IsInAppEnabled(settings.GetValueOrDefault(userId), notificationCode, type))
             .ToList();
 
         if (targetUserIds.Count == 0)
@@ -242,21 +243,5 @@ public sealed class NotificationService : INotificationService
                 _logger.LogWarning(ex, "Push realtime notification failed for user {UserId}", userId);
             }
         }
-    }
-
-    private static bool IsEnabled(
-        Domain.Entities.Identity.NotificationSetting? setting,
-        NotificationType type)
-    {
-        if (setting is null)
-            return true;
-
-        return type switch
-        {
-            NotificationType.Project => setting.ProjectNotificationEnabled,
-            NotificationType.Mention => setting.MentionNotificationEnabled,
-            NotificationType.Deadline => setting.TaskReminderEnabled,
-            _ => true
-        };
     }
 }

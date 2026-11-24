@@ -5,6 +5,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -33,6 +34,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPublisher _publisher;
 
     public BulkImportTasksCommandHandler(
         IProjectRepository projectRepository,
@@ -45,7 +47,8 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IPublisher publisher)
     {
         _projectRepository = projectRepository;
         _boardRepository = boardRepository;
@@ -58,6 +61,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
+        _publisher = publisher;
     }
 
     public async Task<Result<BulkImportResultDto>> Handle(BulkImportTasksCommand request, CancellationToken cancellationToken)
@@ -113,6 +117,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         var errors = new List<BulkImportErrorDto>();
         int successCount = 0;
         int totalRows = lines.Count - 1;
+        var assignedCountByUserId = new Dictionary<Guid, int>();
 
         var currentPosition = await _taskRepository.GetNextPositionAsync(targetColumn.Id, cancellationToken);
         var existingCountInColumn = await _taskRepository.CountTasksInColumnExcludingAsync(targetColumn.Id, null, cancellationToken);
@@ -275,6 +280,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             foreach (var assigneeId in rowAssigneeIds.Distinct())
             {
                 task.AddAssignee(assigneeId, currentUserId.Value);
+                assignedCountByUserId[assigneeId] = assignedCountByUserId.GetValueOrDefault(assigneeId) + 1;
             }
 
             await _taskRepository.AddAsync(task, cancellationToken);
@@ -299,6 +305,18 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                 project.Id,
                 $"Đã import thành công {successCount} công việc vào dự án",
                 cancellationToken: cancellationToken);
+
+            // Bắn thông báo gộp TASK_IMPORTED (1 thông báo/assignee + 1 cho PM nếu khác actor)
+            await _publisher.Publish(
+                new TasksBulkImportedEvent(
+                    project.Id,
+                    defaultBoard.Id,
+                    project.Name,
+                    currentUserId.Value,
+                    project.ManagerId,
+                    successCount,
+                    assignedCountByUserId),
+                cancellationToken);
         }
 
         return Result.Success(new BulkImportResultDto(

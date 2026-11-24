@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
@@ -29,7 +30,8 @@ public sealed record TaskUpdatedEvent(
     string TaskTitle,
     Guid ActorUserId,
     IReadOnlyCollection<string> ChangedFields,
-    string? Changes) : ITaskChangeEvent
+    string? Changes,
+    IReadOnlyList<FieldChange>? FieldChanges = null) : ITaskChangeEvent
 {
     public string NotificationCode => "TASK_UPDATED";
 }
@@ -43,30 +45,6 @@ public sealed record TaskDeletedEvent(
     IReadOnlyCollection<Guid> RecipientUserIds) : ITaskChangeEvent
 {
     public string NotificationCode => "TASK_DELETED";
-}
-
-public sealed record TaskPriorityChangedEvent(
-    Guid TaskId,
-    Guid ProjectId,
-    Guid BoardId,
-    string TaskTitle,
-    Guid ActorUserId,
-    string OldPriority,
-    string NewPriority) : ITaskChangeEvent
-{
-    public string NotificationCode => "TASK_PRIORITY_CHANGED";
-}
-
-public sealed record TaskDueDateChangedEvent(
-    Guid TaskId,
-    Guid ProjectId,
-    Guid BoardId,
-    string TaskTitle,
-    Guid ActorUserId,
-    DateTime? OldDueDate,
-    DateTime? NewDueDate) : ITaskChangeEvent
-{
-    public string NotificationCode => "TASK_DUE_DATE_CHANGED";
 }
 
 public sealed record TaskAttachmentChangedEvent(
@@ -104,3 +82,22 @@ public sealed record TaskLabelChangedEvent(
 {
     public string NotificationCode => Removed ? "TASK_LABEL_REMOVED" : "TASK_LABEL_ADDED";
 }
+
+public sealed record TasksBulkImportedEvent(
+    Guid ProjectId,
+    Guid BoardId,
+    string ProjectName,
+    Guid ActorUserId,
+    Guid ProjectManagerId,
+    int TotalImportedCount,
+    IReadOnlyDictionary<Guid, int> AssignedTaskCountByUserId) : INotification;
+
+public sealed record TaskDependencyChangedEvent(
+    Guid PredecessorTaskId,
+    string PredecessorTitle,
+    Guid SuccessorTaskId,
+    string SuccessorTitle,
+    Guid ProjectId,
+    Guid BoardId,
+    Guid ActorUserId,
+    bool Removed) : INotification;

@@ -2,7 +2,9 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
+using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -11,6 +13,7 @@ using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
+using Microsoft.Extensions.Options;
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 public sealed class UpdateTaskCommandHandler
     : IRequestHandler<UpdateTaskCommand, Result>
@@ -24,6 +27,7 @@ public sealed class UpdateTaskCommandHandler
     private readonly IActivityTrail _activity;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly NotificationOptions _notificationOptions;
 
     public UpdateTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -34,7 +38,8 @@ public sealed class UpdateTaskCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IOptions<NotificationOptions>? notificationOptions = null)
     {
         _taskItemRepository = taskItemRepository;
         _projectRepository = projectRepository;
@@ -45,6 +50,7 @@ public sealed class UpdateTaskCommandHandler
         _activity = activity;
         _currentUser = currentUser;
         _publisher = publisher;
+        _notificationOptions = notificationOptions?.Value ?? new NotificationOptions();
     }
 
     public async Task<Result> Handle(
@@ -179,17 +185,35 @@ public sealed class UpdateTaskCommandHandler
 
         if (_currentUser.UserId is Guid actorUserId && actorUserId != Guid.Empty)
         {
+            var tz = _notificationOptions.DisplayTimeZone;
             var changedFields = new List<string>();
+            var fieldChanges = new List<FieldChange>();
+
             if (!string.Equals(oldValues.Title, task.Title, StringComparison.Ordinal))
+            {
                 changedFields.Add("tiêu đề");
+                fieldChanges.Add(new FieldChange("Tiêu đề", oldValues.Title, task.Title));
+            }
             if (!string.Equals(oldValues.Description, task.Description, StringComparison.Ordinal))
+            {
                 changedFields.Add("mô tả");
+                fieldChanges.Add(new FieldChange("Mô tả", "cũ", "đã cập nhật"));
+            }
             if (oldValues.Priority != task.Priority)
+            {
                 changedFields.Add("độ ưu tiên");
+                fieldChanges.Add(new FieldChange("Độ ưu tiên", oldValues.Priority.ToString(), task.Priority.ToString()));
+            }
             if (oldValues.StartDate != task.StartDate)
+            {
                 changedFields.Add("ngày bắt đầu");
+                fieldChanges.Add(new FieldChange("Ngày bắt đầu", NotificationTimeFormatter.FormatDate(oldValues.StartDate, tz), NotificationTimeFormatter.FormatDate(task.StartDate, tz)));
+            }
             if (oldValues.DueDate != task.DueDate)
+            {
                 changedFields.Add("hạn chót");
+                fieldChanges.Add(new FieldChange("Hạn chót", NotificationTimeFormatter.FormatDate(oldValues.DueDate, tz), NotificationTimeFormatter.FormatDate(task.DueDate, tz)));
+            }
 
             if (changedFields.Count > 0)
             {
@@ -201,7 +225,8 @@ public sealed class UpdateTaskCommandHandler
                         task.Title,
                         actorUserId,
                         changedFields,
-                        string.Join(", ", changedFields)),
+                        string.Join(", ", changedFields),
+                        fieldChanges),
                     cancellationToken);
             }
         }

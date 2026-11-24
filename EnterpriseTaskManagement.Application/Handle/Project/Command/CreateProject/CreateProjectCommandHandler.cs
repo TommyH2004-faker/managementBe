@@ -1,6 +1,8 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
+using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -20,13 +22,18 @@ public sealed class CreateProjectCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
+    private readonly ICurrentUser _currentUser;
+    private readonly IPublisher _publisher;
+
     public CreateProjectCommandHandler(
         IProjectRepository projectRepository,
         IDepartmentRepository departmentRepository,
         IKanbanBoardRepository boardRepository,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ICurrentUser currentUser,
+        IPublisher publisher)
     {
         _projectRepository = projectRepository;
         _departmentRepository = departmentRepository;
@@ -34,6 +41,8 @@ public sealed class CreateProjectCommandHandler
         _unitOfWork = unitOfWork;
         _audit = audit;
         _activity = activity;
+        _currentUser = currentUser;
+        _publisher = publisher;
     }
 
     public async Task<Result<ProjectDetail>> Handle(
@@ -178,6 +187,25 @@ public sealed class CreateProjectCommandHandler
 
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
+
+        // Gửi thông báo PROJECT_MEMBER_ADDED tới từng thành viên (bao gồm PM nếu khác người tạo)
+        var actorUserId = _currentUser.UserId ?? request.ManagerId;
+        var notifiedUserIds = request.MemberIds
+            .Append(request.ManagerId)
+            .Where(id => id != Guid.Empty && id != actorUserId)
+            .Distinct()
+            .ToList();
+
+        foreach (var memberUserId in notifiedUserIds)
+        {
+            await _publisher.Publish(
+                new ProjectMemberAddedEvent(
+                    project.Id,
+                    memberUserId,
+                    actorUserId,
+                    project.Name),
+                cancellationToken);
+        }
 
         // ============================================================
         // 7. Load Project Detail

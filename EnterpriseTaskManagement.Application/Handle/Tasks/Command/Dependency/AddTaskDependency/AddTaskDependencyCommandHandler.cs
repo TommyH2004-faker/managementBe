@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -31,6 +32,7 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IPublisher _publisher;
 
     public AddTaskDependencyCommandHandler(
         ITaskDependencyRepository dependencyRepository,
@@ -41,7 +43,8 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IPublisher publisher)
     {
         _dependencyRepository = dependencyRepository;
         _taskItemRepository = taskItemRepository;
@@ -52,6 +55,7 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
+        _publisher = publisher;
     }
 
     public async Task<Result<Guid>> Handle(AddTaskDependencyCommand request, CancellationToken cancellationToken)
@@ -124,6 +128,18 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
             cancellationToken: cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await _publisher.Publish(
+            new TaskDependencyChangedEvent(
+                predecessor.Id,
+                predecessor.Title,
+                successor.Id,
+                successor.Title,
+                successor.ProjectId,
+                successor.BoardId,
+                currentUserId.Value,
+                Removed: false),
+            cancellationToken);
 
         return Result.Success(dependency.Id);
     }

@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using MediatR;
@@ -9,7 +10,8 @@ namespace EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 public sealed class ProjectNotificationEventHandler :
     INotificationHandler<ProjectMemberAddedEvent>,
     INotificationHandler<ProjectMemberRemovedEvent>,
-    INotificationHandler<ProjectStatusChangedEvent>
+    INotificationHandler<ProjectStatusChangedEvent>,
+    INotificationHandler<ProjectUpdatedEvent>
 {
     private readonly INotificationService _notificationService;
     private readonly IProjectNotificationRecipientResolver _recipientResolver;
@@ -32,10 +34,10 @@ public sealed class ProjectNotificationEventHandler :
             notification.ProjectId,
             notification.AddedUserId,
             notification.ActorUserId,
-            notification.ProjectName,
             "Bạn đã được thêm vào dự án",
             $"Bạn đã được thêm vào dự án '{notification.ProjectName}'.",
             "PROJECT_MEMBER_ADDED",
+            NotificationDeduplication.BuildUserActionKey("PROJECT_MEMBER_ADDED", notification.ProjectId, $"{notification.AddedUserId}:{notification.ActorUserId}"),
             cancellationToken);
 
     public Task Handle(
@@ -45,10 +47,10 @@ public sealed class ProjectNotificationEventHandler :
             notification.ProjectId,
             notification.RemovedUserId,
             notification.ActorUserId,
-            notification.ProjectName,
             "Bạn đã bị gỡ khỏi dự án",
             $"Bạn đã bị gỡ khỏi dự án '{notification.ProjectName}'.",
             "PROJECT_MEMBER_REMOVED",
+            NotificationDeduplication.BuildUserActionKey("PROJECT_MEMBER_REMOVED", notification.ProjectId, $"{notification.RemovedUserId}:{notification.ActorUserId}"),
             cancellationToken);
 
     public async Task Handle(
@@ -71,6 +73,10 @@ public sealed class ProjectNotificationEventHandler :
                 recipients,
                 projectId: notification.ProjectId,
                 notificationCode: "PROJECT_STATUS_CHANGED",
+                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
+                    "PROJECT_STATUS_CHANGED",
+                    notification.ProjectId,
+                    $"{notification.FromStatus}->{notification.ToStatus}"),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -79,14 +85,57 @@ public sealed class ProjectNotificationEventHandler :
         }
     }
 
+    public async Task Handle(
+        ProjectUpdatedEvent notification,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (notification.FieldChanges is null || notification.FieldChanges.Count == 0)
+                return;
+
+            var recipients = await _recipientResolver.ResolveActiveMembersAsync(
+                notification.ProjectId,
+                notification.ActorUserId,
+                cancellationToken);
+
+            if (recipients.Count == 0)
+                return;
+
+            var summary = string.Join("; ", notification.FieldChanges.Select(c => $"{c.Field}: {c.OldValue} → {c.NewValue}"));
+            var isImportantChange = notification.FieldChanges.Any(c =>
+                c.Field.Contains("kết thúc", StringComparison.OrdinalIgnoreCase) ||
+                c.Field.Contains("Quản lý", StringComparison.OrdinalIgnoreCase));
+
+            await _notificationService.SendToUsersAsync(
+                "Dự án đã được cập nhật",
+                $"Dự án '{notification.ProjectName}' có cập nhật: {summary}.",
+                NotificationType.Project,
+                isImportantChange ? NotificationPriority.High : NotificationPriority.Normal,
+                notification.ActorUserId,
+                recipients,
+                projectId: notification.ProjectId,
+                notificationCode: "PROJECT_UPDATED",
+                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
+                    "PROJECT_UPDATED",
+                    notification.ProjectId,
+                    summary),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to notify project update for {ProjectId}", notification.ProjectId);
+        }
+    }
+
     private async Task SendToUserAsync(
         Guid projectId,
         Guid recipientUserId,
         Guid actorUserId,
-        string projectName,
         string title,
         string content,
         string code,
+        string deduplicationKey,
         CancellationToken cancellationToken)
     {
         try
@@ -100,6 +149,7 @@ public sealed class ProjectNotificationEventHandler :
                 new[] { recipientUserId },
                 projectId: projectId,
                 notificationCode: code,
+                deduplicationKey: deduplicationKey,
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

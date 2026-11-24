@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using MediatR;
@@ -64,6 +65,10 @@ public sealed class TaskAssignmentNotificationHandler :
                     projectId: notification.ProjectId,
                     boardId: notification.BoardId,
                     notificationCode: "TASK_UNASSIGNED",
+                    deduplicationKey: NotificationDeduplication.BuildUserActionKey(
+                        "TASK_UNASSIGNED",
+                        notification.TaskId,
+                        $"owner:{notification.RemovedMemberUserId}"),
                     cancellationToken: cancellationToken);
                 return;
             }
@@ -85,6 +90,10 @@ public sealed class TaskAssignmentNotificationHandler :
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
                 notificationCode: "TASK_UNASSIGNED",
+                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
+                    "TASK_UNASSIGNED",
+                    notification.TaskId,
+                    string.Join(",", notification.RemovedAssigneeEmployeeIds.OrderBy(x => x))),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -124,6 +133,7 @@ public sealed class TaskAssignmentNotificationHandler :
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
                 notificationCode: code,
+                deduplicationKey: NotificationDeduplication.BuildUserActionKey(code, notification.TaskId, $"{notification.IsApproved}:{notification.ActorUserId}"),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

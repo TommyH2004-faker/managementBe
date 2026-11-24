@@ -279,6 +279,7 @@ builder.Services.AddScoped<IActivityTrail, ActivityTrail>();
 builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.ITaskScheduleValidator, EnterpriseTaskManagement.Application.Common.Services.TaskScheduleValidator>();
 builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.IWipLimitChecker, EnterpriseTaskManagement.Application.Common.Services.WipLimitChecker>();
 builder.Services.Configure<TaskRulesOptions>(builder.Configuration.GetSection(TaskRulesOptions.SectionName));
+builder.Services.Configure<NotificationOptions>(builder.Configuration.GetSection(NotificationOptions.SectionName));
 builder.Services.AddSingleton<IWebPushService, WebPushService>();
 // ============================================================
 // OUTBOX

@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -143,6 +144,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
                     projectId: task.ProjectId,
                     boardId: task.BoardId,
                     notificationCode: "TASK_REJECTED",
+                    deduplicationKey: NotificationDeduplication.BuildUserActionKey("TASK_REJECTED", task.Id, trimmedReason),
                     cancellationToken: cancellationToken);
             }
         }

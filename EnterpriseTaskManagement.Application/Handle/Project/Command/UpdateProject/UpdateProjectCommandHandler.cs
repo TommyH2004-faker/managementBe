@@ -1,7 +1,9 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.UpdateProject;
+using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -11,6 +13,7 @@ using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
+using Microsoft.Extensions.Options;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.UpdateProject;
 
@@ -23,6 +26,8 @@ public sealed class UpdateProjectCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
+    private readonly IPublisher _publisher;
+    private readonly NotificationOptions _notificationOptions;
 
     public UpdateProjectCommandHandler(
         IProjectRepository projectRepository,
@@ -30,7 +35,9 @@ public sealed class UpdateProjectCommandHandler
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IPublisher publisher,
+        IOptions<NotificationOptions>? notificationOptions = null)
     {
         _projectRepository = projectRepository;
         _taskItemRepository = taskItemRepository;
@@ -38,6 +45,8 @@ public sealed class UpdateProjectCommandHandler
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
+        _publisher = publisher;
+        _notificationOptions = notificationOptions?.Value ?? new NotificationOptions();
     }
 
     public async Task<Result> Handle(
@@ -173,6 +182,30 @@ public sealed class UpdateProjectCommandHandler
 
         // 6. Lưu thay đổi.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // 7. Phát sự kiện PROJECT_UPDATED cho toàn bộ thành viên + PM (trừ actor)
+        if (currentUserId.HasValue && currentUserId.Value != Guid.Empty)
+        {
+            var tz = _notificationOptions.DisplayTimeZone;
+            var fieldChanges = new List<FieldChange>();
+            if (!string.Equals(oldValues.Name, project.Name, StringComparison.Ordinal))
+                fieldChanges.Add(new FieldChange("Tên dự án", oldValues.Name, project.Name));
+            if (oldValues.StartDate.Date != project.StartDate.Date)
+                fieldChanges.Add(new FieldChange("Ngày bắt đầu", NotificationTimeFormatter.FormatDate(oldValues.StartDate, tz), NotificationTimeFormatter.FormatDate(project.StartDate, tz)));
+            if (oldValues.EndDate?.Date != project.EndDate?.Date)
+                fieldChanges.Add(new FieldChange("Ngày kết thúc", NotificationTimeFormatter.FormatDate(oldValues.EndDate, tz), NotificationTimeFormatter.FormatDate(project.EndDate, tz)));
+            if (oldValues.Priority != project.Priority)
+                fieldChanges.Add(new FieldChange("Độ ưu tiên", oldValues.Priority.ToString(), project.Priority.ToString()));
+            if (oldValues.ManagerId != project.ManagerId)
+                fieldChanges.Add(new FieldChange("Quản lý dự án", oldValues.ManagerId.ToString(), project.ManagerId.ToString()));
+
+            if (fieldChanges.Count > 0)
+            {
+                await _publisher.Publish(
+                    new ProjectUpdatedEvent(project.Id, currentUserId.Value, project.Name, fieldChanges),
+                    cancellationToken);
+            }
+        }
 
         return Result.Success();
     }

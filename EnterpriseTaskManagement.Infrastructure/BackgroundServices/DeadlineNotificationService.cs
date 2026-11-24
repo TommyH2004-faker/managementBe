@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
@@ -20,15 +21,18 @@ public sealed class DeadlineNotificationService : BackgroundService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<DeadlineNotificationService> _logger;
     private readonly DeadlineNotificationOptions _options;
+    private readonly NotificationOptions _notificationOptions;
 
     public DeadlineNotificationService(
         IServiceProvider serviceProvider,
         IOptions<DeadlineNotificationOptions> options,
-        ILogger<DeadlineNotificationService> logger)
+        ILogger<DeadlineNotificationService> logger,
+        IOptions<NotificationOptions>? notificationOptions = null)
     {
         _serviceProvider = serviceProvider;
         _options = options.Value;
         _logger = logger;
+        _notificationOptions = notificationOptions?.Value ?? new NotificationOptions();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -83,7 +87,7 @@ public sealed class DeadlineNotificationService : BackgroundService
             now,
             dueSoonUntil);
 
-        await CompleteExpiredProjectsAsync(
+        await ProcessOverdueProjectsAsync(
             db,
             notifications,
             projectRecipients,
@@ -134,9 +138,10 @@ public sealed class DeadlineNotificationService : BackgroundService
                 Guid.Empty,
                 cancellationToken);
 
+            var dueFormatted = NotificationTimeFormatter.FormatDateTime(task.DueDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
                 "Task sắp đến hạn",
-                $"Task '{task.Title}' sẽ đến hạn vào {task.DueDate:dd/MM/yyyy HH:mm} (UTC).",
+                $"Task '{task.Title}' sẽ đến hạn vào {dueFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
                 senderUserId,
@@ -190,9 +195,10 @@ public sealed class DeadlineNotificationService : BackgroundService
                 Guid.Empty,
                 cancellationToken);
 
+            var overdueFormatted = NotificationTimeFormatter.FormatDateTime(task.DueDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
                 "Task đã quá hạn",
-                $"Task '{task.Title}' đã quá hạn từ {task.DueDate:dd/MM/yyyy HH:mm} (UTC).",
+                $"Task '{task.Title}' đã quá hạn từ {overdueFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
                 task.ReporterId,
@@ -207,7 +213,7 @@ public sealed class DeadlineNotificationService : BackgroundService
         }
     }
 
-    private async Task CompleteExpiredProjectsAsync(
+    private async Task ProcessOverdueProjectsAsync(
         ApplicationDbContext db,
         INotificationService notifications,
         IProjectNotificationRecipientResolver recipients,
@@ -216,68 +222,40 @@ public sealed class DeadlineNotificationService : BackgroundService
         DateTime now,
         CancellationToken cancellationToken)
     {
-        var projects = await db.Projects
+        var overdueProjects = await db.Projects
             .Where(x =>
                 x.EndDate.HasValue &&
                 x.EndDate.Value <= now &&
                 x.Status == ProjectStatus.Active)
             .ToListAsync(cancellationToken);
 
-        foreach (var project in projects)
+        foreach (var project in overdueProjects)
         {
-            var managerUserId = await db.EmployeeProfiles
-                .Where(x => x.Id == project.ManagerId && x.IsActive)
-                .Select(x => x.UserId)
-                .SingleOrDefaultAsync(cancellationToken);
-
+            var managerUserId = project.ManagerId;
             if (managerUserId == Guid.Empty)
             {
-                _logger.LogWarning(
-                    "Cannot automatically complete project {ProjectId}: manager user was not found.",
-                    project.Id);
                 continue;
             }
-
-            var result = project.Complete(managerUserId, now);
-            if (result.IsFailure)
-                continue;
-
-            await audit.RecordAsync(
-                AuditModule.ProjectManagement,
-                AuditEntityType.Project,
-                project.Id,
-                AuditAction.ChangeStatus,
-                $"Tự động chuyển dự án '{project.Name}' sang Hoàn thành do đã hết hạn.",
-                new { Status = ProjectStatus.Active },
-                new { Status = ProjectStatus.Completed, Reason = "Project expired" },
-                cancellationToken: cancellationToken);
-
-            await activity.RecordAsync(
-                ActivityType.ProjectStatusChanged,
-                project.Id,
-                $"Dự án '{project.Name}' đã hết hạn và được chuyển sang Hoàn thành.",
-                cancellationToken: cancellationToken);
-
-            await db.SaveChangesAsync(cancellationToken);
 
             var memberUserIds = await recipients.ResolveActiveMembersAsync(
                 project.Id,
                 managerUserId,
                 cancellationToken);
 
+            var dateKey = now.ToString("yyyy-MM-dd");
+            var projectOverdueFormatted = NotificationTimeFormatter.FormatDate(project.EndDate, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
-                "Dự án đã hết hạn",
-                $"Dự án '{project.Name}' đã hết hạn và được chuyển sang Hoàn thành.",
+                "Dự án đã quá hạn kết thúc",
+                $"Dự án '{project.Name}' đã quá thời hạn kết thúc từ {projectOverdueFormatted}. Vui lòng cập nhật tiến độ hoặc gia hạn dự án.",
                 NotificationType.Project,
                 NotificationPriority.High,
                 managerUserId,
                 memberUserIds.Append(managerUserId),
                 projectId: project.Id,
-                notificationCode: "PROJECT_EXPIRED",
-                deduplicationKey: $"PROJECT:{project.Id}:EXPIRED:{project.EndDate:O}",
+                notificationCode: "PROJECT_OVERDUE",
+                deduplicationKey: $"PROJECT:{project.Id}:OVERDUE:{dateKey}",
                 excludeSender: false,
                 cancellationToken: cancellationToken);
-
         }
 
         var projectsDueSoon = await db.Projects
@@ -293,11 +271,7 @@ public sealed class DeadlineNotificationService : BackgroundService
 
         foreach (var project in projectsDueSoon)
         {
-            var managerUserId = await db.EmployeeProfiles
-                .Where(x => x.Id == project.ManagerId && x.IsActive)
-                .Select(x => x.UserId)
-                .SingleOrDefaultAsync(cancellationToken);
-
+            var managerUserId = project.ManagerId;
             if (managerUserId == Guid.Empty)
                 continue;
 
@@ -306,9 +280,10 @@ public sealed class DeadlineNotificationService : BackgroundService
                 managerUserId,
                 cancellationToken);
 
+            var projectDueSoonFormatted = NotificationTimeFormatter.FormatDateTime(project.EndDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
                 "Dự án sắp hết hạn",
-                $"Dự án '{project.Name}' sẽ hết hạn vào {project.EndDate:dd/MM/yyyy HH:mm} (UTC).",
+                $"Dự án '{project.Name}' sẽ hết hạn vào {projectDueSoonFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
                 managerUserId,
