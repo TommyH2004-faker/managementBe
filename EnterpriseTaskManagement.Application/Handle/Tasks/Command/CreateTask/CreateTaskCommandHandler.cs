@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
@@ -7,6 +8,7 @@ using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -17,6 +19,7 @@ public sealed class CreateTaskCommandHandler
     : IRequestHandler<CreateTaskCommand, Result<TaskCard>>
 {
     private readonly IProjectRepository _projectRepository;
+    private readonly IProjectAccessService _projectAccessService;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IKanbanBoardRepository _boardRepository;
@@ -29,6 +32,7 @@ public sealed class CreateTaskCommandHandler
 
     public CreateTaskCommandHandler(
         IProjectRepository projectRepository,
+        IProjectAccessService projectAccessService,
         IKanbanBoardRepository boardRepository,
         IKanbanColumnRepository columnRepository,
         ITaskItemRepository taskRepository,
@@ -40,6 +44,7 @@ public sealed class CreateTaskCommandHandler
         IPublisher publisher)
     {
         _projectRepository = projectRepository;
+        _projectAccessService = projectAccessService;
         _boardRepository = boardRepository;
         _columnRepository = columnRepository;
         _taskRepository = taskRepository;
@@ -70,12 +75,27 @@ public sealed class CreateTaskCommandHandler
         // 2. Kiểm tra Project
         // =========================================================
 
-        if (!await _projectRepository.ExistsAsync(
-                request.ProjectId,
-                cancellationToken))
+        var project = await _projectRepository.GetByIdAsync(
+            request.ProjectId,
+            cancellationToken);
+
+        if (project is null)
         {
             return Result.Failure<TaskCard>(
                 ProjectErrors.ProjectNotFound);
+        }
+
+        // =========================================================
+        // 2.1. Kiểm tra người gọi phải là thành viên, PM hoặc Admin
+        // =========================================================
+
+        var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(
+            project.Id,
+            reporterId,
+            cancellationToken);
+        if (memberCheck.IsFailure)
+        {
+            return Result.Failure<TaskCard>(memberCheck.Error);
         }
 
         // =========================================================
@@ -125,8 +145,14 @@ public sealed class CreateTaskCommandHandler
         }
 
         // =========================================================
-        // 6. Validate StartDate / DueDate
+        // 6. Validate StartDate / DueDate và ràng buộc trong phạm vi Dự án
         // =========================================================
+
+        if (project.EndDate.HasValue && project.EndDate.Value < DateTime.UtcNow)
+        {
+            return Result.Failure<TaskCard>(
+                new Error("Task.ProjectExpired", $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Vui lòng gia hạn dự án trước khi tạo thêm công việc mới.", ErrorType.Validation));
+        }
 
         if (request.StartDate.HasValue &&
             request.DueDate.HasValue &&
@@ -134,11 +160,23 @@ public sealed class CreateTaskCommandHandler
             request.StartDate.Value.Date)
         {
             return Result.Failure<TaskCard>(
-                CommonErrors.Validation);
+                new Error("Task.InvalidDateRange", "Hạn chót công việc không thể nhỏ hơn ngày bắt đầu.", ErrorType.Validation));
+        }
+
+        if (request.StartDate.HasValue && request.StartDate.Value.Date < project.StartDate.Date)
+        {
+            return Result.Failure<TaskCard>(
+                new Error("Task.StartDateBeforeProject", $"Ngày bắt đầu công việc ({request.StartDate.Value:dd/MM/yyyy}) không thể sớm hơn ngày bắt đầu của dự án ({project.StartDate:dd/MM/yyyy}).", ErrorType.Validation));
+        }
+
+        if (request.DueDate.HasValue && project.EndDate.HasValue && request.DueDate.Value.Date > project.EndDate.Value.Date)
+        {
+            return Result.Failure<TaskCard>(
+                new Error("Task.DueDateAfterProject", $"Hạn chót công việc ({request.DueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.", ErrorType.Validation));
         }
 
         // =========================================================
-        // 7. Validate DueDate
+        // 7. Validate DueDate không được trong quá khứ
         // =========================================================
 
         if (request.DueDate.HasValue)
@@ -148,7 +186,7 @@ public sealed class CreateTaskCommandHandler
             if (request.DueDate.Value.Date < today)
             {
                 return Result.Failure<TaskCard>(
-                    CommonErrors.Validation);
+                    new Error("Task.DueDateInPast", "Hạn chót công việc không thể ở trong quá khứ.", ErrorType.Validation));
             }
         }
 
@@ -298,11 +336,23 @@ public sealed class CreateTaskCommandHandler
                 statusResult.Error);
         }
         // =========================================================
-        // 18. Add Assignees
+        // 18. Add Assignees (kiểm tra thành viên dự án giống AssignTask)
         // =========================================================
 
-        foreach (var employeeId in request.AssigneeIds ?? Array.Empty<Guid>())
+        foreach (var employeeId in (request.AssigneeIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct())
         {
+            var isMember = await _projectAccessService.IsMemberOrManagerAsync(
+                request.ProjectId,
+                employeeId,
+                cancellationToken);
+            if (!isMember)
+            {
+                return Result.Failure<TaskCard>(new Error(
+                    "Task.InvalidAssignee",
+                    "Người thực hiện được gán phải là thành viên hợp lệ của dự án.",
+                    ErrorType.Validation));
+            }
+
             var assigneeResult = task.AddAssignee(
                 employeeId,
                 reporterId);

@@ -52,6 +52,7 @@ public sealed class CurrentUser : ICurrentUser
                 .Trim();
 
             return string.Equals(role, "ADMIN", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "ADMINS", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(role, "SUPERADMIN", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(role, "ADMINISTRATOR", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(role, "SYSTEM", StringComparison.OrdinalIgnoreCase);

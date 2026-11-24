@@ -8,11 +8,14 @@ public sealed record TaskUnassignedEvent(
     Guid BoardId,
     string TaskTitle,
     Guid ActorUserId,
-    IReadOnlyCollection<Guid> RemovedAssigneeEmployeeIds) : INotification;
+    IReadOnlyCollection<Guid> RemovedAssigneeEmployeeIds,
+    bool NotifyOwnersOnly = false,
+    Guid? RemovedMemberUserId = null) : INotification;
 
 public sealed record TaskCompletedEvent(
     Guid TaskId,
     Guid ProjectId,
     Guid BoardId,
     string TaskTitle,
-    Guid ActorUserId) : INotification;
+    Guid ActorUserId,
+    bool IsApproved = false) : INotification;

@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.ChangeProjectStatus;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
@@ -41,6 +42,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects — Tạo project mới.</summary>
     [HttpPost]
+    [Authorize(Policy = PermissionConstants.Project.Create)]
     public async Task<IActionResult> Create(
         [FromBody] CreateProjectCommand command,
         CancellationToken cancellationToken)
@@ -63,6 +65,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>PUT /api/v1/projects/{projectId} — Cập nhật thông tin project.</summary>
     [HttpPut("{projectId:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.Update)]
     public async Task<IActionResult> Update(
         Guid projectId,
         [FromBody] UpdateProjectRequest request,
@@ -82,6 +85,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>PUT /api/v1/projects/{projectId}/status — Thay đổi trạng thái project.</summary>
     [HttpPut("{projectId:guid}/status")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> ChangeStatus(
         Guid projectId,
         [FromBody] ChangeStatusRequest request,
@@ -96,6 +100,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     /// <summary>PUT/PATCH /api/v1/projects/{projectId}/activate — Mở lại project đã hoàn tất hoặc đã hủy.</summary>
     [HttpPut("{projectId:guid}/activate")]
     [HttpPatch("{projectId:guid}/activate")]
+    [Authorize(Policy = PermissionConstants.Project.Reopen)]
     public async Task<IActionResult> Reopen(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -110,6 +115,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     [HttpPut("{projectId:guid}/start")]
     [HttpPatch("{projectId:guid}/start")]
     [HttpPost("{projectId:guid}/start")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Start(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -122,6 +128,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects/{projectId}/hold — Tạm dừng project.</summary>
     [HttpPost("{projectId:guid}/hold")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Hold(
         Guid projectId,
         [FromBody] StatusReasonRequest? request,
@@ -135,6 +142,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects/{projectId}/resume — Tiếp tục project.</summary>
     [HttpPost("{projectId:guid}/resume")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Resume(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -147,6 +155,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects/{projectId}/complete — Hoàn thành project.</summary>
     [HttpPost("{projectId:guid}/complete")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Complete(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -159,6 +168,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects/{projectId}/cancel — Hủy project.</summary>
     [HttpPost("{projectId:guid}/cancel")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Cancel(
         Guid projectId,
         [FromBody] StatusReasonRequest? request,
@@ -174,6 +184,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     [HttpPut("{projectId:guid}/deactivate")]
     [HttpPatch("{projectId:guid}/deactivate")]
     [HttpPost("{projectId:guid}/deactivate")]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Deactivate(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -186,6 +197,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>DELETE /api/v1/projects/{projectId} — Xóa (soft-delete) project.</summary>
     [HttpDelete("{projectId:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.Delete)]
     public async Task<IActionResult> Delete(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -257,6 +269,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             return HandleResult(result);
         }
        [HttpPost("{projectId:guid}/members")]
+       [Authorize(Policy = PermissionConstants.ProjectMember.Add)]
         public async Task<IActionResult> AddMember(
             Guid projectId,
             [FromBody] AddProjectMemberRequest request,
@@ -273,6 +286,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             return HandleResult(result);
         }
         [HttpDelete("{projectId:guid}/members/{userId:guid}")]
+        [Authorize(Policy = PermissionConstants.ProjectMember.Remove)]
         public async Task<IActionResult> RemoveMember(
             Guid projectId,
             Guid userId,

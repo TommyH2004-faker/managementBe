@@ -1,8 +1,13 @@
+using System.Text;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.BoardTasks;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.AssignTaskCommand;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.BulkImportTasks;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.DeleteTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.ApproveTaskReview;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetAllTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
@@ -12,6 +17,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
+
+public sealed record RejectReviewRequest(string Reason);
 
 [ApiController]
 [Route("api/v1")]
@@ -24,6 +31,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     // ============================================================
 
     [HttpPost("projects/{projectId:guid}/tasks")]
+    [Authorize(Policy = PermissionConstants.Task.Create)]
     public async Task<IActionResult> CreateTask(
         Guid projectId,
         [FromBody] CreateTaskCommand command,
@@ -41,6 +49,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         return HandleResult(result);
     }
     [HttpPut("tasks/{taskId:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Update(
         Guid taskId,
         [FromBody] UpdateTaskRequest request,
@@ -73,6 +82,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         // ============================================================
 
     [HttpPut("tasks/{taskId:guid}/move")]
+    [Authorize(Policy = PermissionConstants.Task.Move)]
     public async Task<IActionResult> MoveTask(
         Guid taskId,
         [FromBody] MoveTaskRequest request,
@@ -90,6 +100,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         return HandleResult(result);
     }
     [HttpDelete("tasks/{taskId:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Delete)]
     public async Task<IActionResult> DeleteTask(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -150,6 +161,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         return HandleResult(result);
     }
     [HttpPut("tasks/{taskId:guid}/assignees")]
+    [Authorize(Policy = PermissionConstants.Task.Assign)]
     public async Task<IActionResult> Assign(
         Guid taskId,
         [FromBody] AssignTaskRequest request,
@@ -191,6 +203,62 @@ public sealed class TaskController(IMediator mediator) : ApiController
             query,
             cancellationToken);
 
+        return HandleResult(result);
+    }
+
+    // ============================================================
+    // BULK IMPORT TASKS
+    // ============================================================
+
+    [HttpPost("projects/{projectId:guid}/tasks/import")]
+    [Authorize(Policy = PermissionConstants.Task.Create)]
+    public async Task<IActionResult> ImportTasks(
+        Guid projectId,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+            return BadRequest(new { isSuccess = false, error = new { code = "File.Empty", description = "Vui lòng chọn tệp CSV / Excel hợp lệ." } });
+
+        using var stream = file.OpenReadStream();
+        var command = new BulkImportTasksCommand(projectId, stream);
+        var result = await mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("projects/{projectId:guid}/tasks/import/template")]
+    [AllowAnonymous]
+    public IActionResult DownloadTaskImportTemplate(Guid projectId)
+    {
+        var csv = "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour\r\n" +
+                  "Thiết kế giao diện người dùng,Mô tả chi tiết công việc,Medium,2026-11-20,2026-11-25,3,8\r\n" +
+                  "Xây dựng API Backend,Viết REST API và validation,High,2026-11-21,2026-11-26,5,16\r\n";
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", "Mau_Import_CongViec.csv");
+    }
+
+    // ============================================================
+    // REVIEW APPROVAL GATEWAY
+    // ============================================================
+
+    [HttpPost("tasks/{taskId:guid}/review/approve")]
+    public async Task<IActionResult> ApproveReview(
+        Guid taskId,
+        CancellationToken cancellationToken)
+    {
+        var command = new ApproveTaskReviewCommand(taskId);
+        var result = await mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPost("tasks/{taskId:guid}/review/reject")]
+    public async Task<IActionResult> RejectReview(
+        Guid taskId,
+        [FromBody] RejectReviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new RejectTaskReviewCommand(taskId, request?.Reason ?? string.Empty);
+        var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
 }

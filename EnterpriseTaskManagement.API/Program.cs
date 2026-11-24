@@ -6,7 +6,6 @@ using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
-
 using EnterpriseTaskManagement.Infrastructure.Authentication;
 using EnterpriseTaskManagement.Infrastructure.BackgroundServices;
 using EnterpriseTaskManagement.Infrastructure.Email;
@@ -38,6 +37,7 @@ using EnterpriseTaskManagement.Application.Common.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -205,6 +205,8 @@ builder.Services.AddAuthentication(options =>
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider, EnterpriseTaskManagement.API.Common.Authorization.PermissionPolicyProvider>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, EnterpriseTaskManagement.API.Common.Authorization.PermissionAuthorizationHandler>();
 
 
 // ============================================================
@@ -267,8 +269,14 @@ builder.Services.AddScoped<ITaskNotificationRecipientResolver, TaskNotificationR
 builder.Services.AddScoped<IProjectNotificationRecipientResolver, ProjectNotificationRecipientResolver>();
 builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
 builder.Services.AddScoped<IReportRepository, ReportRepository>();
+builder.Services.AddScoped<IWorkLogRepository, WorkLogRepository>();
+builder.Services.AddScoped<ITaskDependencyRepository, TaskDependencyRepository>();
+builder.Services.AddScoped<ITaskWatcherRepository, TaskWatcherRepository>();
+builder.Services.AddScoped<ICalendarRepository, CalendarRepository>();
+builder.Services.AddScoped<IRecycleBinRepository, RecycleBinRepository>();
 builder.Services.AddScoped<IAuditTrail, AuditTrail>();
 builder.Services.AddScoped<IActivityTrail, ActivityTrail>();
+builder.Services.AddSingleton<IWebPushService, WebPushService>();
 // ============================================================
 // OUTBOX
 // ============================================================
@@ -402,29 +410,33 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             });
     });
+options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+{
+    if (httpContext.Request.Path.StartsWithSegments("/hubs"))
+        return RateLimitPartition.GetNoLimiter("signalr-hubs");
 
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    // Bỏ qua khi dev để không bị chặn lúc debug / StrictMode
+    if (httpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
+        return RateLimitPartition.GetNoLimiter("dev");
+
+    var userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+              ?? httpContext.User.FindFirst("sub")?.Value;
+
+    var key = userId is not null
+        ? $"user:{userId}"
+        : $"ip:{httpContext.Connection.RemoteIpAddress}";
+
+    return RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
     {
-        // Không giới hạn luồng kết nối / gói tin WebSocket của SignalR
-        if (httpContext.Request.Path.StartsWithSegments("/hubs"))
-        {
-            return RateLimitPartition.GetNoLimiter("signalr-hubs");
-        }
-
-        var userKey = httpContext.User.FindFirst("sub")?.Value
-            ?? httpContext.Connection.RemoteIpAddress?.ToString()
-            ?? "anonymous";
-
-        return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: $"global:{userKey}",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = globalPermitLimit,
-                Window = TimeSpan.FromSeconds(globalWindowSeconds),
-                QueueLimit = 0,
-                AutoReplenishment = true
-            });
+        TokenLimit = 100,                                  // burst tối đa
+        TokensPerPeriod = 5,                               // 5 token mỗi giây ≈ 300/phút
+        ReplenishmentPeriod = TimeSpan.FromSeconds(1),
+        QueueLimit = 20,                                   // xếp hàng ngắn thay vì từ chối ngay
+        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+        AutoReplenishment = true
     });
+});
+   
 });
 
 builder.Services.AddControllers()
@@ -480,8 +492,18 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var db = services.GetRequiredService<ApplicationDbContext>();
-        logger.LogInformation("Đang kiểm tra và áp dụng Database Migrations...");
-        db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
+
+        // pgvector là tùy chọn: thiếu thì chỉ cảnh báo, KHÔNG chặn migration
+        try
+        {
+            db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("pgvector chưa được cài trên PostgreSQL, bỏ qua. {Message}", ex.Message);
+        }
+
+        logger.LogInformation("Đang áp dụng Database Migrations...");
         db.Database.Migrate();
         logger.LogInformation("Cơ sở dữ liệu đã sẵn sàng!");
     }

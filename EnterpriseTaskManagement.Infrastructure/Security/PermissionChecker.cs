@@ -96,6 +96,25 @@ public class PermissionChecker : IPermissionChecker
             }
         }
 
+        // Contextual: Nếu là quyền quản trị dự án/thành viên dự án, cho phép nếu user là Quản lý dự án (PM) của ít nhất 1 dự án.
+        // Handler sẽ tiếp tục kiểm tra chặt chẽ quyền sở hữu trên đúng ProjectId cụ thể.
+        if (string.Equals(permission, "PROJECT.UPDATE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.CLOSE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.DELETE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT_MEMBER.ADD", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT_MEMBER.REMOVE", StringComparison.OrdinalIgnoreCase))
+        {
+            var isProjectManager = await _context.Projects
+                .AsNoTracking()
+                .AnyAsync(p => !p.IsDeleted && (p.ManagerId == dbUser.Id ||
+                    _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == p.ManagerId)));
+
+            if (isProjectManager)
+            {
+                return true;
+            }
+        }
+
         // Contextual: Nếu là quyền xem dự án / kanban / task mà user tham gia dự án với tư cách thành viên hoặc quản lý
         if (string.Equals(permission, "PROJECT.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT.VIEW_STATISTIC", StringComparison.OrdinalIgnoreCase) ||

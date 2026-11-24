@@ -62,8 +62,20 @@ public sealed class AddProjectMemberCommandHandler
             request.ProjectId,
             cancellationToken);
 
-        if (project is null)
+        if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        // 1.1. Kiểm tra quyền: Chỉ Admin hoặc Quản lý dự án (PM) mới được thêm thành viên
+        if (_currentUser.UserId is not Guid currentUserId || currentUserId == Guid.Empty)
+            return Result.Failure(CommonErrors.Unauthorized);
+
+        if (!_currentUser.IsAdmin && project.ManagerId != currentUserId)
+        {
+            return Result.Failure(new Error(
+                "ProjectMember.AddForbidden",
+                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền thêm thành viên vào dự án.",
+                ErrorType.Forbidden));
+        }
 
         // 2. Kiểm tra user.
         var user = await _userRepository.GetByIdAsync(

@@ -1,10 +1,12 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -14,6 +16,8 @@ public sealed class RemoveProjectMemberCommandHandler
     : IRequestHandler<RemoveProjectMemberCommand, Result>
 {
     private readonly IProjectRepository _projectRepository;
+    private readonly ITaskAssignmentRepository _taskAssignmentRepository;
+    private readonly ITaskItemRepository _taskItemRepository;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
@@ -22,6 +26,8 @@ public sealed class RemoveProjectMemberCommandHandler
 
     public RemoveProjectMemberCommandHandler(
         IProjectRepository projectRepository,
+        ITaskAssignmentRepository taskAssignmentRepository,
+        ITaskItemRepository taskItemRepository,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
@@ -29,6 +35,8 @@ public sealed class RemoveProjectMemberCommandHandler
         IPublisher publisher)
     {
         _projectRepository = projectRepository;
+        _taskAssignmentRepository = taskAssignmentRepository;
+        _taskItemRepository = taskItemRepository;
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
@@ -41,26 +49,51 @@ public sealed class RemoveProjectMemberCommandHandler
         CancellationToken cancellationToken)
     {
         // ============================================================
-        // 1. Check Project
+        // 0. Check Authentication
         // ============================================================
 
-        var projectExists =
-            await _projectRepository.ExistsAsync(
-                request.ProjectId,
-                cancellationToken);
-
-        if (!projectExists)
+        if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
         {
-            return Result.Failure(
-                ProjectErrors.ProjectNotFound);
+            return Result.Failure(CommonErrors.Unauthorized);
         }
+
+        // ============================================================
+        // 1. Check Project
+        // ============================================================
 
         var project = await _projectRepository.GetByIdAsync(
             request.ProjectId,
             cancellationToken);
 
-        if (project is null)
+        if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        // ============================================================
+        // 1.1. Check Authorization: Chỉ Admin hoặc Quản lý dự án (PM)
+        // ============================================================
+
+        bool isManager = project.ManagerId == actorUserId;
+        bool isAdmin = _currentUser.IsAdmin;
+
+        if (!isManager && !isAdmin)
+        {
+            return Result.Failure(new Error(
+                "ProjectMember.RemoveForbidden",
+                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền gỡ thành viên khỏi dự án.",
+                ErrorType.Forbidden));
+        }
+
+        // ============================================================
+        // 1.2. Không cho phép gỡ Quản lý dự án khỏi dự án
+        // ============================================================
+
+        if (project.ManagerId == request.UserId)
+        {
+            return Result.Failure(new Error(
+                "Project.CannotRemoveManager",
+                "Không thể gỡ Quản lý dự án khỏi dự án. Vui lòng chuyển giao vai trò Quản lý dự án cho người khác trước.",
+                ErrorType.Validation));
+        }
 
         // ============================================================
         // 2. Find ProjectMember
@@ -101,27 +134,62 @@ public sealed class RemoveProjectMemberCommandHandler
         }
 
         // ============================================================
+        // 4.1. Hủy phân công toàn bộ các task đang giao cho thành viên trong dự án này
+        // ============================================================
+        var activeProjectAssignments = await _taskAssignmentRepository.GetActiveByProjectAndAssigneeAsync(
+            request.ProjectId,
+            request.UserId,
+            cancellationToken);
+
+        var unassignedTasks = new List<(Guid TaskId, Guid BoardId, string Title)>();
+        foreach (var assignment in activeProjectAssignments)
+        {
+            var task = await _taskItemRepository.GetByIdAsync(assignment.TaskId, cancellationToken);
+            assignment.Remove();
+            if (task is not null && !task.IsDeleted)
+            {
+                unassignedTasks.Add((task.Id, task.BoardId, task.Title));
+            }
+        }
+
+        // ============================================================
         // 5. Save
         // ============================================================
         await _audit.RecordAsync(
-        AuditModule.ProjectManagement, AuditEntityType.ProjectMember, request.ProjectId, AuditAction.RemoveMember,
-        $"Gỡ thành viên {request.UserId} khỏi dự án.",
-        oldValues: new { request.UserId },
-        cancellationToken: cancellationToken);
+            AuditModule.ProjectManagement, AuditEntityType.ProjectMember, request.ProjectId, AuditAction.RemoveMember,
+            $"Gỡ thành viên {request.UserId} khỏi dự án (hủy phân công {unassignedTasks.Count} công việc).",
+            oldValues: new { request.UserId, UnassignedTaskCount = unassignedTasks.Count },
+            cancellationToken: cancellationToken);
         await _activity.RecordAsync(
-            ActivityType.ProjectMemberChanged, request.ProjectId, "Đã gỡ một thành viên khỏi dự án",
+            ActivityType.ProjectMemberChanged, request.ProjectId,
+            unassignedTasks.Count > 0
+                ? $"Đã gỡ một thành viên khỏi dự án và hủy phân công {unassignedTasks.Count} công việc"
+                : "Đã gỡ một thành viên khỏi dự án",
             cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
-        if (_currentUser.UserId is Guid removedBy)
+        await _publisher.Publish(
+            new ProjectMemberRemovedEvent(
+                request.ProjectId,
+                request.UserId,
+                actorUserId,
+                project.Name),
+            cancellationToken);
+
+        // Phát TaskUnassignedEvent cho từng task bị hủy phân công (gửi tới Reporter/PM, không bắn thừa cho người bị gỡ)
+        foreach (var item in unassignedTasks.DistinctBy(x => x.TaskId))
         {
             await _publisher.Publish(
-                new ProjectMemberRemovedEvent(
+                new TaskUnassignedEvent(
+                    item.TaskId,
                     request.ProjectId,
-                    request.UserId,
-                    removedBy,
-                    project.Name),
+                    item.BoardId,
+                    item.Title,
+                    actorUserId,
+                    new[] { request.UserId },
+                    NotifyOwnersOnly: true,
+                    RemovedMemberUserId: request.UserId),
                 cancellationToken);
         }
 
