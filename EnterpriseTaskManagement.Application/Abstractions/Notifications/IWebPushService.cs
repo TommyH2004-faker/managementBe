@@ -50,6 +50,7 @@ public interface IWebPushService
     Task<int> UnsubscribeAsync(
         Guid userId,
         string? endpoint = null,
+        bool preserveSetting = false,
         CancellationToken cancellationToken = default);
 
     Task<int> CountActiveSubscriptionsAsync(

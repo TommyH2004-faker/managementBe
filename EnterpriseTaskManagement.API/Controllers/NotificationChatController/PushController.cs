@@ -11,7 +11,8 @@ public sealed record PushSubscribeRequest(
     string Auth);
 
 public sealed record PushUnsubscribeRequest(
-    string? Endpoint = null);
+    string? Endpoint = null,
+    bool PreserveSetting = false);
 
 [Authorize]
 [Route("api/push")]
@@ -98,14 +99,29 @@ public sealed class PushController : ApiController
         if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
             return Unauthorized();
 
-        var deactivated = await _webPushService.UnsubscribeAsync(userId, request?.Endpoint, cancellationToken);
-        var activeCount = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
-
-        return Ok(new
+        try
         {
-            message = "Đã tắt thông báo đẩy trên thiết bị.",
-            deactivated,
-            activeSubscriptions = activeCount
-        });
+            var deactivated = await _webPushService.UnsubscribeAsync(
+                userId,
+                request?.Endpoint,
+                request?.PreserveSetting ?? false,
+                cancellationToken);
+            var activeCount = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
+
+            return Ok(new
+            {
+                message = "Đã tắt thông báo đẩy trên thiết bị.",
+                deactivated,
+                activeSubscriptions = activeCount
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                code = "Push.UnsubscribeForbidden",
+                message = ex.Message
+            });
+        }
     }
 }

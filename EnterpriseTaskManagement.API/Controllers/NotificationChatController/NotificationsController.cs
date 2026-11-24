@@ -166,10 +166,12 @@ public sealed class NotificationsController : ApiController
 
         var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
 
-        var pushEnabled = (setting?.PushNotificationEnabled ?? false) && activeSubscriptions > 0;
+        var pushPreferenceEnabled = setting?.PushNotificationEnabled ?? false;
+        var pushEnabled = pushPreferenceEnabled && activeSubscriptions > 0;
         return Ok(new
         {
             pushNotificationEnabled = pushEnabled,
+            pushPreferenceEnabled,
             hasActivePushSubscription = activeSubscriptions > 0,
             activePushSubscriptions = activeSubscriptions,
             webPushConfigured = _webPushService.IsConfigured(),
@@ -225,6 +227,7 @@ public sealed class NotificationsController : ApiController
         return Ok(new
         {
             pushNotificationEnabled = effectivePushEnabled,
+            pushPreferenceEnabled = setting.PushNotificationEnabled,
             hasActivePushSubscription = activeSubscriptions > 0,
             activePushSubscriptions = activeSubscriptions,
             webPushConfigured = _webPushService.IsConfigured(),

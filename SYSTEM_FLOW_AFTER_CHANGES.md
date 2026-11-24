@@ -17,6 +17,9 @@
 
 ## 1. Bảng trạng thái dự án × thao tác
 
+> **Xác nhận giá trị thật của enum `ProjectStatus`** trong [ProjectStatus.cs:3-16](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Domain/Enums/ProjectManagementEnum/ProjectStatus.cs#L3-L16):
+> `Planning = 1`, `Active = 2`, `OnHold = 3`, `Completed = 4`, `Cancelled = 5` (bắt đầu từ `1`, chỉ có đúng 5 giá trị, **không** bắt đầu từ `0` như tài liệu cũ `SYSTEM_FLOW_CURRENT_STATE.md` ghi nhầm và **không** có trạng thái `Archived` như `HE_THONG_TONG_QUAN_VA_BAO_CAO_VAN_DAP.md` ghi).
+
 Nguồn kiểm tra tập trung duy nhất: `ProjectGuard.EnsureAllowed(...)` trong [ProjectGuard.cs:22-104](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Domain/Services/ProjectGuard.cs#L22-L104), phối hợp với `ProjectAccessBehavior.Handle(...)` tại [ProjectAccessBehavior.cs:188-197](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.API/Common/Authorization/ProjectAccessBehavior.cs#L188-L197) và `ProjectPolicy.GetAllowedActions(...)` tại [ProjectPolicy.cs:7-70](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Domain/Entities/ProjectManagement/ProjectPolicy.cs#L7-L70).
 
 | Trạng thái dự án (`ProjectStatus`) | Tạo task (`CreateTask`) / Import (`BulkImport`) | Sửa task / Assign / Dependency (`ModifyTask`) | Kéo thả / Duyệt / Từ chối (`MoveTask`) | Thêm / Gỡ thành viên (`ManageMembers`) | Sửa / Gia hạn dự án (`UpdateProject`) | Đổi trạng thái dự án (`ChangeProjectStatus`) |
@@ -228,18 +231,23 @@ stateDiagram-v2
 
 ## 7. Luồng Web Push End-to-End
 
-Nguồn thực thi: [webPushService.ts](file:///d:/FeManagement/src/services/webPushService.ts), [sw.js](file:///d:/FeManagement/public/sw.js), [PushController.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.API/Controllers/NotificationChatController/PushController.cs), [WebPushService.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/WebPushService.cs), [WebPushClientTransport.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/WebPushClientTransport.cs), [NotificationService.cs:252-278](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/NotificationService.cs#L252-L278).
+Nguồn thực thi:
+- Frontend: [webPushService.ts](file:///d:/FeManagement/src/services/webPushService.ts) (`registerAndSubscribe`, `unsubscribe`, `unsubscribeOnLogout`, `resubscribeIfEligible`), [authStorage.ts:342-367](file:///d:/FeManagement/src/services/authStorage.ts#L342-L367) (`logout`), [Login.tsx:123-139](file:///d:/FeManagement/src/views/pages/login/Login.tsx#L123-L139), [DefaultLayout.tsx:39-44](file:///d:/FeManagement/src/layout/DefaultLayout.tsx#L39-L44), [sw.js](file:///d:/FeManagement/public/sw.js).
+- Backend: [PushController.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.API/Controllers/NotificationChatController/PushController.cs), [NotificationsController.cs:157-238](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.API/Controllers/NotificationChatController/NotificationsController.cs#L157-L238), [WebPushService.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/WebPushService.cs), [WebPushClientTransport.cs](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/WebPushClientTransport.cs), [NotificationService.cs:252-278](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Infrastructure/Services/NotificationService.cs#L252-L278).
+- Ràng buộc Unique Index đã xác minh trực tiếp trên PostgreSQL `beepm` (`PostgreSqlUniqueConstraintTests.cs`):
+  - `IX_PushSubscriptions_Endpoint`: `CREATE UNIQUE INDEX "IX_PushSubscriptions_Endpoint" ON public."PushSubscriptions" ("Endpoint")`
+  - `IX_Notifications_DeduplicationKey`: `CREATE UNIQUE INDEX "IX_Notifications_DeduplicationKey" ON public."Notifications" ("DeduplicationKey") WHERE ("DeduplicationKey" IS NOT NULL)`
 
 ```mermaid
 sequenceDiagram
     actor User as Nguoi dung (Trinh duyet)
-    participant FE as Settings.tsx / webPushService.ts
+    participant FE as Auth / DefaultLayout / Settings / webPushService
     participant SW as Service Worker (public/sw.js)
     participant API as PushController / NotificationService
     participant DB as PostgreSQL (PushSubscriptions & NotificationSettings)
     participant PushSvc as Browser Push Service (FCM / Mozilla / APNs)
 
-    Note over User,DB: 1. DANG KY (SUBSCRIBE)
+    Note over User,DB: 1. DANG KY LAN DAU (SUBSCRIBE TU SETTINGS)
     User->>FE: Bat cong tac "Thong bao day trinh duyet"
     FE->>User: Notification.requestPermission()
     User-->>FE: Granted
@@ -249,10 +257,35 @@ sequenceDiagram
     SW->>PushSvc: pushManager.subscribe(applicationServerKey)
     PushSvc-->>SW: PushSubscription { endpoint, keys.p256dh, keys.auth }
     FE->>API: POST /api/push/subscribe { endpoint, p256dh, auth }
-    API->>DB: Upsert PushSubscriptions theo Endpoint (unique) + PushNotificationEnabled = true
+    API->>DB: Upsert PushSubscriptions theo Endpoint (unique -> chuyen chu neu doi user) + PushNotificationEnabled = true
     API-->>FE: 200 OK { activeSubscriptions }
 
-    Note over API,User: 2. GUI THONG BAO & XU LY LOI
+    Note over User,DB: 2. DANG XUAT (LOGOUT - KHONG CHAN MANG, KHONG HUY SUB TRINH DUYET)
+    User->>FE: Bam Logout (authStorage.logout)
+    FE->>SW: pushManager.getSubscription() (KHONG goi subscription.unsubscribe())
+    SW-->>FE: endpoint hien tai
+    FE->>API: POST /api/push/unsubscribe { endpoint, preserveSetting: true } (timeout 3s, try/catch)
+    alt Endpoint thuoc user dang goi
+        API->>DB: PushSubscription.IsActive = false (GIU NGUYEN PushNotificationEnabled)
+        API-->>FE: 200 OK { deactivated: 1 }
+    else Endpoint thuoc user khac
+        API-->>FE: 403 Forbidden (Push.UnsubscribeForbidden)
+    end
+    FE->>API: POST /auth/logout + authStorage.clearAuth()
+
+    Note over User,DB: 3. DANG NHAP / MO LAI APP (LOGIN / REOPEN - TU DONG BO HOAC CHUYEN CHU USER B)
+    User->>FE: Login thanh cong (Login.tsx) hoac mo app da co phien (DefaultLayout.tsx)
+    FE->>FE: Kiem tra Notification.permission == 'granted' (khong bat popup)
+    FE->>API: GET /api/notifications/settings
+    API-->>FE: { pushPreferenceEnabled, webPushConfigured, ... }
+    alt pushPreferenceEnabled == true AND webPushConfigured == true
+        FE->>SW: Lay (hoac tao) PushSubscription hien tai
+        FE->>API: POST /api/push/subscribe { endpoint, p256dh, auth }
+        API->>DB: Upsert Endpoint -> RefreshSubscription(currentUserId, IsActive=true) (chuyen chu A -> B neu cung trinh duyet)
+        API-->>FE: 200 OK
+    end
+
+    Note over API,User: 4. GUI THONG BAO & XU LY LOI
     API->>DB: Luu Notification + NotificationRecipients (commit truoc)
     API->>User: SignalR NotificationReceivedAsync (realtime neu dang mo tab)
     alt NotificationCode thuoc ImportantCodes AND PushNotificationEnabled == true
@@ -275,7 +308,7 @@ sequenceDiagram
         end
     end
 
-    Note over User,SW: 3. CLICK THONG BAO
+    Note over User,SW: 5. CLICK THONG BAO
     User->>SW: Click thong bao he dieu hanh (notificationclick)
     SW->>SW: Tim tab dang mo cung origin -> focus() + navigate(url) hoac openWindow(url)
 ```

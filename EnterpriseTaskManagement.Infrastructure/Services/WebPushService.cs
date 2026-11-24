@@ -94,21 +94,47 @@ public sealed class WebPushService : IWebPushService
     public async Task<int> UnsubscribeAsync(
         Guid userId,
         string? endpoint = null,
+        bool preserveSetting = false,
         CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty)
             return 0;
 
-        var query = _db.PushSubscriptions
-            .Where(x => x.UserId == userId && x.IsActive);
-
         if (!string.IsNullOrWhiteSpace(endpoint))
         {
             var normalized = endpoint.Trim();
-            query = query.Where(x => x.Endpoint == normalized);
+            var existing = await _db.PushSubscriptions
+                .FirstOrDefaultAsync(x => x.Endpoint == normalized, cancellationToken);
+
+            if (existing is null)
+                return 0;
+
+            if (existing.UserId != userId)
+            {
+                throw new UnauthorizedAccessException(
+                    "Bạn không có quyền hủy đăng ký Web Push thuộc tài khoản khác.");
+            }
+
+            var deactivatedCount = 0;
+            if (existing.IsActive)
+            {
+                existing.Deactivate();
+                await _db.SaveChangesAsync(cancellationToken);
+                deactivatedCount = 1;
+            }
+
+            if (!preserveSetting)
+            {
+                await SyncPushSettingWhenNoActiveDeviceAsync(userId, cancellationToken);
+            }
+
+            return deactivatedCount;
         }
 
-        var subscriptions = await query.ToListAsync(cancellationToken);
+        var subscriptions = await _db.PushSubscriptions
+            .Where(x => x.UserId == userId && x.IsActive)
+            .ToListAsync(cancellationToken);
+
         foreach (var sub in subscriptions)
         {
             sub.Deactivate();
@@ -119,6 +145,18 @@ public sealed class WebPushService : IWebPushService
             await _db.SaveChangesAsync(cancellationToken);
         }
 
+        if (!preserveSetting)
+        {
+            await SyncPushSettingWhenNoActiveDeviceAsync(userId, cancellationToken);
+        }
+
+        return subscriptions.Count;
+    }
+
+    private async Task SyncPushSettingWhenNoActiveDeviceAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
         // Nếu không còn thiết bị nào đang hoạt động -> đồng bộ PushNotificationEnabled = false
         var remainingActive = await _db.PushSubscriptions
             .AsNoTracking()
@@ -141,8 +179,6 @@ public sealed class WebPushService : IWebPushService
                 await _db.SaveChangesAsync(cancellationToken);
             }
         }
-
-        return subscriptions.Count;
     }
 
     public Task<int> CountActiveSubscriptionsAsync(

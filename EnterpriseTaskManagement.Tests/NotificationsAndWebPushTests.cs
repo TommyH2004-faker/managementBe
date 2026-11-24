@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.API.Controllers;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using MediatR;
@@ -11,6 +12,8 @@ using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using EnterpriseTaskManagement.Domain.Services;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using EnterpriseTaskManagement.Infrastructure.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -211,5 +214,152 @@ public sealed class NotificationsAndWebPushTests
         Assert.Equal(recipientId, saved.Recipients.First().UserId);
         notifier.Verify(n => n.NotificationReceivedAsync(recipientId, It.IsAny<Application.DTOs.NotificationItem>(), It.IsAny<CancellationToken>()), Times.Once);
         notifier.Verify(n => n.NotificationReceivedAsync(senderId, It.IsAny<Application.DTOs.NotificationItem>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task WebPushLifecycle_UserALogout_StopsReceivingPush_WhilePreservingSetting()
+    {
+        await using var db = CreateInMemoryDb();
+        var userA = Guid.NewGuid();
+        const string sharedEndpoint = "https://fcm.googleapis.com/fcm/send/shared-browser-ep-1";
+
+        var options = Options.Create(new WebPushOptions
+        {
+            PublicKey = "TEST_PUBLIC_KEY",
+            PrivateKey = "TEST_PRIVATE_KEY",
+            Subject = "mailto:test@local"
+        });
+        var transport = new Mock<IWebPushTransport>();
+        transport.Setup(t => t.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WebPushSendOutcome.Delivered);
+
+        var service = new WebPushService(db, transport.Object, options, new Mock<ILogger<WebPushService>>().Object);
+
+        // 1. User A đăng ký Web Push
+        await service.SaveSubscriptionAsync(userA, sharedEndpoint, "p256dh-a", "auth-a", "Chrome");
+        Assert.True(await service.SendPushPayloadAsync(userA, new WebPushPayload("T1", "B1", "/notifications", "t1", Guid.NewGuid())));
+
+        // 2. User A đăng xuất (preserveSetting: true -> không tắt PushNotificationEnabled trong cài đặt)
+        var deactivated = await service.UnsubscribeAsync(userA, sharedEndpoint, preserveSetting: true);
+        Assert.Equal(1, deactivated);
+
+        // 3. A không còn nhận push sau khi logout
+        transport.Invocations.Clear();
+        var deliveredAfterLogout = await service.SendPushPayloadAsync(userA, new WebPushPayload("T2", "B2", "/notifications", "t2", Guid.NewGuid()));
+        Assert.False(deliveredAfterLogout);
+        transport.Verify(t => t.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // 4. Cài đặt PushNotificationEnabled của A vẫn giữ true để tự đăng ký lại khi login lần sau
+        var settingA = await db.NotificationSettings.SingleAsync(x => x.UserId == userA);
+        Assert.True(settingA.PushNotificationEnabled);
+    }
+
+    [Fact]
+    public async Task WebPushLifecycle_UserBLogsInSameBrowser_OnlyUserBReceivesPush_AndSingleRecordOwnedByB()
+    {
+        await using var db = CreateInMemoryDb();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        const string sharedEndpoint = "https://fcm.googleapis.com/fcm/send/shared-browser-ep-2";
+
+        var options = Options.Create(new WebPushOptions
+        {
+            PublicKey = "TEST_PUBLIC_KEY",
+            PrivateKey = "TEST_PRIVATE_KEY",
+            Subject = "mailto:test@local"
+        });
+        var transport = new Mock<IWebPushTransport>();
+        transport.Setup(t => t.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(WebPushSendOutcome.Delivered);
+
+        var service = new WebPushService(db, transport.Object, options, new Mock<ILogger<WebPushService>>().Object);
+
+        // 1. User A đăng ký rồi đăng xuất
+        await service.SaveSubscriptionAsync(userA, sharedEndpoint, "p256dh-1", "auth-1", "Chrome");
+        await service.UnsubscribeAsync(userA, sharedEndpoint, preserveSetting: true);
+
+        // 2. User B đăng nhập trên cùng trình duyệt -> gọi subscribe với cùng Endpoint
+        await service.SaveSubscriptionAsync(userB, sharedEndpoint, "p256dh-1", "auth-1", "Chrome");
+
+        // Chỉ còn 1 bản ghi duy nhất và thuộc về User B
+        var allSubs = await db.PushSubscriptions.ToListAsync();
+        Assert.Single(allSubs);
+        Assert.Equal(userB, allSubs[0].UserId);
+        Assert.True(allSubs[0].IsActive);
+
+        // 3. Gửi push cho A -> không gửi; gửi push cho B -> chỉ B nhận
+        var sentToA = await service.SendPushPayloadAsync(userA, new WebPushPayload("For A", "Body A", "/notifications", "a", Guid.NewGuid()));
+        Assert.False(sentToA);
+
+        var sentToB = await service.SendPushPayloadAsync(userB, new WebPushPayload("For B", "Body B", "/notifications", "b", Guid.NewGuid()));
+        Assert.True(sentToB);
+        transport.Verify(t => t.SendAsync(sharedEndpoint, "p256dh-1", "auth-1", It.Is<string>(j => j.Contains("For B")),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task WebPushLifecycle_TwoUsersSubscribeSameEndpointWithoutLogout_TransfersOwnershipToLatestUser()
+    {
+        await using var db = CreateInMemoryDb();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        const string sharedEndpoint = "https://fcm.googleapis.com/fcm/send/shared-browser-ep-3";
+
+        var service = new WebPushService(
+            db,
+            new Mock<IWebPushTransport>().Object,
+            Options.Create(new WebPushOptions { PublicKey = "PUB", PrivateKey = "PRIV", Subject = "mailto:t@l" }),
+            new Mock<ILogger<WebPushService>>().Object);
+
+        await service.SaveSubscriptionAsync(userA, sharedEndpoint, "key-a", "auth-a", "Chrome");
+        await service.SaveSubscriptionAsync(userB, sharedEndpoint, "key-b", "auth-b", "Chrome");
+
+        var subs = await db.PushSubscriptions.ToListAsync();
+        Assert.Single(subs);
+        Assert.Equal(userB, subs[0].UserId);
+        Assert.Equal("key-b", subs[0].P256dh);
+        Assert.True(subs[0].IsActive);
+        Assert.Equal(0, await service.CountActiveSubscriptionsAsync(userA));
+        Assert.Equal(1, await service.CountActiveSubscriptionsAsync(userB));
+    }
+
+    [Fact]
+    public async Task WebPushLifecycle_UnsubscribeAnotherUsersEndpoint_IsRejectedWith403Forbidden()
+    {
+        await using var db = CreateInMemoryDb();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        const string endpointOfB = "https://fcm.googleapis.com/fcm/send/ep-owned-by-b";
+
+        var service = new WebPushService(
+            db,
+            new Mock<IWebPushTransport>().Object,
+            Options.Create(new WebPushOptions { PublicKey = "PUB", PrivateKey = "PRIV", Subject = "mailto:t@l" }),
+            new Mock<ILogger<WebPushService>>().Object);
+
+        await service.SaveSubscriptionAsync(userB, endpointOfB, "key-b", "auth-b", "Edge");
+
+        // 1. Tầng Service từ chối bằng UnauthorizedAccessException và không thay đổi trạng thái của B
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => service.UnsubscribeAsync(userA, endpointOfB, preserveSetting: true));
+
+        var subB = await db.PushSubscriptions.SingleAsync(x => x.Endpoint == endpointOfB);
+        Assert.Equal(userB, subB.UserId);
+        Assert.True(subB.IsActive);
+
+        // 2. Tầng PushController trả HTTP 403 Forbidden
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(userA);
+        var controller = new PushController(service, currentUser.Object);
+
+        var actionResult = await controller.Unsubscribe(
+            new PushUnsubscribeRequest(endpointOfB, PreserveSetting: true),
+            CancellationToken.None);
+
+        var objectResult = Assert.IsType<ObjectResult>(actionResult);
+        Assert.Equal(StatusCodes.Status403Forbidden, objectResult.StatusCode);
     }
 }
