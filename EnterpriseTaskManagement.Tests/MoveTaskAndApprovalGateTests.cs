@@ -1,0 +1,243 @@
+using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
+using EnterpriseTaskManagement.Application.Common.Settings;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
+using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
+using MediatR;
+using Microsoft.Extensions.Options;
+using Moq;
+using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
+
+namespace EnterpriseTaskManagement.Tests;
+
+public sealed class MoveTaskAndApprovalGateTests
+{
+    private static (Project project, KanbanBoard board, KanbanColumn todoCol, KanbanColumn inProgCol, KanbanColumn reviewCol, KanbanColumn doneCol) SetupBoard(Guid managerId, int doneWip = 0)
+    {
+        var project = Project.Create("P1", "Proj", "Desc", Guid.NewGuid(), managerId, DateTime.UtcNow.AddDays(-5), DateTime.UtcNow.AddDays(30), ProjectPriority.Medium).Value!;
+        project.Start();
+        var board = KanbanBoard.Create(project.Id, "Main", "").Value!;
+        var todoCol = KanbanColumn.Create(board.Id, "Todo", ColumnType.Todo, 0).Value!;
+        var inProgCol = KanbanColumn.Create(board.Id, "InProgress", ColumnType.InProgress, 1).Value!;
+        var reviewCol = KanbanColumn.Create(board.Id, "Review", ColumnType.Review, 2).Value!;
+        var doneCol = KanbanColumn.Create(board.Id, "Done", ColumnType.Done, 3).Value!;
+        if (doneWip > 0) doneCol.SetWipLimit(doneWip);
+        return (project, board, todoCol, inProgCol, reviewCol, doneCol);
+    }
+
+    private static TaskItem CreateTaskInColumn(Project project, KanbanBoard board, KanbanColumn col, TaskStatusEnum status, Guid reporterId, params Guid[] assignees)
+    {
+        var task = TaskItem.Create(project.Id, board.Id, col.Id, "Task A", "Desc", TaskType.Task, TaskPriority.Medium, reporterId, null, null).Value!;
+        task.ChangeStatus(status);
+        foreach (var a in assignees)
+            task.AddAssignee(a, reporterId);
+        return task;
+    }
+
+    private static MoveTaskCommandHandler BuildHandler(
+        Project project,
+        TaskItem task,
+        KanbanColumn targetCol,
+        Guid actorId,
+        bool isAdmin,
+        bool isMember = true,
+        bool wipExceeded = false,
+        IReadOnlyList<TaskDependency>? predecessors = null,
+        TaskItem? predTask = null,
+        IReadOnlyList<TaskItem>? subtasks = null,
+        Mock<IActivityTrail>? activityMock = null,
+        Mock<IPublisher>? publisherMock = null)
+    {
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
+        if (predTask is not null)
+            taskRepo.Setup(r => r.GetByIdAsync(predTask.Id, It.IsAny<CancellationToken>())).ReturnsAsync(predTask);
+        taskRepo.Setup(r => r.GetSubtasksAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(subtasks ?? Array.Empty<TaskItem>());
+        taskRepo.Setup(r => r.ReorderAsync(targetCol.Id, task.Id, It.IsAny<int>(), It.IsAny<TaskStatusEnum>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid colId, Guid _, int pos, TaskStatusEnum newSt, CancellationToken _) =>
+            {
+                task.MoveToColumn(colId, pos, newSt);
+                return task;
+            });
+
+        var checklistRepo = new Mock<IChecklistRepository>();
+        checklistRepo.Setup(r => r.GetByTaskIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Checklist>());
+
+        var depRepo = new Mock<ITaskDependencyRepository>();
+        depRepo.Setup(r => r.GetPredecessorsAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(predecessors ?? Array.Empty<TaskDependency>());
+
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, actorId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(isMember ? Result.Success() : Result.Failure(new Error("Project.NotMember", "Not member", ErrorType.Forbidden)));
+
+        var wip = new Mock<IWipLimitChecker>();
+        wip.Setup(w => w.EnsureCanAddAsync(targetCol, 1, task.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(wipExceeded ? Result.Failure(new Error("Task.WipLimitExceeded", "WIP exceeded", ErrorType.Validation)) : Result.Success());
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(c => c.GetByIdAsync(targetCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(targetCol);
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(actorId);
+        currentUser.Setup(u => u.IsAdmin).Returns(isAdmin);
+
+        return new MoveTaskCommandHandler(
+            taskRepo.Object,
+            checklistRepo.Object,
+            depRepo.Object,
+            projRepo.Object,
+            access.Object,
+            wip.Object,
+            new Mock<IAuditTrail>().Object,
+            (activityMock ?? new Mock<IActivityTrail>()).Object,
+            colRepo.Object,
+            new Mock<IUnitOfWork>().Object,
+            currentUser.Object,
+            (publisherMock ?? new Mock<IPublisher>()).Object,
+            Options.Create(new TaskRulesOptions { BlockStartWhenPredecessorUnfinished = true }));
+    }
+
+    [Theory]
+    [InlineData(TaskStatusEnum.Todo, true)]       // Ngay cả Admin cũng bị chặn Todo -> Done
+    [InlineData(TaskStatusEnum.InProgress, true)] // Ngay cả Admin cũng bị chặn InProgress -> Done
+    [InlineData(TaskStatusEnum.InProgress, false)]
+    public async Task MoveTask_DirectToDone_WithoutReview_IsAlwaysBlocked(TaskStatusEnum startStatus, bool isAdmin)
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, todoCol, inProgCol, _, doneCol) = SetupBoard(managerId);
+        var srcCol = startStatus == TaskStatusEnum.Todo ? todoCol : inProgCol;
+        var task = CreateTaskInColumn(project, board, srcCol, startStatus, managerId);
+
+        var handler = BuildHandler(project, task, doneCol, managerId, isAdmin);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.MustPassReviewBeforeDone", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task MoveTask_ReviewToDone_ByReporterWhoIsNotAssignee_Succeeds()
+    {
+        var managerId = Guid.NewGuid();
+        var reporterId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, _, _, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, reporterId, assigneeId);
+
+        var handler = BuildHandler(project, task, doneCol, reporterId, isAdmin: false);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(TaskStatusEnum.Done, task.Status);
+    }
+
+    [Fact]
+    public async Task MoveTask_ReviewToDone_ReporterSelfApproval_IsBlockedWithSelfApprovalForbidden()
+    {
+        var managerId = Guid.NewGuid();
+        var employeeId = Guid.NewGuid(); // tự tạo (Reporter) + tự giao (Assignee), KHÔNG phải Admin/PM
+        var (project, board, _, _, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, employeeId, employeeId);
+
+        var handler = BuildHandler(project, task, doneCol, employeeId, isAdmin: false);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.SelfApprovalForbidden", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task MoveTask_ReviewToDone_AdminOrPmSelfApproval_SucceedsAndRecordsActivityTrail()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, _, _, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, managerId);
+
+        var activityMock = new Mock<IActivityTrail>();
+        var handler = BuildHandler(project, task, doneCol, managerId, isAdmin: false, activityMock: activityMock);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        activityMock.Verify(a => a.RecordAsync(
+            ActivityType.TaskMoved,
+            task.Id,
+            It.Is<string>(s => s.Contains("Tự duyệt")),
+            It.IsAny<string?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoveTask_WhenWipLimitExceeded_IsBlocked()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, todoCol, inProgCol, _, _) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
+
+        var handler = BuildHandler(project, task, inProgCol, managerId, isAdmin: false, wipExceeded: true);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.WipLimitExceeded", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task MoveTask_ToInProgress_WhenPredecessorUnfinished_IsBlocked()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, todoCol, inProgCol, _, _) = SetupBoard(managerId);
+        var pred = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.InProgress, managerId);
+        var succ = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
+        var dep = TaskDependency.Create(pred.Id, succ.Id, DependencyType.FinishToStart, managerId).Value!;
+
+        var handler = BuildHandler(project, succ, inProgCol, managerId, isAdmin: false, predecessors: new[] { dep }, predTask: pred);
+        var result = await handler.Handle(new MoveTaskCommand(succ.Id, inProgCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.PredecessorIncomplete", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task MoveTask_ParentToDone_WhenSubtaskIncomplete_IsBlocked()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, todoCol, _, reviewCol, doneCol) = SetupBoard(managerId);
+        var parent = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId);
+        var child = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
+        child.SetParent(parent.Id);
+
+        var handler = BuildHandler(project, parent, doneCol, managerId, isAdmin: true, subtasks: new[] { child });
+        var result = await handler.Handle(new MoveTaskCommand(parent.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.SubtasksIncomplete", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task MoveTask_Outsider_IsBlockedByMembershipCheck()
+    {
+        var managerId = Guid.NewGuid();
+        var outsiderId = Guid.NewGuid();
+        var (project, board, todoCol, inProgCol, _, _) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
+
+        var handler = BuildHandler(project, task, inProgCol, outsiderId, isAdmin: false, isMember: false);
+        var result = await handler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Project.NotMember", result.Error.Code);
+    }
+}
