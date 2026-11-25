@@ -79,7 +79,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         if (guardResult.IsFailure)
             return Result.Failure<BulkImportResultDto>(guardResult.Error);
 
-        var projectWarnings = ProjectGuard.GetWarnings(project, ProjectOperation.CreateOrImportTask);
+        var warnings = new List<string>(ProjectGuard.GetWarnings(project, ProjectOperation.CreateOrImportTask));
 
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(project.Id, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)
@@ -207,6 +207,14 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                 errors.Add(new BulkImportErrorDto(rowNumber, title, scheduleResult.Error.Description, scheduleResult.Error.Code));
                 continue;
             }
+            if (scheduleResult.Value is { Count: > 0 })
+            {
+                foreach (var w in scheduleResult.Value)
+                {
+                    if (!warnings.Contains(w, StringComparer.Ordinal))
+                        warnings.Add(w);
+                }
+            }
 
             int storyPoint = 0;
             if (parts.Count > 5 && int.TryParse(parts[5].Trim(), out var sp) && sp >= 0)
@@ -289,7 +297,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             successCount,
             errors.Count,
             errors,
-            projectWarnings));
+            warnings));
     }
 
     private static List<string> ParseCsvLine(string line)

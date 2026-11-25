@@ -303,6 +303,22 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
             return HandleResult(result);
         }
+
+        /// <summary>POST /api/v1/projects/{projectId}/change-manager — Chuyển Quản lý dự án (chỉ Admin).</summary>
+        [HttpPost("{projectId:guid}/change-manager")]
+        public async Task<IActionResult> ChangeManager(
+            Guid projectId,
+            [FromBody] ChangeProjectManagerRequest request,
+            CancellationToken cancellationToken)
+        {
+            var result = await mediator.Send(
+                new EnterpriseTaskManagement.Application.Handle.Project.Command.ChangeProjectManager.ChangeProjectManagerCommand(
+                    projectId,
+                    request.NewManagerId),
+                cancellationToken);
+
+            return HandleResult(result);
+        }
         [HttpGet("count")]
         public async Task<IActionResult> GetProjectCount(
             CancellationToken cancellationToken)
@@ -332,3 +348,6 @@ public sealed record UpdateProjectRequest(
     DateTime StartDate,
     DateTime? EndDate,
     Domain.Enums.ProjectManagementEnum.ProjectPriority Priority);
+
+/// <summary>Body cho POST /api/v1/projects/{id}/change-manager</summary>
+public sealed record ChangeProjectManagerRequest(Guid NewManagerId);

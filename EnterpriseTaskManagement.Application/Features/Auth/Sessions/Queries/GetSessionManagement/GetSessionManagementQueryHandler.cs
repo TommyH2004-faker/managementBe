@@ -1,6 +1,8 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Auth.Sessions.Queries.GetSessionManagement;
@@ -11,11 +13,14 @@ public sealed class GetSessionManagementQueryHandler
         Result<GetSessionManagementResponse>>
 {
     private readonly IUserSessionRepository _userSessionRepository;
+    private readonly ICurrentUser _currentUser;
 
     public GetSessionManagementQueryHandler(
-        IUserSessionRepository userSessionRepository)
+        IUserSessionRepository userSessionRepository,
+        ICurrentUser currentUser)
     {
         _userSessionRepository = userSessionRepository;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<GetSessionManagementResponse>> Handle(
@@ -28,19 +33,32 @@ public sealed class GetSessionManagementQueryHandler
         // Dùng chung một mốc thời gian để danh sách và thống kê luôn khớp nhau.
         var now = DateTime.UtcNow;
 
+        // Chỉ Quản trị viên hệ thống mới được truy cập màn Quản lý phiên tập trung
+        if (!_currentUser.IsAdmin)
+        {
+            return Result.Failure<GetSessionManagementResponse>(new Error(
+                "Session.AdminRequired",
+                "Chỉ Quản trị viên hệ thống mới có quyền xem danh sách quản lý phiên đăng nhập.",
+                ErrorType.Forbidden));
+        }
+
+        Guid? scopedUserId = null;
+
         var result =
             await _userSessionRepository.GetPagedForManagementAsync(
                 request.Username,
                 page,
                 pageSize,
-                cancellationToken);
+                cancellationToken,
+                scopedUserId);
 
         // Thống kê trên TOÀN BỘ dữ liệu khớp bộ lọc username (không phân trang).
         var counts =
             await _userSessionRepository.GetStatusCountsForManagementAsync(
                 request.Username,
                 now,
-                cancellationToken);
+                cancellationToken,
+                scopedUserId);
 
         var items = result.Items.Select(session =>
             new SessionManagementDto

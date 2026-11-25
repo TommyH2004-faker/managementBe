@@ -59,10 +59,22 @@ public sealed class TaskScheduleValidator : ITaskScheduleValidator
 
         if (dueDate.HasValue && project.EndDate.HasValue && dueDate.Value.Date > project.EndDate.Value.Date)
         {
-            return Result.Failure<IReadOnlyList<string>>(new Error(
-                "Task.DueDateAfterProject",
-                $"Hạn chót công việc ({dueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.",
-                ErrorType.Validation));
+            bool isExpiredActiveProject =
+                project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Active &&
+                project.EndDate.Value.Date < DateTime.UtcNow.Date;
+
+            if (isExpiredActiveProject)
+            {
+                warnings.Add(
+                    $"Cảnh báo: Hạn chót công việc ({dueDate.Value:dd/MM/yyyy}) vượt quá ngày kết thúc của dự án đã quá hạn ({project.EndDate.Value:dd/MM/yyyy}). Quản lý dự án vui lòng gia hạn dự án để đồng bộ tiến độ.");
+            }
+            else
+            {
+                return Result.Failure<IReadOnlyList<string>>(new Error(
+                    "Task.DueDateAfterProject",
+                    $"Hạn chót công việc ({dueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.",
+                    ErrorType.Validation));
+            }
         }
 
         // 4. Ràng buộc Subtask (Cha - Con): GIỮ kiểm tra cùng dự án + chống vòng lặp; BỎ chặn lệch ngày cha - con

@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|---|
 | **`Planning`** | Cho phép (Thành viên/PM/Admin) | Cho phép (theo `TaskFieldAuthorization`) | Cho phép (Thành viên/PM/Admin) | Cho phép (PM/Admin) | Chỉ PM/Admin (`Project.UpdateForbidden` nếu Member) | Khởi tạo từ `Project.Create` (`Project.cs:140`). |
 | **`Active` (còn hạn)** | Cho phép | Cho phép | Cho phép | Cho phép (PM/Admin) | Chỉ PM/Admin (`Project.UpdateForbidden`) | Trạng thái vận hành chính. |
-| **`Active` (quá `EndDate`)** | **Cho phép + Cảnh báo** (`ProjectGuard.GetWarnings:110-119`) | Cho phép | Cho phép | Cho phép (PM/Admin) | Chỉ PM/Admin (có thể gia hạn `EndDate`) | Không còn chặn `Task.ProjectExpired`. Task mới có `DueDate > Project.EndDate` vẫn bị chặn `Task.DueDateAfterProject` tại `TaskScheduleValidator.cs:60-66`. |
+| **`Active` (quá `EndDate`)** | **Cho phép + Cảnh báo** (`ProjectGuard.GetWarnings:110-119`, `TaskScheduleValidator.cs:60-78`) | Cho phép | Cho phép | Cho phép (PM/Admin; đổi PM chỉ Admin) | Chỉ PM/Admin (có thể gia hạn `EndDate`) | Không chặn `Task.ProjectExpired`. Đặt `DueDate >= hôm nay` (dù vượt `Project.EndDate`) được phép kèm cảnh báo vàng; `DueDate < hôm nay` vẫn chặn `Task.DueDateInPast`. |
 | **`OnHold`** | **Chặn** (`Project.OnHoldBlocked`) | **Chặn** (`Project.OnHoldBlocked`) | **Chặn** (`Project.OnHoldBlocked`) | Chỉ PM/Admin (`Project.OnHoldManagerRequired`) | Chỉ PM/Admin (`Project.OnHoldManagerRequired`) | Khóa thao tác task; PM/Admin vẫn quản trị thành viên và cập nhật thông tin dự án. |
 | **`Completed`** | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | Thông điệp hướng dẫn: *"Admin vui lòng Mở lại (Reopen) dự án trước nếu cần thay đổi."* (`ProjectGuard.cs:81-87`). |
 | **`Cancelled`** | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | **Chặn kể cả Admin** (`Project.ClosedBlocked`) | Giống `Completed`; muốn thay đổi bắt buộc Admin Reopen. |
@@ -52,7 +52,7 @@
 | Vai trò (`/roles`) | `ROLE.VIEW`, `ROLE.CREATE`, `ROLE.UPDATE`, `ROLE.DELETE` (`RoleController`, `GetRolesQuery`, `GetRolePermissionsQuery`) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
 | Quyền hạn (`/permissions`) | `PERMISSION.VIEW` (`PermissionController`, `GetPermissionsQuery`, `GetPermissionByIdQuery`) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
 | Nhân sự / Phòng ban / Chức vụ | `EMPLOYEE.VIEW`/`CREATE`, `POSITION.VIEW`, `DEPARTMENT.*` (`GetAllEmployeesQuery`, `BulkImportEmployeesCommand`, `GetPendingAccountsQuery`, `GetAllPositionsQuery`, ...) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
-| Phiên đăng nhập (`/sessions`) | `AUTH.VIEW_ACTIVE_SESSION` (`GetSessionManagementQuery`) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
+| Phiên đăng nhập (`/sessions`) | `SUPER_ADMIN`/`ADMINS` + `AUTH.VIEW_ACTIVE_SESSION` (`SessionManagementController.cs:25-26`, `GetSessionManagementQueryHandler.cs:36-42` trả `403 Session.AdminRequired`) | `RouteAccessGuard` (`roles: ['SUPER_ADMIN', 'ADMINS']`) | BE: `403`; FE: `/403` |
 | Nhật ký kiểm toán (`/audit-logs`) | `AUDIT_LOG.VIEW` (`AuditLogController`, `GetAuditLog*Query`) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
 | Báo cáo (`/reports`) | `REPORT.VIEW` (`ReportsController`, `Get*ReportQuery`) | `RouteAccessGuard` | BE: `403`; FE: `/403` |
 
@@ -100,7 +100,7 @@ Các thành phần dùng chung bắt buộc:
    - `StartDate <= DueDate` → `Task.InvalidDateRange` (`TaskScheduleValidator.cs:34-40`)
    - `DueDate >= Today (UTC)` → `Task.DueDateInPast` (`:43-49`)
    - `StartDate >= Project.StartDate` → `Task.StartDateBeforeProject` (`:52-58`)
-   - `DueDate <= Project.EndDate` → `Task.DueDateAfterProject` (`:60-66`)
+   - `DueDate <= Project.EndDate`: nếu dự án đang `Active` và **đã quá `EndDate`** thì trả **cảnh báo vàng (`warnings`)** thay vì chặn (`TaskScheduleValidator.cs:60-78`); các trường hợp còn lại chặn `Task.DueDateAfterProject`.
    - Nếu có `ParentTaskId`: kiểm tra cùng dự án (`Task.InvalidParent`) + chống vòng lặp cha–con (`Task.ParentCycle`), **không chặn lệch ngày cha–con** (`:69-108`).
 9. Validate `StoryPoint >= 0`, `EstimateHour >= 0` (`:201-211`).
 10. Khởi tạo `TaskItem`, gán `ParentTaskId`, `StoryPoint`, `EstimateHour`, `Position`, `Status`.
@@ -206,6 +206,8 @@ Deep Link chuẩn (`NotificationService.BuildDeepLinkUrl`, `NotificationService.
 | `Project.ClosedBlocked` | `400` | `ProjectGuard.EnsureAllowed` (`:85`) | Dự án đang `Completed`/`Cancelled`, khóa mọi thao tác ghi (kể cả Admin); hướng dẫn Admin Reopen. |
 | `Project.StatusChangeForbidden` | `403` | `ChangeProjectStatusCommandHandler.Handle` (`:68`) | Chỉ PM/Admin được đổi trạng thái dự án. |
 | `Project.ReopenRequiresAdmin` | `403` | `ProjectErrors.ReopenRequiresAdmin` (`ProjectErrors.cs:22`), `ChangeProjectStatusCommandHandler.cs:62-63` | Chỉ Admin được mở lại dự án `Completed`/`Cancelled`. |
+| `Project.ChangeManagerRequiresAdmin` | `403` | `ChangeProjectManagerCommandHandler.Handle` (`ChangeProjectManagerCommand.cs:62-68`) | Chỉ Admin được chuyển giao Quản lý dự án (`POST /api/v1/projects/{id}/change-manager`). |
+| `Session.AdminRequired` | `403` | `GetSessionManagementQueryHandler.Handle` (`GetSessionManagementQueryHandler.cs:36-42`) | Chỉ Admin được truy cập danh sách quản lý phiên tập trung. |
 | `Project.IncompleteTasksExist` | `400` | `ChangeProjectStatusCommandHandler.Handle` (`:85`) | Còn task chưa xong khi bấm Complete mà chưa xác nhận (`Force = false`). |
 | `Project.TasksBeforeStartDate` | `400` | `UpdateProjectCommandHandler.Handle` | Rút/dời `Project.StartDate` muộn hơn ngày bắt đầu của các task hiện có. |
 | `Project.CannotRemoveManager` / `ProjectMember.CannotRemoveManager` | `400` | `RemoveProjectMemberCommandHandler.Handle`, `ProjectErrors.cs:31` | Không thể gỡ PM khỏi danh sách thành viên dự án. |
@@ -289,8 +291,7 @@ stateDiagram-v2
 
 ## 8. Vấn đề còn lại
 
-1. **Cờ setting của `PROJECT_DUE_SOON`:** Trong `NotificationSettingPolicy.cs:40-41`, mọi mã bắt đầu bằng `PROJECT_` (kể cả `PROJECT_DUE_SOON` có `NotificationType.Deadline`) được ánh xạ sang `ProjectNotificationEnabled` thay vì `TaskReminderEnabled`. Đây là hành vi hiện tại trong code; nếu muốn tách riêng nhắc hạn dự án theo `TaskReminderEnabled`, cần chỉnh nhánh kiểm tra trong `NotificationSettingPolicy`.
-2. **Đổi Quản lý dự án (PM) sau khi tạo:** Đã loại bỏ `ManagerId` khỏi `PUT /api/projects/{id}` (S14). Hiện chưa có endpoint/UI chuyên biệt riêng để chuyển giao PM (method domain `Project.ChangeManager` vẫn tồn tại nhưng chưa được gọi).
-3. **Khác biệt `DueDate > Project.EndDate` trên dự án `Active` quá hạn:** Dự án `Active` quá hạn đã cho tạo/import task kèm cảnh báo (S5), nhưng nếu người dùng nhập `DueDate` mới lớn hơn `Project.EndDate`, `TaskScheduleValidator` vẫn chặn `Task.DueDateAfterProject` cho đến khi PM gia hạn dự án.
-4. **Dữ liệu & mã Web Push còn lưu dạng tắt:** Bảng `PushSubscriptions`, cột `NotificationSettings.PushNotificationEnabled`, các file `WebPushService.cs`, `PushController.cs`, `webPushService.ts`, `public/sw.js` vẫn giữ trong mã nguồn (chỉ tắt qua `WebPush:Enabled = false`) để sẵn sàng bật lại hoặc xóa bỏ ở đợt dọn hạ tầng riêng.
-5. **Tác vụ `ProjectAccessService.ApplyScope` với Quản lý phòng ban:** `ApplyScope` (`ProjectAccessService.cs:36-44`) cho phép Trưởng phòng ban xem dự án thuộc phòng ban mình, nhưng `EnsureMemberOrManagerAsync` (`:75-101`) chỉ cho thành viên/PM/Admin ghi dữ liệu task — tức Trưởng phòng ban không phải thành viên dự án chỉ có quyền xem (read-only).
+1. **Cờ setting của `PROJECT_DUE_SOON`:** Trong `NotificationSettingPolicy.cs:40-41`, mọi mã bắt đầu bằng `PROJECT_` (kể cả `PROJECT_DUE_SOON` có `NotificationType.Deadline`) được ánh xạ sang `ProjectNotificationEnabled` thay vì `TaskReminderEnabled`. Nếu muốn tách riêng nhắc hạn dự án theo `TaskReminderEnabled`, cần chỉnh nhánh kiểm tra trong `NotificationSettingPolicy`.
+2. **Dữ liệu & mã Web Push / Dependency UI / WorkLog UI còn lưu dạng tắt (Mức B):** Bảng `PushSubscriptions`, cột `NotificationSettings.PushNotificationEnabled`, `WebPushService.cs`, `PushController.cs`, `webPushService.ts`, `public/sw.js` (tắt qua `WebPush:Enabled = false`), cùng `DependencySection.tsx` và `WorkLogSection.tsx` (đã ẩn khỏi `TaskDetailModal.tsx`) vẫn giữ trong mã nguồn/DB để sẵn sàng bật lại hoặc dọn bỏ ở đợt bảo trì hạ tầng riêng.
+3. **Tác vụ `ProjectAccessService.ApplyScope` với Quản lý phòng ban:** `ApplyScope` (`ProjectAccessService.cs:36-44`) cho phép Trưởng phòng ban xem dự án thuộc phòng ban mình, nhưng `EnsureMemberOrManagerAsync` (`:75-101`) chỉ cho thành viên/PM/Admin ghi dữ liệu task — tức Trưởng phòng ban không phải thành viên dự án chỉ có quyền xem (read-only).
+4. **Hành vi Báo cáo hiệu suất (`ReportRepository.cs`):** Đã vá 4 lỗi số liệu (scope non-Admin theo `scopedProjects`, tách dự án `Cancelled` khỏi `Behind`, không xếp `"Xuất sắc"` khi có task hoàn thành trễ `CompletedDate > DueDate`, và lọc `ToDate` đối xứng với `FromDate`). Lưu ý: điểm hiệu suất hiện vẫn tính theo tỷ lệ số lượng task (chưa gắn trọng số `StoryPoint` / `Priority`).

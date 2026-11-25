@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -13,13 +14,16 @@ public sealed class ReportRepository : IReportRepository
 {
     private readonly ApplicationDbContext _db;
     private readonly IProjectAccessService _projectAccess;
+    private readonly ICurrentUser? _currentUser;
 
     public ReportRepository(
         ApplicationDbContext db,
-        IProjectAccessService projectAccess)
+        IProjectAccessService projectAccess,
+        ICurrentUser? currentUser = null)
     {
         _db = db;
         _projectAccess = projectAccess;
+        _currentUser = currentUser;
     }
 
     public async Task<ReportOverviewDto> GetReportOverviewAsync(
@@ -344,6 +348,33 @@ public sealed class ReportRepository : IReportRepository
             .Select(a => new AssignmentRow(a.TaskId, a.EmployeeId))
             .ToListAsync(cancellationToken);
 
+        // Không phải Admin: giới hạn danh sách Phòng ban & Nhân sự đúng theo phạm vi các dự án được phép xem
+        if (_currentUser is not null && !_currentUser.IsAdmin)
+        {
+            var scopedDeptIds = scopedProjects.Select(p => p.DepartmentId).ToHashSet();
+            departments = departments.Where(d => scopedDeptIds.Contains(d.Id)).ToList();
+
+            var scopedMemberIds = await _db.ProjectMembers
+                .AsNoTracking()
+                .Where(pm => pm.IsActive && scopedProjectIds.Contains(pm.ProjectId))
+                .Select(pm => pm.EmployeeId)
+                .ToListAsync(cancellationToken);
+
+            var participantKeys = new HashSet<Guid>(scopedMemberIds.Where(id => id != Guid.Empty));
+            foreach (var p in scopedProjects)
+            {
+                if (p.ManagerId != Guid.Empty) participantKeys.Add(p.ManagerId);
+            }
+            foreach (var a in assignments)
+            {
+                if (a.EmployeeId != Guid.Empty) participantKeys.Add(a.EmployeeId);
+            }
+
+            employees = employees
+                .Where(e => participantKeys.Contains(e.Id) || participantKeys.Contains(e.UserId))
+                .ToList();
+        }
+
         // Build Filter Options (for dropdowns)
         var filterOptions = new ReportFilterOptionsDto(
             Departments: departments
@@ -459,7 +490,10 @@ public sealed class ReportRepository : IReportRepository
         {
             var endExclusiveUtc = DateTime.SpecifyKind(filter.ToDate.Value.Date.AddDays(1), DateTimeKind.Utc);
             filteredTasks = filteredTasks
-                .Where(t => t.CreatedAt < endExclusiveUtc)
+                .Where(t =>
+                    t.CreatedAt < endExclusiveUtc ||
+                    (t.CompletedDate.HasValue && t.CompletedDate.Value < endExclusiveUtc) ||
+                    (t.DueDate.HasValue && t.DueDate.Value < endExclusiveUtc))
                 .ToList();
         }
 
@@ -522,11 +556,17 @@ public sealed class ReportRepository : IReportRepository
             var isProjectPastEndDate = project.EndDate.HasValue &&
                                        project.EndDate.Value.Date < today &&
                                        project.Status != ProjectStatus.Completed &&
+                                       project.Status != ProjectStatus.Cancelled &&
                                        progress < 100;
 
             var overdueRatio = totalTasks > 0 ? (overdueTasks * 100.0 / totalTasks) : 0;
 
-            if (isProjectPastEndDate || overdueRatio >= 30 || (totalTasks > 0 && progress < 35 && overdueTasks > 0))
+            if (project.Status == ProjectStatus.Cancelled)
+            {
+                healthStatus = "Cancelled";
+                statusColor = "secondary";
+            }
+            else if (isProjectPastEndDate || overdueRatio >= 30 || (totalTasks > 0 && progress < 35 && overdueTasks > 0))
             {
                 healthStatus = "Behind";
                 statusColor = "danger";
@@ -603,8 +643,13 @@ public sealed class ReportRepository : IReportRepository
                 t.Status == TaskStatus.InProgress || t.Status == TaskStatus.Review);
             var overdue = empTasks.Count(t =>
                 t.DueDate.HasValue &&
-                t.DueDate.Value < today &&
+                t.DueDate.Value.Date < today &&
                 t.Status != TaskStatus.Done);
+            var completedLate = empTasks.Count(t =>
+                t.Status == TaskStatus.Done &&
+                t.DueDate.HasValue &&
+                t.CompletedDate.HasValue &&
+                t.CompletedDate.Value.Date > t.DueDate.Value.Date);
 
             var rate = total > 0
                 ? (int)Math.Round(completed * 100.0 / total)
@@ -618,19 +663,19 @@ public sealed class ReportRepository : IReportRepository
                 evaluation = "Chưa giao việc";
                 badgeColor = "secondary";
             }
-            else if (rate >= 90 && overdue == 0)
+            else if (rate >= 90 && overdue == 0 && completedLate == 0)
             {
                 evaluation = "Xuất sắc";
                 badgeColor = "success";
             }
             else if (rate >= 75)
             {
-                evaluation = "Tốt";
+                evaluation = completedLate > 0 ? $"Tốt ({completedLate} hoàn thành trễ)" : "Tốt";
                 badgeColor = "success";
             }
             else if (rate >= 50)
             {
-                evaluation = "Khá";
+                evaluation = completedLate > 0 ? $"Khá ({completedLate} hoàn thành trễ)" : "Khá";
                 badgeColor = "warning";
             }
             else

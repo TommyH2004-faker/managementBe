@@ -22,6 +22,7 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Roles = "SUPER_ADMIN,ADMINS,ADMIN,ADMINISTRATOR")]
     [Authorize(Policy = PermissionConstants.Auth.ViewActiveSession)]
     public async Task<IActionResult> GetSessions(
         [FromQuery] GetSessionManagementQuery query,

@@ -83,7 +83,7 @@ public sealed class ScheduleWipAndBulkImportTests
     }
 
     [Fact]
-    public async Task CreateTask_OnExpiredActiveProject_SucceedsWithWarning_AndStillBlocksDueDateAfterProjectEnd()
+    public async Task CreateTask_OnExpiredActiveProject_AllowsFutureDueDateWithWarning_AndStillBlocksOnNonExpiredProject()
     {
         var managerId = Guid.NewGuid();
         var start = DateTime.UtcNow.Date.AddDays(-20);
@@ -119,21 +119,35 @@ public sealed class ScheduleWipAndBulkImportTests
             new Mock<IUnitOfWork>().Object, new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
             new Mock<ILogger<CreateTaskCommandHandler>>().Object, currentUser.Object, new Mock<IPublisher>().Object);
 
-        // 1. Tạo task không đặt DueDate vượt quá Project.EndDate -> thành công kèm cảnh báo quá hạn dự án
-        var okCmd = new CreateTaskCommand(
+        // 1. S5 mới: Dự án Active đã quá hạn -> đặt DueDate >= hôm nay (dù vượt Project.EndDate) vẫn THÀNH CÔNG + trả cảnh báo vàng
+        var futureCmd = new CreateTaskCommand(
             project.Id, board.Id, todoCol.Id, "Task in expired project", "Desc", TaskType.Task, TaskPriority.Medium,
-            null, null, 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
-        var okRes = await handler.Handle(okCmd, CancellationToken.None);
-        Assert.True(okRes.IsSuccess);
-        Assert.NotEmpty(okRes.Value.Warnings);
+            DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(3), 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
+        var futureRes = await handler.Handle(futureCmd, CancellationToken.None);
+        Assert.True(futureRes.IsSuccess);
+        Assert.NotEmpty(futureRes.Value.Warnings);
+        Assert.Contains(futureRes.Value.Warnings, w => w.Contains("vượt quá ngày kết thúc", StringComparison.OrdinalIgnoreCase));
 
-        // 2. Tạo task có DueDate > Project.EndDate -> vẫn bị chặn Task.DueDateAfterProject
-        var badCmd = new CreateTaskCommand(
-            project.Id, board.Id, todoCol.Id, "Task past end", "Desc", TaskType.Task, TaskPriority.Medium,
-            null, DateTime.UtcNow.Date.AddDays(3), 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
-        var badRes = await handler.Handle(badCmd, CancellationToken.None);
-        Assert.True(badRes.IsFailure);
-        Assert.Equal("Task.DueDateAfterProject", badRes.Error.Code);
+        // 2. Đặt DueDate < hôm nay vẫn bị chặn Task.DueDateInPast
+        var pastCmd = new CreateTaskCommand(
+            project.Id, board.Id, todoCol.Id, "Task past due", "Desc", TaskType.Task, TaskPriority.Medium,
+            null, DateTime.UtcNow.Date.AddDays(-2), 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
+        var pastRes = await handler.Handle(pastCmd, CancellationToken.None);
+        Assert.True(pastRes.IsFailure);
+        Assert.Equal("Task.DueDateInPast", pastRes.Error.Code);
+
+        // 3. Dự án Active CHƯA quá hạn -> đặt DueDate > Project.EndDate VẪN bị chặn Task.DueDateAfterProject
+        var activeNonExpired = CreateActiveProject(DateTime.UtcNow.Date.AddDays(-5), DateTime.UtcNow.Date.AddDays(10), managerId);
+        projectRepo.Setup(r => r.GetByIdAsync(activeNonExpired.Id, It.IsAny<CancellationToken>())).ReturnsAsync(activeNonExpired);
+        boardRepo.Setup(r => r.ExistsInProjectAsync(board.Id, activeNonExpired.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        access.Setup(a => a.EnsureMemberOrManagerAsync(activeNonExpired.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+
+        var overEndCmd = new CreateTaskCommand(
+            activeNonExpired.Id, board.Id, todoCol.Id, "Task past active end", "Desc", TaskType.Task, TaskPriority.Medium,
+            DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(20), 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
+        var overEndRes = await handler.Handle(overEndCmd, CancellationToken.None);
+        Assert.True(overEndRes.IsFailure);
+        Assert.Equal("Task.DueDateAfterProject", overEndRes.Error.Code);
     }
 
     [Fact]
@@ -394,7 +408,7 @@ public sealed class ScheduleWipAndBulkImportTests
     }
 
     [Fact]
-    public async Task BulkImportTasks_OnExpiredActiveProject_SucceedsWithWarning_AndBlocksRowPastProjectEnd()
+    public async Task BulkImportTasks_OnExpiredActiveProject_AllowsFutureDueDateWithWarning_AndBlocksPastDueDate()
     {
         var managerId = Guid.NewGuid();
         var start = DateTime.UtcNow.Date.AddDays(-20);
@@ -405,8 +419,8 @@ public sealed class ScheduleWipAndBulkImportTests
 
         var csv =
             "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour\n" +
-            "Import Khong Ngay,OK tren du an qua han,Medium,,,2,4\n" +
-            $"Import Vuot Han Du An,Se bi chan,High,,{DateTime.UtcNow.Date.AddDays(5):yyyy-MM-dd},2,4\n";
+            $"Import Han Tuong Lai,Cho phep kem canh bao,High,{DateTime.UtcNow.Date:yyyy-MM-dd},{DateTime.UtcNow.Date.AddDays(5):yyyy-MM-dd},2,4\n" +
+            $"Import Han Qua Khu,Van bi chan qua khu,Medium,,{DateTime.UtcNow.Date.AddDays(-2):yyyy-MM-dd},1,2\n";
 
         var projectRepo = new Mock<IProjectRepository>();
         projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
@@ -442,9 +456,10 @@ public sealed class ScheduleWipAndBulkImportTests
         Assert.True(result.IsSuccess);
         Assert.Equal(1, result.Value.SuccessCount);
         Assert.Equal(1, result.Value.FailedCount);
-        Assert.Equal("Task.DueDateAfterProject", result.Value.Errors[0].ErrorCode);
+        Assert.Equal("Task.DueDateInPast", result.Value.Errors[0].ErrorCode);
         Assert.NotNull(result.Value.Warnings);
         Assert.NotEmpty(result.Value.Warnings!);
+        Assert.Contains(result.Value.Warnings!, w => w.Contains("vượt quá ngày kết thúc", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
