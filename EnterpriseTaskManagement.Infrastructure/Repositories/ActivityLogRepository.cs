@@ -1,6 +1,6 @@
-using EnterpriseTaskManagement.Application.Features.ActivityLogs.DTOs;
-using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Features.ActivityLogs.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Audit;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
@@ -43,6 +43,100 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         await _context.ActivityLogs.AddAsync(activity, cancellationToken);
     }
 
+    /// <summary>
+    /// Phạm vi xem nhật ký hoạt động:
+    /// - Chỉ Admin mới được xem toàn bộ hoạt động trong hệ thống.
+    /// - Người dùng không phải Admin chỉ xem được:
+    ///   1) Hoạt động do chính mình thực hiện.
+    ///   2) Hoạt động cấp dự án thuộc dự án mình quản lý hoặc tham gia.
+    ///   3) Hoạt động trên mọi công việc thuộc dự án mình làm PM / Trưởng phòng ban,
+    ///      HOẶC hoạt động trên công việc mình trực tiếp tham gia (Assignee / Reporter / Watcher)
+    ///      trong các dự án mình là thành viên.
+    /// </summary>
+    private async Task<IQueryable<ActivityLog>> BuildScopedLogsQueryAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_currentUser.IsAdmin)
+        {
+            return _context.ActivityLogs.AsNoTracking();
+        }
+
+        if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
+        {
+            return _context.ActivityLogs
+                .AsNoTracking()
+                .Where(_ => false);
+        }
+
+        var candidateIds = new List<Guid> { userId };
+
+        if (_currentUser.EmployeeId is Guid claimEmpId &&
+            claimEmpId != Guid.Empty &&
+            !candidateIds.Contains(claimEmpId))
+        {
+            candidateIds.Add(claimEmpId);
+        }
+
+        var profileId = await _context.EmployeeProfiles
+            .AsNoTracking()
+            .Where(e => e.IsActive && e.UserId == userId)
+            .Select(e => (Guid?)e.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (profileId.HasValue &&
+            profileId.Value != Guid.Empty &&
+            !candidateIds.Contains(profileId.Value))
+        {
+            candidateIds.Add(profileId.Value);
+        }
+
+        // Các dự án (chưa xóa) mà user là Quản lý dự án hoặc Trưởng phòng ban
+        var managedProjectIds = _context.Projects
+            .AsNoTracking()
+            .Where(p =>
+                candidateIds.Contains(p.ManagerId) ||
+                _context.Departments.Any(d =>
+                    d.Id == p.DepartmentId &&
+                    d.IsActive &&
+                    d.ManagerUserId.HasValue &&
+                    candidateIds.Contains(d.ManagerUserId.Value)))
+            .Select(p => p.Id);
+
+        // Các dự án (chưa xóa) mà user là thành viên đang hoạt động
+        var memberProjectIds =
+            from pm in _context.ProjectMembers.AsNoTracking()
+            join p in _context.Projects.AsNoTracking() on pm.ProjectId equals p.Id
+            where pm.IsActive && candidateIds.Contains(pm.EmployeeId)
+            select pm.ProjectId;
+
+        // Các công việc liên quan đến user (bao gồm cả task vừa xóa mềm để log TaskDeleted vẫn hiển thị)
+        var relevantTaskIds = _context.TaskItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(task =>
+                managedProjectIds.Contains(task.ProjectId) ||
+                (memberProjectIds.Contains(task.ProjectId) &&
+                 (candidateIds.Contains(task.ReporterId) ||
+                  _context.TaskAssignments.Any(a =>
+                      a.TaskId == task.Id &&
+                      a.IsActive &&
+                      candidateIds.Contains(a.EmployeeId)) ||
+                  _context.TaskWatchers.Any(w =>
+                      w.TaskId == task.Id &&
+                      w.IsActive &&
+                      candidateIds.Contains(w.EmployeeId)))))
+            .Select(task => task.Id);
+
+        return _context.ActivityLogs
+            .AsNoTracking()
+            .Where(log =>
+                log.ActorUserId == userId ||
+                (log.EmployeeId.HasValue && candidateIds.Contains(log.EmployeeId.Value)) ||
+                managedProjectIds.Contains(log.EntityId) ||
+                memberProjectIds.Contains(log.EntityId) ||
+                relevantTaskIds.Contains(log.EntityId));
+    }
+
     public async Task<ActivityLogPageDto> GetPagedAsync(
         int page,
         int pageSize,
@@ -58,12 +152,13 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var query = BuildListQuery(
+        var query = await BuildListQueryAsync(
             search,
             activityType,
             employeeId,
             fromDate,
-            toDate);
+            toDate,
+            cancellationToken);
 
         var totalCount = await query.CountAsync(cancellationToken);
 
@@ -115,42 +210,41 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         };
     }
 
-    private IQueryable<ActivityLogListItemDto> BuildListQuery(
+    private async Task<IQueryable<ActivityLogListItemDto>> BuildListQueryAsync(
         string? search,
         string? activityType,
         Guid? employeeId,
         DateTime? fromDate,
-        DateTime? toDate)
+        DateTime? toDate,
+        CancellationToken cancellationToken)
     {
-        var scopedProjectIds = _projectAccess
-            .ApplyScope(_context.Projects)
-            .Select(project => project.Id);
-        var hasFullAccess = _currentUser.IsAdmin ||
-            _currentUser.Roles.Any(role =>
-                role.Equals("Auditor", StringComparison.OrdinalIgnoreCase));
+        var scopedLogs = await BuildScopedLogsQueryAsync(cancellationToken);
 
         var query =
-            from log in _context.ActivityLogs.AsNoTracking()
+            from log in scopedLogs
             join employee in _context.EmployeeProfiles.AsNoTracking()
                 on log.EmployeeId equals employee.Id into employeeGroup
             from employee in employeeGroup.DefaultIfEmpty()
-            where hasFullAccess ||
-                  scopedProjectIds.Contains(log.EntityId) ||
-                  _context.TaskItems.Any(task =>
-                      task.Id == log.EntityId &&
-                      scopedProjectIds.Contains(task.ProjectId))
+            join actor in _context.Users.AsNoTracking()
+                on log.ActorUserId equals actor.Id into actorGroup
+            from actor in actorGroup.DefaultIfEmpty()
             select new ActivityLogListItemDto
             {
                 Id = log.Id,
                 CreatedAt = log.CreatedAt,
+                ActorUserId = log.ActorUserId,
                 EmployeeId = log.EmployeeId,
                 EmployeeName = employee != null
                     ? employee.FullName
-                    : "Unknown employee",
+                    : (actor != null
+                        ? (actor.FirstName + " " + actor.LastName).Trim()
+                        : "Hệ thống"),
                 EmployeeCode = employee != null
                     ? employee.EmployeeCode
                     : null,
-                AvatarUrl = null,
+                AvatarUrl = actor != null
+                    ? actor.AvatarUrl
+                    : null,
                 ActivityType = log.ActivityType.ToString(),
                 Title = log.Title,
                 Description = log.Description,
@@ -205,7 +299,7 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         DateTime? toDate,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.ActivityLogs.AsNoTracking();
+        var query = await BuildScopedLogsQueryAsync(cancellationToken);
 
         if (fromDate.HasValue)
         {
@@ -241,7 +335,7 @@ public sealed class ActivityLogRepository : IActivityLogRepository
             .ToListAsync(cancellationToken);
 
         var activeEmployeeCount = await query
-            .Select(x => x.EmployeeId)
+            .Select(x => x.ActorUserId)
             .Distinct()
             .CountAsync(cancellationToken);
 
@@ -259,16 +353,42 @@ public sealed class ActivityLogRepository : IActivityLogRepository
     public async Task<ActivityLogFilterOptionsDto> GetFilterOptionsAsync(
         CancellationToken cancellationToken = default)
     {
-        var employees = await _context.EmployeeProfiles
-            .AsNoTracking()
-            .OrderBy(x => x.FullName)
-            .Select(x => new ActivityEmployeeOptionDto
-            {
-                Id = x.Id,
-                FullName = x.FullName,
-                EmployeeCode = x.EmployeeCode
-            })
-            .ToListAsync(cancellationToken);
+        List<ActivityEmployeeOptionDto> employees;
+
+        if (_currentUser.IsAdmin)
+        {
+            employees = await _context.EmployeeProfiles
+                .AsNoTracking()
+                .OrderBy(x => x.FullName)
+                .Select(x => new ActivityEmployeeOptionDto
+                {
+                    Id = x.Id,
+                    FullName = x.FullName,
+                    EmployeeCode = x.EmployeeCode
+                })
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var scopedLogs = await BuildScopedLogsQueryAsync(cancellationToken);
+
+            var scopedEmployeeIds = scopedLogs
+                .Where(x => x.EmployeeId.HasValue)
+                .Select(x => x.EmployeeId!.Value)
+                .Distinct();
+
+            employees = await _context.EmployeeProfiles
+                .AsNoTracking()
+                .Where(x => scopedEmployeeIds.Contains(x.Id))
+                .OrderBy(x => x.FullName)
+                .Select(x => new ActivityEmployeeOptionDto
+                {
+                    Id = x.Id,
+                    FullName = x.FullName,
+                    EmployeeCode = x.EmployeeCode
+                })
+                .ToListAsync(cancellationToken);
+        }
 
         var activityTypes = Enum.GetNames(typeof(ActivityType));
 
@@ -276,6 +396,39 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         {
             Employees = employees,
             ActivityTypes = activityTypes
+        };
+    }
+
+    public async Task<ActivityLogUnreadCountDto> GetUnreadCountAsync(
+        DateTime? sinceUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var query = await BuildScopedLogsQueryAsync(cancellationToken);
+
+        var cutoff = sinceUtc.HasValue
+            ? EnsureUtc(sinceUtc.Value)
+            : DateTime.UtcNow.AddHours(-24);
+
+        query = query.Where(x => x.CreatedAt > cutoff);
+
+        // Không tính hành động do chính người dùng hiện tại vừa thực hiện vào badge thông báo mới
+        if (_currentUser.UserId is Guid currentUserId && currentUserId != Guid.Empty)
+        {
+            query = query.Where(x => x.ActorUserId != currentUserId);
+        }
+
+        var count = await query.CountAsync(cancellationToken);
+        var latestCreatedAt = count > 0
+            ? await query
+                .OrderByDescending(x => x.CreatedAt)
+                .Select(x => (DateTime?)x.CreatedAt)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        return new ActivityLogUnreadCountDto
+        {
+            Count = count,
+            LatestCreatedAt = latestCreatedAt
         };
     }
 

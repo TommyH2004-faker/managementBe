@@ -32,4 +32,8 @@ public interface IActivityLogRepository
 
     Task<ActivityLogFilterOptionsDto> GetFilterOptionsAsync(
         CancellationToken cancellationToken = default);
+
+    Task<ActivityLogUnreadCountDto> GetUnreadCountAsync(
+        DateTime? sinceUtc,
+        CancellationToken cancellationToken = default);
 }

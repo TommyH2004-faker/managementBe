@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.API.Controllers;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogFilters;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogStats;
+using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogUnreadCount;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogs;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -78,6 +79,21 @@ public sealed class ActivityLogsController : ApiController
     {
         var result = await _mediator.Send(
             new GetActivityLogFiltersQuery(),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Đếm số hoạt động mới (thuộc phạm vi người dùng, không tính hành động của chính mình) kể từ mốc thời gian since.
+    /// </summary>
+    [HttpGet("unread-count")]
+    public async Task<IActionResult> GetUnreadCount(
+        [FromQuery] DateTime? since = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new GetActivityLogUnreadCountQuery(since),
             cancellationToken);
 
         return HandleResult(result);

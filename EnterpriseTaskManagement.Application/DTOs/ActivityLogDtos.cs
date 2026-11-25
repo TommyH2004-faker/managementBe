@@ -4,6 +4,7 @@ public sealed class ActivityLogListItemDto
 {
     public Guid Id { get; init; }
     public DateTime CreatedAt { get; init; }
+    public Guid ActorUserId { get; init; }
     public Guid? EmployeeId { get; init; }
     public string EmployeeName { get; init; } = string.Empty;
     public string? EmployeeCode { get; init; }
@@ -49,4 +50,10 @@ public sealed class ActivityLogFilterOptionsDto
 
     public IReadOnlyList<ActivityEmployeeOptionDto> Employees { get; init; }
         = Array.Empty<ActivityEmployeeOptionDto>();
+}
+
+public sealed class ActivityLogUnreadCountDto
+{
+    public int Count { get; init; }
+    public DateTime? LatestCreatedAt { get; init; }
 }
