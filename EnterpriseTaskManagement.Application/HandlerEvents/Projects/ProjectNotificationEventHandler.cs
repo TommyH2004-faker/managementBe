@@ -37,7 +37,6 @@ public sealed class ProjectNotificationEventHandler :
             "Bạn đã được thêm vào dự án",
             $"Bạn đã được thêm vào dự án '{notification.ProjectName}'.",
             "PROJECT_MEMBER_ADDED",
-            NotificationDeduplication.BuildUserActionKey("PROJECT_MEMBER_ADDED", notification.ProjectId, $"{notification.AddedUserId}:{notification.ActorUserId}"),
             cancellationToken);
 
     public Task Handle(
@@ -50,7 +49,6 @@ public sealed class ProjectNotificationEventHandler :
             "Bạn đã bị gỡ khỏi dự án",
             $"Bạn đã bị gỡ khỏi dự án '{notification.ProjectName}'.",
             "PROJECT_MEMBER_REMOVED",
-            NotificationDeduplication.BuildUserActionKey("PROJECT_MEMBER_REMOVED", notification.ProjectId, $"{notification.RemovedUserId}:{notification.ActorUserId}"),
             cancellationToken);
 
     public async Task Handle(
@@ -73,10 +71,6 @@ public sealed class ProjectNotificationEventHandler :
                 recipients,
                 projectId: notification.ProjectId,
                 notificationCode: "PROJECT_STATUS_CHANGED",
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    "PROJECT_STATUS_CHANGED",
-                    notification.ProjectId,
-                    $"{notification.FromStatus}->{notification.ToStatus}"),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -116,10 +110,6 @@ public sealed class ProjectNotificationEventHandler :
                 recipients,
                 projectId: notification.ProjectId,
                 notificationCode: "PROJECT_UPDATED",
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    "PROJECT_UPDATED",
-                    notification.ProjectId,
-                    summary),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -135,7 +125,6 @@ public sealed class ProjectNotificationEventHandler :
         string title,
         string content,
         string code,
-        string deduplicationKey,
         CancellationToken cancellationToken)
     {
         try
@@ -149,7 +138,6 @@ public sealed class ProjectNotificationEventHandler :
                 new[] { recipientUserId },
                 projectId: projectId,
                 notificationCode: code,
-                deduplicationKey: deduplicationKey,
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

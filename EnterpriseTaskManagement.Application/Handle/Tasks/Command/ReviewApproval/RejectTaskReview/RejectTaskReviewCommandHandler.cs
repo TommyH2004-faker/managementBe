@@ -144,7 +144,6 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
                     projectId: task.ProjectId,
                     boardId: task.BoardId,
                     notificationCode: "TASK_REJECTED",
-                    deduplicationKey: NotificationDeduplication.BuildUserActionKey("TASK_REJECTED", task.Id, trimmedReason),
                     cancellationToken: cancellationToken);
             }
         }

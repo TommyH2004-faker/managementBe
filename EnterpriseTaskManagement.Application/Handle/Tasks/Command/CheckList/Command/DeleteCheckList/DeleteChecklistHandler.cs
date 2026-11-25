@@ -164,21 +164,6 @@ public sealed class DeleteChecklistHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var task = await _taskRepository.GetByIdAsync(taskId, cancellationToken);
-        if (task is not null && _currentUser.UserId is Guid actorUserId)
-        {
-            await _publisher.Publish(
-                new TaskChecklistChangedEvent(
-                    task.Id,
-                    task.ProjectId,
-                    task.BoardId,
-                    task.Title,
-                    actorUserId,
-                    checklistId.ToString(),
-                    "xóa"),
-                cancellationToken);
-        }
-
         await _repository.RecalculateTaskProgressAsync(
             taskId,
             cancellationToken);

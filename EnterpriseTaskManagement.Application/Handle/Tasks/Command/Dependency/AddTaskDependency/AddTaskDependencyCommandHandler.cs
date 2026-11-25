@@ -134,18 +134,6 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        await _publisher.Publish(
-            new TaskDependencyChangedEvent(
-                predecessor.Id,
-                predecessor.Title,
-                successor.Id,
-                successor.Title,
-                successor.ProjectId,
-                successor.BoardId,
-                currentUserId.Value,
-                Removed: false),
-            cancellationToken);
-
         return Result.Success(new AddTaskDependencyResult(dependency.Id, warnings));
     }
 }

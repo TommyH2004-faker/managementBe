@@ -1,5 +1,4 @@
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
-using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using MediatR;
@@ -11,16 +10,11 @@ public sealed class TaskChangeNotificationHandler :
     INotificationHandler<TaskCreatedEvent>,
     INotificationHandler<TaskUpdatedEvent>,
     INotificationHandler<TaskDeletedEvent>,
-    INotificationHandler<TaskAttachmentChangedEvent>,
-    INotificationHandler<TaskChecklistChangedEvent>,
-    INotificationHandler<TaskLabelChangedEvent>,
-    INotificationHandler<TasksBulkImportedEvent>,
-    INotificationHandler<TaskDependencyChangedEvent>
+    INotificationHandler<TasksBulkImportedEvent>
 {
     private readonly INotificationService _notifications;
     private readonly IProjectNotificationRecipientResolver _projectRecipients;
     private readonly ITaskNotificationRecipientResolver _taskRecipients;
-    private readonly ITaskAssignmentRepository _taskAssignmentRepository;
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly ILogger<TaskChangeNotificationHandler> _logger;
 
@@ -28,14 +22,12 @@ public sealed class TaskChangeNotificationHandler :
         INotificationService notifications,
         IProjectNotificationRecipientResolver projectRecipients,
         ITaskNotificationRecipientResolver taskRecipients,
-        ITaskAssignmentRepository taskAssignmentRepository,
         IEmployeeProfileRepository employeeProfileRepository,
         ILogger<TaskChangeNotificationHandler> logger)
     {
         _notifications = notifications;
         _projectRecipients = projectRecipients;
         _taskRecipients = taskRecipients;
-        _taskAssignmentRepository = taskAssignmentRepository;
         _employeeProfileRepository = employeeProfileRepository;
         _logger = logger;
     }
@@ -60,38 +52,18 @@ public sealed class TaskChangeNotificationHandler :
             content,
             NotificationType.Task,
             isHighPriority ? NotificationPriority.High : NotificationPriority.Normal,
-            cancellationToken,
-            deduplicationSignature: content);
+            cancellationToken);
     }
 
     public Task Handle(TaskDeletedEvent notification, CancellationToken cancellationToken)
-        => SendAsync(notification, "Task đã bị xóa",
+        => SendAsync(
+            notification,
+            "Task đã bị xóa",
             $"Task '{notification.TaskTitle}' đã bị xóa khỏi dự án.",
-            NotificationType.Task, NotificationPriority.High, cancellationToken,
-            notification.RecipientUserIds,
-            deduplicationSignature: notification.TaskTitle);
-
-    public Task Handle(TaskAttachmentChangedEvent notification, CancellationToken cancellationToken)
-        => SendAsync(notification, notification.Deleted ? "Tệp đính kèm đã bị xóa" : "Tệp đính kèm mới",
-            notification.Deleted
-                ? $"Tệp '{notification.FileName}' của task '{notification.TaskTitle}' đã bị xóa."
-                : $"Tệp '{notification.FileName}' đã được thêm vào task '{notification.TaskTitle}'.",
-            NotificationType.Task, NotificationPriority.Normal, cancellationToken,
-            deduplicationSignature: $"{notification.Deleted}:{notification.FileName}");
-
-    public Task Handle(TaskChecklistChangedEvent notification, CancellationToken cancellationToken)
-        => SendAsync(notification, "Checklist task đã thay đổi",
-            $"Checklist '{notification.ChecklistTitle}' của task '{notification.TaskTitle}' đã {notification.Action}.",
-            NotificationType.Task, NotificationPriority.Normal, cancellationToken,
-            deduplicationSignature: $"{notification.ChecklistTitle}:{notification.Action}");
-
-    public Task Handle(TaskLabelChangedEvent notification, CancellationToken cancellationToken)
-        => SendAsync(notification, notification.Removed ? "Nhãn task đã bị gỡ" : "Nhãn mới trên task",
-            notification.Removed
-                ? $"Nhãn '{notification.LabelName}' đã bị gỡ khỏi task '{notification.TaskTitle}'."
-                : $"Nhãn '{notification.LabelName}' đã được gắn vào task '{notification.TaskTitle}'.",
-            NotificationType.Task, NotificationPriority.Low, cancellationToken,
-            deduplicationSignature: $"{notification.Removed}:{notification.LabelName}");
+            NotificationType.Task,
+            NotificationPriority.High,
+            cancellationToken,
+            notification.RecipientUserIds);
 
     public async Task Handle(TasksBulkImportedEvent notification, CancellationToken cancellationToken)
     {
@@ -116,10 +88,6 @@ public sealed class TaskChangeNotificationHandler :
                     projectId: notification.ProjectId,
                     boardId: notification.BoardId,
                     notificationCode: "TASK_IMPORTED",
-                    deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                        "TASK_IMPORTED",
-                        notification.ProjectId,
-                        $"assignee:{assigneeUserId}:{count}:{notification.TotalImportedCount}"),
                     cancellationToken: cancellationToken);
             }
 
@@ -138,61 +106,12 @@ public sealed class TaskChangeNotificationHandler :
                     projectId: notification.ProjectId,
                     boardId: notification.BoardId,
                     notificationCode: "TASK_IMPORTED",
-                    deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                        "TASK_IMPORTED",
-                        notification.ProjectId,
-                        $"pm:{notification.ProjectManagerId}:{notification.TotalImportedCount}"),
                     cancellationToken: cancellationToken);
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to send bulk import notifications for project {ProjectId}", notification.ProjectId);
-        }
-    }
-
-    public async Task Handle(TaskDependencyChangedEvent notification, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var predAssignments = await _taskAssignmentRepository.GetByTaskIdAsync(notification.PredecessorTaskId, cancellationToken);
-            var succAssignments = await _taskAssignmentRepository.GetByTaskIdAsync(notification.SuccessorTaskId, cancellationToken);
-
-            var assigneeIds = predAssignments
-                .Concat(succAssignments)
-                .Where(a => a.IsActive && a.EmployeeId != Guid.Empty)
-                .Select(a => a.EmployeeId)
-                .Distinct()
-                .ToList();
-
-            if (assigneeIds.Count == 0)
-                return;
-
-            var title = notification.Removed ? "Đã gỡ phụ thuộc công việc" : "Đã thêm phụ thuộc công việc";
-            var content = notification.Removed
-                ? $"Quan hệ phụ thuộc giữa '{notification.SuccessorTitle}' và công việc tiền nhiệm '{notification.PredecessorTitle}' đã được gỡ bỏ."
-                : $"Công việc '{notification.SuccessorTitle}' đã được thiết lập phụ thuộc vào công việc tiền nhiệm '{notification.PredecessorTitle}'.";
-
-            await _notifications.SendToEmployeesAsync(
-                title,
-                content,
-                NotificationType.Task,
-                NotificationPriority.Normal,
-                notification.ActorUserId,
-                assigneeIds,
-                taskId: notification.SuccessorTaskId,
-                projectId: notification.ProjectId,
-                boardId: notification.BoardId,
-                notificationCode: "TASK_DEPENDENCY_CHANGED",
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    "TASK_DEPENDENCY_CHANGED",
-                    notification.SuccessorTaskId,
-                    $"{notification.Removed}:{notification.PredecessorTaskId}"),
-                cancellationToken: cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to notify dependency change for successor task {TaskId}", notification.SuccessorTaskId);
         }
     }
 
@@ -237,7 +156,6 @@ public sealed class TaskChangeNotificationHandler :
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
                 notificationCode: notification.NotificationCode,
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(notification.NotificationCode, notification.TaskId, notification.TaskTitle),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -253,8 +171,7 @@ public sealed class TaskChangeNotificationHandler :
         NotificationType type,
         NotificationPriority priority,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? explicitRecipients = null,
-        string? deduplicationSignature = null)
+        IReadOnlyCollection<Guid>? explicitRecipients = null)
     {
         try
         {
@@ -268,9 +185,6 @@ public sealed class TaskChangeNotificationHandler :
             {
                 TaskUpdatedEvent value => value.BoardId,
                 TaskDeletedEvent value => value.BoardId,
-                TaskAttachmentChangedEvent value => value.BoardId,
-                TaskChecklistChangedEvent value => value.BoardId,
-                TaskLabelChangedEvent value => value.BoardId,
                 _ => (Guid?)null
             };
 
@@ -285,10 +199,6 @@ public sealed class TaskChangeNotificationHandler :
                 projectId: notification.ProjectId,
                 boardId: boardId,
                 notificationCode: notification.NotificationCode,
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    notification.NotificationCode,
-                    notification.TaskId,
-                    deduplicationSignature ?? content),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

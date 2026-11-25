@@ -93,18 +93,6 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        await _publisher.Publish(
-            new TaskDependencyChangedEvent(
-                dependency.PredecessorTaskId,
-                predecessor?.Title ?? "công việc tiền nhiệm",
-                successor.Id,
-                successor.Title,
-                successor.ProjectId,
-                successor.BoardId,
-                currentUserId.Value,
-                Removed: true),
-            cancellationToken);
-
         return Result.Success();
     }
 }

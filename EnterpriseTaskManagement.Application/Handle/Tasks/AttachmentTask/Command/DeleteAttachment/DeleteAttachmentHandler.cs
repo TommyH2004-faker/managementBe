@@ -71,21 +71,6 @@ public sealed class DeleteAttachmentHandler
         // không bị mất file mà DB vẫn tham chiếu tới.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var task = await _taskRepository.GetByIdAsync(attachment.TaskId, cancellationToken);
-        if (task is not null && _currentUser.UserId is Guid actorUserId)
-        {
-            await _publisher.Publish(
-                new TaskAttachmentChangedEvent(
-                    task.Id,
-                    task.ProjectId,
-                    task.BoardId,
-                    task.Title,
-                    actorUserId,
-                    attachment.OriginalFileName,
-                    true),
-                cancellationToken);
-        }
-
         // Xóa file sau, làm theo kiểu best-effort:
         // lỗi ở đây không được làm hỏng thao tác xóa mà user đã thấy thành công.
         try

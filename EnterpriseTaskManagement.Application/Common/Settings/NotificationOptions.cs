@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-
 namespace EnterpriseTaskManagement.Application.Common.Settings;
 
 public sealed class NotificationOptions
@@ -55,32 +52,5 @@ public static class NotificationTimeFormatter
         var tz = ResolveTimeZone(timeZoneId);
         var local = TimeZoneInfo.ConvertTimeFromUtc(utc, tz);
         return local.ToString("dd/MM/yyyy");
-    }
-}
-
-public static class NotificationDeduplication
-{
-    /// <summary>
-    /// Tạo DeduplicationKey idempotent cho thao tác người dùng:
-    /// {code}:{entityId}:{contentHash8}:{5sBucket}
-    /// - Retry cùng thao tác giống hệt trong cửa sổ 5 giây -> cùng key -> tự khử trùng.
-    /// - Hai thay đổi hợp lệ liên tiếp khác nội dung -> khác hash -> không bị chặn nhầm.
-    /// </summary>
-    public static string BuildUserActionKey(
-        string notificationCode,
-        Guid entityId,
-        string? signature = null,
-        DateTime? utcNow = null)
-    {
-        var now = utcNow ?? DateTime.UtcNow;
-        var bucketSeconds = (long)(now - DateTime.UnixEpoch).TotalSeconds / 5;
-        var sigHash = ComputeShortHash(signature ?? string.Empty);
-        return $"{notificationCode}:{entityId:N}:{sigHash}:{bucketSeconds}";
-    }
-
-    private static string ComputeShortHash(string input)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
-        return Convert.ToHexString(bytes.AsSpan(0, 4)).ToLowerInvariant();
     }
 }

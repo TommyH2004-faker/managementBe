@@ -37,10 +37,6 @@ public sealed class TaskAssignedEventHandler : INotificationHandler<TaskAssigned
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
                 notificationCode: "TASK_ASSIGNED",
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    "TASK_ASSIGNED",
-                    notification.TaskId,
-                    string.Join(",", notification.AssigneeEmployeeIds.OrderBy(x => x))),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

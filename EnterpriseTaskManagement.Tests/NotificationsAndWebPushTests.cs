@@ -77,6 +77,50 @@ public sealed class NotificationsAndWebPushTests
     }
 
     [Fact]
+    public async Task TaskCompletedEvent_OnlySendsTaskApproved_AndSkipsNonApprovedBranch()
+    {
+        var taskId = Guid.NewGuid();
+        var projectId = Guid.NewGuid();
+        var boardId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+
+        var notifService = new Mock<INotificationService>();
+        var resolver = new Mock<ITaskNotificationRecipientResolver>();
+        resolver.Setup(r => r.ResolveAsync(taskId, actorId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { recipientId });
+
+        var handler = new TaskAssignmentNotificationHandler(
+            notifService.Object,
+            resolver.Object,
+            new Mock<ITaskItemRepository>().Object,
+            new Mock<IProjectRepository>().Object,
+            new Mock<ILogger<TaskAssignmentNotificationHandler>>().Object);
+
+        // S9: IsApproved = false -> không còn gửi TASK_COMPLETED
+        await handler.Handle(
+            new TaskCompletedEvent(taskId, projectId, boardId, "Task X", actorId, IsApproved: false),
+            CancellationToken.None);
+
+        notifService.Verify(s => s.SendToUsersAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationType>(), It.IsAny<NotificationPriority>(),
+            It.IsAny<Guid>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+        // IsApproved = true -> gửi đúng 1 TASK_APPROVED (không dùng BuildUserActionKey)
+        await handler.Handle(
+            new TaskCompletedEvent(taskId, projectId, boardId, "Task X", actorId, IsApproved: true),
+            CancellationToken.None);
+
+        notifService.Verify(s => s.SendToUsersAsync(
+            It.IsAny<string>(), It.IsAny<string>(), NotificationType.Task, NotificationPriority.Normal,
+            actorId, It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { recipientId })),
+            taskId, null, null, projectId, boardId, "TASK_APPROVED", null, true,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task BulkImportedEvent_SendsExactlyOneNotificationPerAssignee_AndOneToPm()
     {
         var actorId = Guid.NewGuid();
@@ -89,7 +133,6 @@ public sealed class NotificationsAndWebPushTests
             notifService.Object,
             new Mock<IProjectNotificationRecipientResolver>().Object,
             new Mock<ITaskNotificationRecipientResolver>().Object,
-            new Mock<ITaskAssignmentRepository>().Object,
             new Mock<IEmployeeProfileRepository>().Object,
             new Mock<ILogger<TaskChangeNotificationHandler>>().Object);
 

@@ -281,9 +281,8 @@ public sealed class MoveTaskCommandHandler
                     cancellationToken);
             }
 
-            if (task.Status == TaskStatusEnum.Done && oldStatus != TaskStatusEnum.Done)
+            if (task.Status == TaskStatusEnum.Done && oldStatus == TaskStatusEnum.Review)
             {
-                bool isApproved = oldStatus == TaskStatusEnum.Review;
                 await _publisher.Publish(
                     new TaskCompletedEvent(
                         task.Id,
@@ -291,7 +290,7 @@ public sealed class MoveTaskCommandHandler
                         task.BoardId,
                         task.Title,
                         currentUserId,
-                        isApproved),
+                        IsApproved: true),
                     cancellationToken);
             }
         }

@@ -117,8 +117,6 @@ public sealed class AssignTaskLabelHandler
             await _unitOfWork.SaveChangesAsync(
                 cancellationToken);
 
-            await PublishLabelEventAsync(task, label.Name, false, cancellationToken);
-
             return Result.Success(existing.Id);
         }
 
@@ -150,29 +148,6 @@ public sealed class AssignTaskLabelHandler
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
-        await PublishLabelEventAsync(task, label.Name, false, cancellationToken);
-
         return Result.Success(taskLabel.Id);
-    }
-
-    private async Task PublishLabelEventAsync(
-        Domain.Entities.TaskManagement.TaskItem task,
-        string labelName,
-        bool removed,
-        CancellationToken cancellationToken)
-    {
-        if (_currentUser.UserId is not Guid actorUserId)
-            return;
-
-        await _publisher.Publish(
-            new TaskLabelChangedEvent(
-                task.Id,
-                task.ProjectId,
-                task.BoardId,
-                task.Title,
-                actorUserId,
-                labelName,
-                removed),
-            cancellationToken);
     }
 }

@@ -67,22 +67,6 @@ public sealed class RemoveTaskLabelHandler
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 
-        var task = await _taskRepository.GetByIdAsync(request.TaskId, cancellationToken);
-        var label = await _labelRepository.GetByIdAsync(request.LabelId, cancellationToken);
-        if (task is not null && label is not null && _currentUser.UserId is Guid actorUserId)
-        {
-            await _publisher.Publish(
-                new TaskLabelChangedEvent(
-                    task.Id,
-                    task.ProjectId,
-                    task.BoardId,
-                    task.Title,
-                    actorUserId,
-                    label.Name,
-                    true),
-                cancellationToken);
-        }
-
         return Result.Success();
     }
 }

@@ -47,42 +47,6 @@ public sealed record TaskDeletedEvent(
     public string NotificationCode => "TASK_DELETED";
 }
 
-public sealed record TaskAttachmentChangedEvent(
-    Guid TaskId,
-    Guid ProjectId,
-    Guid BoardId,
-    string TaskTitle,
-    Guid ActorUserId,
-    string FileName,
-    bool Deleted) : ITaskChangeEvent
-{
-    public string NotificationCode => Deleted ? "TASK_ATTACHMENT_DELETED" : "TASK_ATTACHMENT_ADDED";
-}
-
-public sealed record TaskChecklistChangedEvent(
-    Guid TaskId,
-    Guid ProjectId,
-    Guid BoardId,
-    string TaskTitle,
-    Guid ActorUserId,
-    string ChecklistTitle,
-    string Action) : ITaskChangeEvent
-{
-    public string NotificationCode => "TASK_CHECKLIST_CHANGED";
-}
-
-public sealed record TaskLabelChangedEvent(
-    Guid TaskId,
-    Guid ProjectId,
-    Guid BoardId,
-    string TaskTitle,
-    Guid ActorUserId,
-    string LabelName,
-    bool Removed) : ITaskChangeEvent
-{
-    public string NotificationCode => Removed ? "TASK_LABEL_REMOVED" : "TASK_LABEL_ADDED";
-}
-
 public sealed record TasksBulkImportedEvent(
     Guid ProjectId,
     Guid BoardId,
@@ -91,13 +55,3 @@ public sealed record TasksBulkImportedEvent(
     Guid ProjectManagerId,
     int TotalImportedCount,
     IReadOnlyDictionary<Guid, int> AssignedTaskCountByUserId) : INotification;
-
-public sealed record TaskDependencyChangedEvent(
-    Guid PredecessorTaskId,
-    string PredecessorTitle,
-    Guid SuccessorTaskId,
-    string SuccessorTitle,
-    Guid ProjectId,
-    Guid BoardId,
-    Guid ActorUserId,
-    bool Removed) : INotification;

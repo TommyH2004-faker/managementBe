@@ -83,21 +83,6 @@ public sealed class CreateChecklistHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var task = await _taskRepository.GetByIdAsync(request.TaskId, cancellationToken);
-        if (task is not null && _currentUser.UserId is Guid actorUserId)
-        {
-            await _publisher.Publish(
-                new TaskChecklistChangedEvent(
-                    task.Id,
-                    task.ProjectId,
-                    task.BoardId,
-                    task.Title,
-                    actorUserId,
-                    request.Title,
-                    "tạo"),
-                cancellationToken);
-        }
-
         return Result.Success(checklist.Id);
     }
 }

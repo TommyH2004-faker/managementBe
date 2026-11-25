@@ -65,10 +65,6 @@ public sealed class TaskAssignmentNotificationHandler :
                     projectId: notification.ProjectId,
                     boardId: notification.BoardId,
                     notificationCode: "TASK_UNASSIGNED",
-                    deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                        "TASK_UNASSIGNED",
-                        notification.TaskId,
-                        $"owner:{notification.RemovedMemberUserId}"),
                     cancellationToken: cancellationToken);
                 return;
             }
@@ -90,10 +86,6 @@ public sealed class TaskAssignmentNotificationHandler :
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
                 notificationCode: "TASK_UNASSIGNED",
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(
-                    "TASK_UNASSIGNED",
-                    notification.TaskId,
-                    string.Join(",", notification.RemovedAssigneeEmployeeIds.OrderBy(x => x))),
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
@@ -108,6 +100,10 @@ public sealed class TaskAssignmentNotificationHandler :
     {
         try
         {
+            // S9: bỏ nhánh TASK_COMPLETED (IsApproved=false); mọi task sang Done đều đi qua cổng Review -> phát TASK_APPROVED
+            if (!notification.IsApproved)
+                return;
+
             var recipients = await _taskRecipientResolver.ResolveAsync(
                 notification.TaskId,
                 notification.ActorUserId,
@@ -116,15 +112,9 @@ public sealed class TaskAssignmentNotificationHandler :
             if (recipients.Count == 0)
                 return;
 
-            var title = notification.IsApproved ? "Phê duyệt hoàn thành công việc" : "Task đã hoàn thành";
-            var content = notification.IsApproved
-                ? $"Công việc '{notification.TaskTitle}' đã được phê duyệt hoàn thành."
-                : $"Task '{notification.TaskTitle}' đã được đánh dấu hoàn thành.";
-            var code = notification.IsApproved ? "TASK_APPROVED" : "TASK_COMPLETED";
-
             await _notificationService.SendToUsersAsync(
-                title,
-                content,
+                "Phê duyệt hoàn thành công việc",
+                $"Công việc '{notification.TaskTitle}' đã được phê duyệt hoàn thành.",
                 NotificationType.Task,
                 NotificationPriority.Normal,
                 notification.ActorUserId,
@@ -132,8 +122,7 @@ public sealed class TaskAssignmentNotificationHandler :
                 notification.TaskId,
                 projectId: notification.ProjectId,
                 boardId: notification.BoardId,
-                notificationCode: code,
-                deduplicationKey: NotificationDeduplication.BuildUserActionKey(code, notification.TaskId, $"{notification.IsApproved}:{notification.ActorUserId}"),
+                notificationCode: "TASK_APPROVED",
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)
