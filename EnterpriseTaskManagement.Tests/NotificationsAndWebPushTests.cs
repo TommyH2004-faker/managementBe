@@ -215,6 +215,30 @@ public sealed class NotificationsAndWebPushTests
         Assert.IsType<NotFoundObjectResult>(await pushController.GetStatus(CancellationToken.None));
         Assert.IsType<NotFoundObjectResult>(await pushController.Subscribe(new PushSubscribeRequest("https://ep", "p", "a"), CancellationToken.None));
         Assert.IsType<NotFoundObjectResult>(await pushController.Unsubscribe(new PushUnsubscribeRequest("https://ep"), CancellationToken.None));
+
+        // Legacy /api/notifications/push/* cũng trả 404 và GET/PUT /api/notifications/settings bỏ trường push
+        var notifController = new NotificationsController(
+            new Mock<IMediator>().Object,
+            webPush.Object,
+            currentUser.Object,
+            db,
+            Options.Create(new WebPushOptions { Enabled = false }));
+
+        Assert.IsType<NotFoundObjectResult>(notifController.GetVapidPublicKey());
+        Assert.IsType<NotFoundObjectResult>(await notifController.SubscribePush(new PushSubscriptionApiRequest("https://ep", "p", "a"), CancellationToken.None));
+        Assert.IsType<NotFoundObjectResult>(await notifController.SendTestPush(new PushTestApiRequest("T", "M"), CancellationToken.None));
+
+        var getSettingsRes = Assert.IsType<OkObjectResult>(await notifController.GetSettings(CancellationToken.None));
+        var getJson = System.Text.Json.JsonSerializer.Serialize(getSettingsRes.Value);
+        Assert.DoesNotContain("pushNotificationEnabled", getJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("taskReminderEnabled", getJson, StringComparison.OrdinalIgnoreCase);
+
+        var putSettingsRes = Assert.IsType<OkObjectResult>(await notifController.UpdateSettings(
+            new UpdateNotificationSettingsRequest(true, false, true, PushNotificationEnabled: true),
+            CancellationToken.None));
+        var putJson = System.Text.Json.JsonSerializer.Serialize(putSettingsRes.Value);
+        Assert.DoesNotContain("pushNotificationEnabled", putJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("projectNotificationEnabled", putJson, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]

@@ -1,9 +1,11 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
@@ -12,6 +14,7 @@ using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
+using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
@@ -258,5 +261,61 @@ public sealed class MoveTaskAndApprovalGateTests
 
         Assert.True(result.IsFailure);
         Assert.Equal("Project.NotMember", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task RejectTaskReview_RequiresMin5Chars_SuppressesMovedNotification_AndSendsSingleTaskRejected()
+    {
+        var managerId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, _, inProgCol, reviewCol, _) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, assigneeId);
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(c => c.GetByBoardIdAsync(board.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanColumn> { inProgCol, reviewCol });
+
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+        currentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        var mediator = new Mock<IMediator>();
+        mediator.Setup(m => m.Send(It.IsAny<MoveTaskCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
+        var resolver = new Mock<ITaskNotificationRecipientResolver>();
+        resolver.Setup(r => r.ResolveAsync(task.Id, managerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { assigneeId });
+
+        var notifService = new Mock<INotificationService>();
+
+        var handler = new RejectTaskReviewCommandHandler(
+            taskRepo.Object, colRepo.Object, projRepo.Object, currentUser.Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            mediator.Object, resolver.Object, notifService.Object, new Mock<IUnitOfWork>().Object);
+
+        // 1. Lý do < 5 ký tự -> bị chặn
+        var shortRes = await handler.Handle(new RejectTaskReviewCommand(task.Id, "Sai"), CancellationToken.None);
+        Assert.True(shortRes.IsFailure);
+        Assert.Equal("Task.RejectReasonTooShort", shortRes.Error.Code);
+
+        // 2. Lý do hợp lệ -> MoveTaskCommand có SuppressMovedNotification=true và chỉ bắn 1 TASK_REJECTED
+        var okRes = await handler.Handle(new RejectTaskReviewCommand(task.Id, "Cần bổ sung unit test cho trường hợp biên"), CancellationToken.None);
+        Assert.True(okRes.IsSuccess);
+
+        mediator.Verify(m => m.Send(
+            It.Is<MoveTaskCommand>(c => c.TaskId == task.Id && c.ColumnId == inProgCol.Id && c.SuppressMovedNotification),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        notifService.Verify(s => s.SendToUsersAsync(
+            It.IsAny<string>(), It.IsAny<string>(), NotificationType.Task, NotificationPriority.High,
+            managerId, It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { assigneeId })),
+            task.Id, null, null, project.Id, board.Id, "TASK_REJECTED", null, true,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 }

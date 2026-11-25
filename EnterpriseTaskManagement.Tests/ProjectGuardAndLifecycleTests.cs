@@ -118,6 +118,12 @@ public sealed class ProjectGuardAndLifecycleTests
         Assert.True(completedCheck.IsFailure);
         Assert.Equal("Project.ClosedBlocked", completedCheck.Error.Code);
         Assert.Contains("Admin vui lòng Mở lại", completedCheck.Error.Description);
+
+        var cancelledProject = CreateProject(ProjectStatus.Cancelled);
+        var cancelledCheck = ProjectGuard.EnsureAllowed(cancelledProject, ProjectOperation.CreateOrImportTask, isAdminOrManager: true);
+        Assert.True(cancelledCheck.IsFailure);
+        Assert.Equal("Project.ClosedBlocked", cancelledCheck.Error.Code);
+        Assert.Contains("Admin vui lòng Mở lại", cancelledCheck.Error.Description);
     }
 
     [Fact]

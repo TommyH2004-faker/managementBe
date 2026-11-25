@@ -7,6 +7,8 @@ using EnterpriseTaskManagement.Application.Features.Projects.Commands.UpdateProj
 using EnterpriseTaskManagement.Application.Handle.Project.Command.UpdateProject;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.BulkImportTasks;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CreateTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Dependency.AddTaskDependency;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -17,7 +19,10 @@ using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
+using EnterpriseTaskManagement.Infrastructure.Persistence;
+using EnterpriseTaskManagement.Infrastructure.Repositories;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -327,5 +332,158 @@ public sealed class ScheduleWipAndBulkImportTests
         Assert.Equal("Task.WipLimitExceeded", result.Value.Errors[2].ErrorCode);
         // Cột 8 (nếu có) bị bỏ qua: tất cả task import đều chưa phân công
         Assert.All(addedTasks, t => Assert.Empty(t.Assignees));
+    }
+
+    [Fact]
+    public async Task AddTaskDependency_And_UpdateTask_WithDateConflict_SucceedWithWarnings()
+    {
+        var managerId = Guid.NewGuid();
+        var start = DateTime.UtcNow.Date;
+        var project = CreateActiveProject(start, start.AddDays(30), managerId);
+        var boardId = Guid.NewGuid();
+        var colId = Guid.NewGuid();
+
+        // Predecessor kết thúc ngày +15, Successor bắt đầu ngày +10 -> lệch ngày Finish-to-Start
+        var pred = TaskItem.Create(project.Id, boardId, colId, "Pred Task", "", TaskType.Task, TaskPriority.Medium, managerId, start.AddDays(1), start.AddDays(15)).Value!;
+        var succ = TaskItem.Create(project.Id, boardId, colId, "Succ Task", "", TaskType.Task, TaskPriority.Medium, managerId, start.AddDays(10), start.AddDays(20)).Value!;
+        var dep = TaskDependency.Create(pred.Id, succ.Id, DependencyType.FinishToStart, managerId).Value!;
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetByIdAsync(pred.Id, It.IsAny<CancellationToken>())).ReturnsAsync(pred);
+        taskRepo.Setup(r => r.GetByIdAsync(succ.Id, It.IsAny<CancellationToken>())).ReturnsAsync(succ);
+        taskRepo.Setup(r => r.GetSubtasksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskItem>());
+
+        var depRepo = new Mock<ITaskDependencyRepository>();
+        depRepo.Setup(r => r.ExistsAsync(pred.Id, succ.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        depRepo.Setup(r => r.HasCycleAsync(pred.Id, succ.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        depRepo.Setup(r => r.GetPredecessorsAsync(succ.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { dep });
+        depRepo.Setup(r => r.GetSuccessorsAsync(succ.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskDependency>());
+
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+        currentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        var scheduleValidator = new TaskScheduleValidator(taskRepo.Object, depRepo.Object);
+
+        // 1. AddTaskDependencyCommandHandler thành công kèm warnings
+        var addDepHandler = new AddTaskDependencyCommandHandler(
+            depRepo.Object, taskRepo.Object, projRepo.Object, access.Object, scheduleValidator,
+            currentUser.Object, new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object, new Mock<IUnitOfWork>().Object);
+
+        var addDepRes = await addDepHandler.Handle(new AddTaskDependencyCommand(pred.Id, succ.Id, DependencyType.FinishToStart), CancellationToken.None);
+        Assert.True(addDepRes.IsSuccess);
+        Assert.NotEmpty(addDepRes.Value.Warnings);
+
+        // 2. UpdateTaskCommandHandler sửa ngày vẫn lệch -> thành công kèm warnings
+        var updateHandler = new UpdateTaskCommandHandler(
+            taskRepo.Object, projRepo.Object, access.Object, scheduleValidator,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object, currentUser.Object, new Mock<IPublisher>().Object);
+
+        var updateRes = await updateHandler.Handle(
+            new UpdateTaskCommand(succ.Id, succ.Title, succ.Description, succ.Priority, start.AddDays(11), start.AddDays(22)),
+            CancellationToken.None);
+        Assert.True(updateRes.IsSuccess);
+        Assert.NotEmpty(updateRes.Value.Warnings);
+    }
+
+    [Fact]
+    public async Task BulkImportTasks_OnExpiredActiveProject_SucceedsWithWarning_AndBlocksRowPastProjectEnd()
+    {
+        var managerId = Guid.NewGuid();
+        var start = DateTime.UtcNow.Date.AddDays(-20);
+        var expiredEnd = DateTime.UtcNow.Date.AddDays(-1);
+        var project = CreateActiveProject(start, expiredEnd, managerId);
+        var board = KanbanBoard.Create(project.Id, "Main", "").Value!;
+        var todoCol = KanbanColumn.Create(board.Id, "Todo", ColumnType.Todo, 0).Value!;
+
+        var csv =
+            "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour\n" +
+            "Import Khong Ngay,OK tren du an qua han,Medium,,,2,4\n" +
+            $"Import Vuot Han Du An,Se bi chan,High,,{DateTime.UtcNow.Date.AddDays(5):yyyy-MM-dd},2,4\n";
+
+        var projectRepo = new Mock<IProjectRepository>();
+        projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var boardRepo = new Mock<IKanbanBoardRepository>();
+        boardRepo.Setup(r => r.GetByProjectIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanBoard> { board });
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(r => r.GetByBoardIdAsync(board.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanColumn> { todoCol });
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetNextPositionAsync(todoCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        taskRepo.Setup(r => r.CountTasksInColumnExcludingAsync(todoCol.Id, null, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        taskRepo.Setup(r => r.GetTitlesByProjectIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+
+        var handler = new BulkImportTasksCommandHandler(
+            projectRepo.Object, boardRepo.Object, colRepo.Object, taskRepo.Object,
+            access.Object,
+            new TaskScheduleValidator(taskRepo.Object, new Mock<ITaskDependencyRepository>().Object),
+            new WipLimitChecker(taskRepo.Object),
+            currentUser.Object, new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object, new Mock<IPublisher>().Object);
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await handler.Handle(new BulkImportTasksCommand(project.Id, stream), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, result.Value.SuccessCount);
+        Assert.Equal(1, result.Value.FailedCount);
+        Assert.Equal("Task.DueDateAfterProject", result.Value.Errors[0].ErrorCode);
+        Assert.NotNull(result.Value.Warnings);
+        Assert.NotEmpty(result.Value.Warnings!);
+    }
+
+    [Fact]
+    public async Task CalendarRepository_ReturnsUndatedTaskWithCreatedAt_AndAppliesProjectScope()
+    {
+        var opts = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"etm_cal_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new ApplicationDbContext(
+            opts,
+            new Mock<IMediator>().Object,
+            new Mock<ILogger<ApplicationDbContext>>().Object,
+            new Mock<ICurrentUser>().Object);
+
+        var managerId = Guid.NewGuid();
+        var project = CreateActiveProject(DateTime.UtcNow.AddDays(-10), DateTime.UtcNow.AddDays(20), managerId);
+        var undatedTask = TaskItem.Create(project.Id, Guid.NewGuid(), Guid.NewGuid(), "Task Không Ngày", "Desc", TaskType.Task, TaskPriority.Medium, managerId, null, null).Value!;
+        db.Projects.Add(project);
+        db.TaskItems.Add(undatedTask);
+        await db.SaveChangesAsync();
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.ApplyScope(It.IsAny<IQueryable<Project>>()))
+            .Returns((IQueryable<Project> q) => q.Where(p => p.Id == project.Id));
+
+        var repo = new CalendarRepository(db, access.Object);
+
+        // S15(a): Khoảng ngày bao phủ thời điểm tạo -> trả về task không ngày kèm CreatedAt
+        var inRange = await repo.GetCalendarTasksAsync(
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), null, onlyMine: false, managerId);
+        Assert.Single(inRange);
+        Assert.Equal(undatedTask.Id, inRange[0].Id);
+        Assert.Null(inRange[0].StartDate);
+        Assert.Null(inRange[0].DueDate);
+        Assert.Equal(undatedTask.CreatedAt, inRange[0].CreatedAt);
+
+        // Khoảng ngày ngoài CreatedAt -> không trả về
+        var outOfRange = await repo.GetCalendarTasksAsync(
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(-10), null, onlyMine: false, managerId);
+        Assert.Empty(outOfRange);
     }
 }
