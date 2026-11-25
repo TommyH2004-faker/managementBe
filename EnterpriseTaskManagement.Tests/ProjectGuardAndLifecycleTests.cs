@@ -254,4 +254,33 @@ public sealed class ProjectGuardAndLifecycleTests
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task ChangeProjectStatus_ReopenByPm_ReturnsForbidden403_AndProjectAccessDeniedUsesNotFound404()
+    {
+        var managerId = Guid.NewGuid();
+        var project = CreateProject(ProjectStatus.Completed, managerId: managerId);
+
+        var projectRepo = new Mock<IProjectRepository>();
+        projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+        currentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        var handler = new ChangeProjectStatusCommandHandler(
+            projectRepo.Object, new Mock<ITaskItemRepository>().Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object, currentUser.Object, new Mock<IPublisher>().Object);
+
+        var res = await handler.Handle(new ChangeProjectStatusCommand(project.Id, "reopen"), CancellationToken.None);
+
+        Assert.True(res.IsFailure);
+        Assert.Equal("Project.ReopenRequiresAdmin", res.Error.Code);
+        Assert.Equal(Domain.Enums.ErrorType.Forbidden, res.Error.Type);
+
+        // Xác nhận ProjectAccessDenied cố ý trả 404 NotFound (giữ code "Project.NotFound") để ẩn sự tồn tại dự án với người ngoài
+        Assert.Equal("Project.NotFound", Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Code);
+        Assert.Equal(Domain.Enums.ErrorType.NotFound, Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Type);
+    }
 }

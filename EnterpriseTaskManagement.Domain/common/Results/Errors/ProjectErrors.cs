@@ -8,8 +8,8 @@ public static class ProjectErrors
     public static readonly Error ProjectMemberEmployeeNotFound = new Error("ProjectMember.EmployeeNotFound", "Nhân viên không tồn tại");
     public static readonly Error ProjectMemberDepartmentMismatch = new Error("ProjectMember.DepartmentMismatch", "Phòng ban không khớp");
     public static readonly Error ProjectMemberAlreadyExists = new Error("ProjectMember.AlreadyExists", "Thành viên đã tồn tại trong dự án");
-    public static readonly Error ProjectNotFound = new Error("Project.NotFound", "Dự án không tồn tại");
-    public static readonly Error ProjectAccessDenied = new Error("Project.NotFound", "Dự án không tồn tại hoặc bạn chưa phải thành viên của dự án này. Vui lòng liên hệ Quản lý dự án để được thêm vào.");
+    public static readonly Error ProjectNotFound = new Error("Project.NotFound", "Dự án không tồn tại", Enums.ErrorType.NotFound);
+    public static readonly Error ProjectAccessDenied = new Error("Project.NotFound", "Dự án không tồn tại hoặc bạn chưa phải thành viên của dự án này. Vui lòng liên hệ Quản lý dự án để được thêm vào.", Enums.ErrorType.NotFound);
     public static readonly Error ProjectAlreadyExists = new Error("Project.AlreadyExists", "Dự án đã tồn tại");
     public static readonly Error ProjectCodeDuplicate = new Error("Project.CodeDuplicate", "Mã dự án đã tồn tại");
     public static readonly Error InvalidProjectStatus = new Error("Project.InvalidStatus", "Trạng thái dự án không hợp lệ");
@@ -19,7 +19,7 @@ public static class ProjectErrors
     public static readonly Error InvalidProjectAction = new Error("Project.InvalidAction", "Thao tác với dự án không hợp lệ");
     public static readonly Error ProjectNotWritable = new Error("Project.NotWritable", "Chỉ dự án đang hoạt động mới được phép ghi thay đổi");
     public static readonly Error StatusReasonRequired = new Error("Project.StatusReasonRequired", "Bắt buộc nhập lý do khi tạm dừng hoặc hủy dự án");
-    public static readonly Error ReopenRequiresAdmin = new Error("Project.ReopenRequiresAdmin", "Chỉ Admin được mở lại dự án đã hoàn tất hoặc đã hủy");
+    public static readonly Error ReopenRequiresAdmin = new Error("Project.ReopenRequiresAdmin", "Chỉ Admin được mở lại dự án đã hoàn tất hoặc đã hủy", Enums.ErrorType.Forbidden);
     public static readonly Error BoardNotFound = new Error("Board.NotFound", "Bảng không tồn tại");
     public static readonly Error TaskNotFound = new Error("Task.NotFound", "Không tìm thấy task hoặc cột đích");
 }

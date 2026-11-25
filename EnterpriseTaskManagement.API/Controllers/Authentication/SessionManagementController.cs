@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeAllSessions;
 using EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeAllUserSessions;
 using EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeSession;
@@ -21,6 +22,7 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Auth.ViewActiveSession)]
     public async Task<IActionResult> GetSessions(
         [FromQuery] GetSessionManagementQuery query,
         CancellationToken cancellationToken)
@@ -40,7 +42,8 @@ public sealed class SessionManagementController : ApiController
 
         return HandleResult(result);
     }
-     [HttpPost("{userId:guid}/revoke-all")]
+
+    [HttpPost("{userId:guid}/revoke-all")]
     public async Task<IActionResult> RevokeAllUserSessions(
         Guid userId,
         CancellationToken cancellationToken)
@@ -48,10 +51,12 @@ public sealed class SessionManagementController : ApiController
         var result = await _mediator.Send(
             new RevokeAllUserSessionsCommand(userId),
             cancellationToken);
- 
+
         return HandleResult(result);
     }
+
     [HttpPost("revoke-all")]
+    [Authorize(Roles = "SUPER_ADMIN,ADMINS,ADMIN,ADMINISTRATOR")]
     public async Task<IActionResult> RevokeAllSessions(
         [FromServices] ISender sender,
         CancellationToken cancellationToken)

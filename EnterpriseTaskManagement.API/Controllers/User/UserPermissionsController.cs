@@ -1,7 +1,9 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Users.Command.UpdateUserCommand;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserPermissionsQuery;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserQuery;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserRoleQueries;
+using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,26 +20,26 @@ public sealed class UserPermissionsController : ControllerBase
     public UserPermissionsController(IMediator mediator)
     {
         _mediator = mediator;
-    }   
-
-
-    [HttpGet("{userId}/permissions")]
-public async Task<IActionResult> GetUserPermissions(
-    Guid userId,
-    CancellationToken cancellationToken)
-{
-    var result = await _mediator.Send(
-        new GetUserPermissionsQuery(userId),
-        cancellationToken);
-
-    if (result.IsFailure)
-    {
-        return BadRequest(result.Error);
     }
 
-    return Ok(result.Value);
-}
+    [HttpGet("{userId}/permissions")]
+    [Authorize(Policy = PermissionConstants.User.View)]
+    public async Task<IActionResult> GetUserPermissions(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new GetUserPermissionsQuery(userId),
+            cancellationToken);
+
+        if (result.IsFailure)
+            return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
+
+        return Ok(result.Value);
+    }
+
     [HttpGet("roles")]
+    [Authorize(Policy = PermissionConstants.User.View)]
     public async Task<IActionResult> GetRoles(
         Guid userId,
         CancellationToken cancellationToken)
@@ -46,9 +48,14 @@ public async Task<IActionResult> GetUserPermissions(
             new GetUserRolesQuery(userId),
             cancellationToken);
 
+        if (result.IsFailure)
+            return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
+
         return Ok(result);
     }
+
     [HttpPut("{userId}/access")]
+    [Authorize(Policy = PermissionConstants.User.Update)]
     public async Task<IActionResult> UpdateUserAccess(
         Guid userId,
         [FromBody] UpdateUserAccessRequest request,
@@ -66,11 +73,12 @@ public async Task<IActionResult> GetUserPermissions(
         var result = await _mediator.Send(command, cancellationToken);
 
         if (result.IsFailure)
-            return BadRequest(result.Error);
+            return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
 
         return Ok(result);
     }
-        public sealed record UpdateUserAccessRequest(
+
+    public sealed record UpdateUserAccessRequest(
         string Username,
         string Email,
         string FullName,
@@ -78,7 +86,9 @@ public async Task<IActionResult> GetUserPermissions(
         IReadOnlyCollection<Guid> RoleIds,
         IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>> RolePermissions
     );
+
     [HttpGet("/users")]
+    [Authorize(Policy = PermissionConstants.User.View)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10,
@@ -97,7 +107,7 @@ public async Task<IActionResult> GetUserPermissions(
         var result = await _mediator.Send(query, cancellationToken);
 
         if (result.IsFailure)
-            return BadRequest(result.Error);
+            return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
 
         return Ok(result.Value);
     }

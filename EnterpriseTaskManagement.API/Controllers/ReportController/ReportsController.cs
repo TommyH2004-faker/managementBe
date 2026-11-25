@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Reports.Queries.ExportReport;
 using EnterpriseTaskManagement.Application.Features.Reports.Queries.GetCustomReport;
 using EnterpriseTaskManagement.Application.Features.Reports.Queries.GetDepartmentPerformanceReport;
@@ -12,7 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/reports")]
-[Authorize]
+[Authorize(Policy = PermissionConstants.Report.View)]
 public sealed class ReportsController : ApiController
 {
     private readonly IMediator _mediator;
@@ -151,6 +152,7 @@ public sealed class ReportsController : ApiController
     }
 
     [HttpGet("export")]
+    [Authorize(Policy = PermissionConstants.Report.Export)]
     public async Task<IActionResult> ExportReport(
         [FromQuery] string format = "excel",
         [FromQuery] DateTime? fromDate = null,

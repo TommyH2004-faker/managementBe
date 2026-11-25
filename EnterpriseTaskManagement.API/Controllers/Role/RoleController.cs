@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Roles.Command.DeleteRole;
 using EnterpriseTaskManagement.Application.Features.Roles.Command.UpdateRole;
 using EnterpriseTaskManagement.Application.Features.Roles.Command.UpdateRolePermisison;
@@ -23,38 +24,47 @@ public class RoleController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Role.View)]
     public async Task<IActionResult> GetRoles(CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetRolesQuery(), cancellationToken);
         return HandleResult(result);
     }
+
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Role.Delete)]
     public async Task<IActionResult> DeleteRole(Guid id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new DeleteRoleCommand(id), cancellationToken);
         return HandleResult(result);
     }
+
     [HttpPost]
+    [Authorize(Policy = PermissionConstants.Role.Create)]
     public async Task<IActionResult> CreateRole([FromBody] CreateRoleCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);
-        // Note: For 201 Created we could write a specific HandleResultCreated method, 
-        // but to keep it simple, we use HandleResult which returns 200 Ok.
         return HandleResult(result);
     }
+
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Role.Update)]
     public async Task<IActionResult> UpdateRole(Guid id, [FromBody] UpdateRoleCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new UpdateRoleCommand(id, command.Code, command.DisplayName, command.Description), cancellationToken);
         return HandleResult(result);
     }
+
     [HttpGet("{id:guid}/permissions")]
+    [Authorize(Policy = PermissionConstants.Role.View)]
     public async Task<IActionResult> GetRolePermissions(Guid id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetRolePermissionsQuery(id), cancellationToken);
         return HandleResult(result);
     }
+
     [HttpPut("{id:guid}/permissions")]
+    [Authorize(Policy = PermissionConstants.Role.AssignPermission)]
     public async Task<IActionResult> UpdateRolePermissions(Guid id, [FromBody] UpdateRolePermissionsCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new UpdateRolePermissionsCommand(id, command.PermissionIds), cancellationToken);

@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -5,6 +6,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Reports.Queries.GetCustomReport;
 
+[AuthorizePermission(PermissionConstants.Report.View)]
 public sealed record GetCustomReportQuery(
     string GroupBy = "project",
     DateTime? FromDate = null,

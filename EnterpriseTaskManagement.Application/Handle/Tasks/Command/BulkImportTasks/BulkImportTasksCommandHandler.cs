@@ -159,14 +159,6 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                 continue;
             }
 
-            // Kiểm tra WIP Limit cộng dồn theo từng dòng trong batch
-            var wipCheck = _wipLimitChecker.EnsureWithinLimit(targetColumn, runningCountInColumn + 1);
-            if (wipCheck.IsFailure)
-            {
-                errors.Add(new BulkImportErrorDto(rowNumber, title, wipCheck.Error.Description, wipCheck.Error.Code));
-                continue;
-            }
-
             var description = parts.Count > 1 ? parts[1].Trim() : string.Empty;
 
             var priority = TaskPriority.Medium;
@@ -251,6 +243,14 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                 }
                 if (invalidEmail)
                     continue;
+            }
+
+            // Kiểm tra WIP Limit cộng dồn SAU khi dòng đã vượt qua kiểm tra tiêu đề, trùng, ngày, lịch và người thực hiện
+            var wipCheck = _wipLimitChecker.EnsureWithinLimit(targetColumn, runningCountInColumn + 1);
+            if (wipCheck.IsFailure)
+            {
+                errors.Add(new BulkImportErrorDto(rowNumber, title, wipCheck.Error.Description, wipCheck.Error.Code));
+                continue;
             }
 
             var taskResult = TaskItem.Create(

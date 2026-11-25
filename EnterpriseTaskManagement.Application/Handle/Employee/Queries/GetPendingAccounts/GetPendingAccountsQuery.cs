@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -5,6 +6,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPendingAccounts;
 
+[AuthorizePermission(PermissionConstants.Employee.Create)]
 public sealed record GetPendingAccountsQuery
     : IRequest<Result<IReadOnlyList<PendingAccountResponseDto>>>;
 

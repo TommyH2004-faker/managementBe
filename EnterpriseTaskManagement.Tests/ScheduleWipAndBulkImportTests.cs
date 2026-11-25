@@ -204,4 +204,71 @@ public sealed class ScheduleWipAndBulkImportTests
         Assert.Equal("Task.WipLimitExceeded", result.Value.Errors[0].ErrorCode);
         publisher.Verify(p => p.Publish(It.Is<TasksBulkImportedEvent>(e => e.TotalImportedCount == 2), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task BulkImportTasks_ValidatesRowOrder_DuplicateThenDateThenAssigneeThenWip()
+    {
+        var managerId = Guid.NewGuid();
+        var start = DateTime.UtcNow.Date;
+        var project = CreateActiveProject(start, start.AddDays(30), managerId);
+        var board = KanbanBoard.Create(project.Id, "Main", "").Value!;
+        var todoCol = KanbanColumn.Create(board.Id, "Todo", ColumnType.Todo, 0).Value!;
+        todoCol.SetWipLimit(2); // Chỉ còn đúng 2 chỗ trống
+
+        // 6 dòng đúng thứ tự kịch bản 5.1 của file_test.md:
+        // Dòng 1 & 2 (row 2 & 3): hợp lệ -> chiếm 2/2 WIP
+        // Dòng 3 (row 4): trùng tiêu đề -> Task.DuplicateInFile
+        // Dòng 4 (row 5): hạn quá khứ -> Task.DueDateInPast (phải kiểm tra trước WIP)
+        // Dòng 5 (row 6): email ngoài dự án -> Task.InvalidAssignee (phải kiểm tra trước WIP)
+        // Dòng 6 (row 7): hợp lệ mọi trường dữ liệu nhưng chạm WIP -> Task.WipLimitExceeded
+        var csv =
+            "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour,AssigneeEmails\n" +
+            $"Import Hop Le 1,Mo ta 1,High,{start.AddDays(1):yyyy-MM-dd},{start.AddDays(5):yyyy-MM-dd},3,6,\n" +
+            $"Import Hop Le 2,Mo ta 2,Medium,{start.AddDays(1):yyyy-MM-dd},{start.AddDays(5):yyyy-MM-dd},2,4,\n" +
+            $"Import Hop Le 1,Trung tieu de,Low,{start.AddDays(1):yyyy-MM-dd},{start.AddDays(5):yyyy-MM-dd},1,2,\n" +
+            $"Import Qua Khu,Qua khu,Medium,{start.AddDays(-5):yyyy-MM-dd},{start.AddDays(-1):yyyy-MM-dd},1,2,\n" +
+            $"Import Ngoai Du An,Email ngoai du an,Low,{start.AddDays(1):yyyy-MM-dd},{start.AddDays(5):yyyy-MM-dd},1,2,khong_ton_tai@test.local\n" +
+            $"Import Vuot WIP,Vuot WIP,High,{start.AddDays(1):yyyy-MM-dd},{start.AddDays(5):yyyy-MM-dd},2,4,\n";
+
+        var projectRepo = new Mock<IProjectRepository>();
+        projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+        projectRepo.Setup(r => r.GetMembersByProjectIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<ProjectMember>());
+
+        var boardRepo = new Mock<IKanbanBoardRepository>();
+        boardRepo.Setup(r => r.GetByProjectIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanBoard> { board });
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(r => r.GetByBoardIdAsync(board.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanColumn> { todoCol });
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetNextPositionAsync(todoCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        taskRepo.Setup(r => r.CountTasksInColumnExcludingAsync(todoCol.Id, null, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        taskRepo.Setup(r => r.GetTitlesByProjectIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<string>());
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+
+        var handler = new BulkImportTasksCommandHandler(
+            projectRepo.Object, boardRepo.Object, colRepo.Object, taskRepo.Object,
+            access.Object,
+            new TaskScheduleValidator(taskRepo.Object, new Mock<ITaskDependencyRepository>().Object),
+            new WipLimitChecker(taskRepo.Object),
+            currentUser.Object, new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object, new Mock<IPublisher>().Object);
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var result = await handler.Handle(new BulkImportTasksCommand(project.Id, stream), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(6, result.Value.TotalRows);
+        Assert.Equal(2, result.Value.SuccessCount);
+        Assert.Equal(4, result.Value.FailedCount);
+        Assert.Equal("Task.DuplicateInFile", result.Value.Errors[0].ErrorCode);
+        Assert.Equal("Task.DueDateInPast", result.Value.Errors[1].ErrorCode);
+        Assert.Equal("Task.InvalidAssignee", result.Value.Errors[2].ErrorCode);
+        Assert.Equal("Task.WipLimitExceeded", result.Value.Errors[3].ErrorCode);
+    }
 }

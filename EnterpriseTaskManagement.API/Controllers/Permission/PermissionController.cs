@@ -1,5 +1,6 @@
 
 using EnterpriseTaskManagement.Application.Authorization.Permissions.Queries.GetPermissions;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Permissions.Command.CreatePermisson;
 using EnterpriseTaskManagement.Application.Features.Permissions.Command.DeletePermission;
 using EnterpriseTaskManagement.Application.Features.Permissions.Command.UpdatePermission;
@@ -22,6 +23,7 @@ public class PermissionController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Permission.View)]
     public async Task<IActionResult> GetPermissions(
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 10,
@@ -41,7 +43,9 @@ public class PermissionController : ApiController
 
         return HandleResult(result);
     }
+
     [HttpPost]
+    [Authorize(Policy = PermissionConstants.Permission.Create)]
     public async Task<IActionResult> CreatePermission(
         [FromBody] CreatePermissionCommand command,
         CancellationToken cancellationToken)
@@ -49,7 +53,9 @@ public class PermissionController : ApiController
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
+
     [HttpDelete("{id}")]
+    [Authorize(Policy = PermissionConstants.Permission.Delete)]
     public async Task<IActionResult> DeletePermission(
         [FromRoute] Guid id,
         CancellationToken cancellationToken)
@@ -59,7 +65,9 @@ public class PermissionController : ApiController
             cancellationToken);
         return HandleResult(result);
     }
+
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Permission.Update)]
     public async Task<IActionResult> UpdatePermission(
         [FromRoute] Guid id,
         [FromBody] UpdatePermissionCommand command,

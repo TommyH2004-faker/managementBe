@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -5,6 +6,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.Reports.Queries.GetTasksOverTimeReport;
 
+[AuthorizePermission(PermissionConstants.Report.View)]
 public sealed record GetTasksOverTimeReportQuery(
     DateTime? FromDate = null,
     DateTime? ToDate = null,

@@ -1,4 +1,5 @@
 
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.AuditLogs.Queries.GetAuditLogByIdQuery;
 using EnterpriseTaskManagement.Application.Handle.AuditLogs.Queries.GetAuditLogFiltersQuery;
 using EnterpriseTaskManagement.Application.Handle.AuditLogs.Queries.GetAuditLogs;
@@ -10,7 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EnterpriseTaskManagement.API.Controllers.AuditLogController;
 [ApiController]
 [Route("api/v1/audit-logs")]
-[Authorize]
+[Authorize(Policy = PermissionConstants.AuditLog.View)]
 public sealed class AuditLogController : ApiController
 {
     private readonly IMediator _mediator;

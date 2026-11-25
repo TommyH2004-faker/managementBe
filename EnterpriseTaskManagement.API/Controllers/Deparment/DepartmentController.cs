@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Features.Department.Commands.Create;
 using EnterpriseTaskManagement.Application.Handle.Department.command.AddMember;
@@ -27,6 +28,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpPost("create")]
+    [Authorize(Policy = PermissionConstants.Department.Create)]
     public async Task<IActionResult> CreateDepartment(
         [FromBody] CreateDepartmentCommand command,
         CancellationToken cancellationToken)
@@ -39,6 +41,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpGet("get-all")]
+    [Authorize(Policy = PermissionConstants.Department.View)]
     public async Task<IActionResult> GetAllDepartments(
         [FromQuery] GetAllDepartmentQueries query,
         CancellationToken cancellationToken)
@@ -51,6 +54,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpGet("get_by_id/{departmentId:guid}")]
+    [Authorize(Policy = PermissionConstants.Department.ViewDetail)]
     public async Task<IActionResult> GetByIdDepartment(
         [FromRoute] Guid departmentId,
         CancellationToken cancellationToken)
@@ -65,6 +69,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpPut("update/{departmentId:guid}")]
+    [Authorize(Policy = PermissionConstants.Department.Update)]
     public async Task<IActionResult> UpdateDepartment(
         [FromRoute] Guid departmentId,
         [FromBody] UpdateDepartmentCommand command,
@@ -86,6 +91,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpDelete("delete/{departmentId:guid}")]
+    [Authorize(Policy = PermissionConstants.Department.Delete)]
     public async Task<IActionResult> DeleteDepartment(
         [FromRoute] Guid departmentId,
         CancellationToken cancellationToken)
@@ -104,6 +110,7 @@ public class DepartmentController : ApiController
     // ============================================================
 
     [HttpGet("{departmentId:guid}/members")]
+    [Authorize(Policy = PermissionConstants.DepartmentMember.View)]
     public async Task<IActionResult> GetMembers(
         [FromRoute] Guid departmentId,
         CancellationToken cancellationToken)
@@ -114,6 +121,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpPost("{departmentId:guid}/members")]
+    [Authorize(Policy = PermissionConstants.DepartmentMember.Add)]
     public async Task<IActionResult> AddMember(
         [FromRoute] Guid departmentId,
         [FromBody] AddDepartmentMemberRequest request,
@@ -129,6 +137,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpPut("{departmentId:guid}/members/{userId:guid}/role")]
+    [Authorize(Policy = PermissionConstants.DepartmentMember.ChangeRole)]
     public async Task<IActionResult> UpdateMemberRole(
         [FromRoute] Guid departmentId,
         [FromRoute] Guid userId,
@@ -145,6 +154,7 @@ public class DepartmentController : ApiController
     }
 
     [HttpDelete("{departmentId:guid}/members/{userId:guid}")]
+    [Authorize(Policy = PermissionConstants.DepartmentMember.Remove)]
     public async Task<IActionResult> RemoveMember(
         [FromRoute] Guid departmentId,
         [FromRoute] Guid userId,

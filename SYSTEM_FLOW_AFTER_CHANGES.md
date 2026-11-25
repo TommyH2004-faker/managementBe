@@ -91,20 +91,31 @@ stateDiagram-v2
 | Tạo dự án (`POST /projects`) | `PROJECT.CREATE` (`ProjectController.cs:45`) | `AuthorizationBehavior` | Có | Theo quyền | Theo quyền | Không | Không | Không |
 | Sửa / Gia hạn dự án (`PUT /projects/{id}`) | `PROJECT.UPDATE` (`ProjectController.cs:68`) | `PermissionChecker` (PM bypass) + `ProjectGuard(UpdateProject)` (`UpdateProjectCommandHandler.cs:70`) | Có | Có | Không | Không | Không | Không |
 | Đổi trạng thái (`start/hold/resume/complete/cancel`) | `PROJECT.CLOSE` (`ProjectController.cs:89,119,132,146,159,173,189`) | `ChangeProjectStatusCommandHandler.cs:65` (`!isAdmin && !isManager`) | Có | Có | Không | Không | Không | Không |
-| Mở lại dự án (`reopen`) | `PROJECT.REOPEN` (`ProjectController.cs:104`) | `ChangeProjectStatusCommandHandler.cs:62` (`!isAdmin`) | Có | Không | Không | Không | Không | Không |
-| Thêm thành viên (`POST /projects/{id}/members`) | `PROJECT_MEMBER.ADD` (`ProjectController.cs:274`) | `AddProjectMemberCommandHandle.cs` (`!isAdmin && !isManager` + `ProjectGuard`) | Có | Có | Không | Không | Không | Không |
-| Gỡ thành viên (`DELETE /projects/{id}/members/{uid}`) | `PROJECT_MEMBER.REMOVE` (`ProjectController.cs:291`) | `RemoveProjectMemberCommandHandler.cs:79-101` (`!isAdmin && !isManager` + chặn gỡ PM) | Có (trừ gỡ PM) | Có (trừ gỡ PM) | Không | Không | Không | Không |
-| Tạo task / Bulk Import | `TASK.CREATE` (`TaskController.cs:34,214`) | `ProjectAccessBehavior` + `EnsureMemberOrManagerAsync` + `ProjectGuard(CreateOrImportTask)` | Có | Có | Có | Có | Có | **Bị chặn** |
-| Sửa `Title/Description/Priority/StartDate/DueDate` | `TASK.UPDATE` (`TaskController.cs:52`) | `UpdateTaskCommandHandle.cs:94-124` (`Task.FieldUpdateForbidden`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **Bị chặn** |
-| Gia hạn `DueDate` khi task đã quá hạn (`IsOverdue`) | `TASK.UPDATE` | `UpdateTaskCommandHandle.cs:141-149` (`Task.DueDateLocked`) | Có | Có | **Bị chặn** | **Bị chặn** | **Bị chặn** | **Bị chặn** |
-| Phân công (`PUT /tasks/{id}/assignees`) | `TASK.ASSIGN` (`TaskController.cs:164`) | `ProjectAccessBehavior` + `AssignTaskCommandHandle.cs` (`ProjectGuard` + check thành viên) | Có | Có | Có (nếu có quyền) | Có (nếu có quyền) | Có (nếu có quyền) | **Bị chặn** |
-| Kéo cột `Todo ↔ InProgress ↔ Review` | `TASK.MOVE` (`TaskController.cs:85`) | `ProjectAccessBehavior` + `MoveTaskCommandHandler.cs:110-163` | Có | Có | Có | Có | Có | **Bị chặn** |
-| Duyệt `Review → Done` (`MoveTask` / `ApproveReview`) | `TASK.MOVE` (hoặc `/review/approve`) | `MoveTaskCommandHandler.cs:197-227` (`MustPassReviewBeforeDone`, `ReviewApprovalRequired`, `SelfApprovalForbidden`) | Có (tự duyệt ghi log) | Có (tự duyệt ghi log) | Có **nếu ≠ Assignee** | **Bị chặn** | **Bị chặn** | **Bị chặn** |
-| Từ chối Review (`POST /tasks/{id}/review/reject`) | `[Authorize]` | `RejectTaskReviewCommandHandler.cs:74-93` (cùng rule Admin/PM/Reporter + `Status == Review`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **Bị chặn** |
-| Mở lại task từ `Done` (`MoveTask`) | `TASK.MOVE` | `MoveTaskCommandHandler.cs:231-240` (`Task.ReopenFromDoneForbidden`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **Bị chặn** |
-| Thêm / Xóa Dependency (`Add/RemoveTaskDependency`) | `[Authorize]` | `ProjectAccessBehavior` (`SuccessorTaskId`/`DependencyId`) + `EnsureMemberOrManagerAsync` + `ProjectGuard` | Có | Có | Có | Có | Có | **Bị chặn** |
-| Comment / Checklist / Attachment / WorkLog | `[Authorize]` | `ProjectAccessBehavior.cs:168-197` (`EnsureMemberOrManagerAsync` + `CanWriteAsync`) | Có | Có | Có | Có | Có | **Bị chặn** |
-| Web Push & NotificationSettings (`/api/push/*`, `/api/notifications/settings`) | `[Authorize]` (`PushController.cs:16`, `NotificationsController.cs:33`) | Tự thao tác trên `_currentUser.UserId` của chính mình | Bản thân | Bản thân | Bản thân | Bản thân | Bản thân | Bản thân |
+| Mở lại dự án (`reopen`) | `PROJECT.REOPEN` (`ProjectController.cs:104`) | `ChangeProjectStatusCommandHandler.cs:62` (`!isAdmin` → `403 Project.ReopenRequiresAdmin`) | Có | Không (`403`) | Không | Không | Không | Không |
+| Thêm thành viên (`POST /projects/{id}/members`) | `PROJECT_MEMBER.ADD` (`ProjectController.cs:274`) | `AddProjectMemberCommandHandle.cs` (`!isAdmin && !isManager` + `ProjectGuard`) | Có | Có | Không | Không | Không | **404** (`Project.NotFound`) |
+| Gỡ thành viên (`DELETE /projects/{id}/members/{uid}`) | `PROJECT_MEMBER.REMOVE` (`ProjectController.cs:291`) | `RemoveProjectMemberCommandHandler.cs:79-101` (`!isAdmin && !isManager` + chặn gỡ PM) | Có (trừ gỡ PM) | Có (trừ gỡ PM) | Không | Không | Không | **404** (`Project.NotFound`) |
+| Tạo task / Bulk Import | `TASK.CREATE` (`TaskController.cs:34,214`) | `ProjectAccessBehavior` (`404 Project.NotFound` với người ngoài) + `EnsureMemberOrManagerAsync` + `ProjectGuard(CreateOrImportTask)` | Có | Có | Có | Có | Có | **404** (`Project.NotFound`) |
+| Sửa `Title/Description/Priority/StartDate/DueDate` | `TASK.UPDATE` (`TaskController.cs:52`) | `UpdateTaskCommandHandle.cs:94-124` (`Task.FieldUpdateForbidden`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **404** (`Project.NotFound`) |
+| Gia hạn `DueDate` khi task đã quá hạn (`IsOverdue`) | `TASK.UPDATE` | `UpdateTaskCommandHandle.cs:141-149` (`Task.DueDateLocked`) | Có | Có | **Bị chặn** | **Bị chặn** | **Bị chặn** | **404** (`Project.NotFound`) |
+| Phân công (`PUT /tasks/{id}/assignees`) | `TASK.ASSIGN` (`TaskController.cs:164`) | `ProjectAccessBehavior` + `AssignTaskCommandHandle.cs` (`ProjectGuard` + check thành viên) | Có | Có | Có (nếu có quyền) | Có (nếu có quyền) | Có (nếu có quyền) | **404** (`Project.NotFound`) |
+| Kéo cột `Todo ↔ InProgress ↔ Review` | `TASK.MOVE` (`TaskController.cs:85`) | `ProjectAccessBehavior` + `MoveTaskCommandHandler.cs:110-163` | Có | Có | Có | Có | Có | **404** (`Project.NotFound`) |
+| Duyệt `Review → Done` (`MoveTask` / `ApproveReview`) | `TASK.MOVE` (hoặc `/review/approve`) | `MoveTaskCommandHandler.cs:197-227` (`MustPassReviewBeforeDone`, `ReviewApprovalRequired`, `SelfApprovalForbidden`) | Có (tự duyệt ghi log) | Có (tự duyệt ghi log) | Có **nếu ≠ Assignee** | **Bị chặn** | **Bị chặn** | **404** (`Project.NotFound`) |
+| Từ chối Review (`POST /tasks/{id}/review/reject`) | `[Authorize]` | `RejectTaskReviewCommandHandler.cs:74-93` (cùng rule Admin/PM/Reporter + `Status == Review`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **404** (`Project.NotFound`) |
+| Mở lại task từ `Done` (`MoveTask`) | `TASK.MOVE` | `MoveTaskCommandHandler.cs:231-240` (`Task.ReopenFromDoneForbidden`) | Có | Có | Có | **Bị chặn** | **Bị chặn** | **404** (`Project.NotFound`) |
+| Thêm / Xóa Dependency (`Add/RemoveTaskDependency`) | `[Authorize]` | `ProjectAccessBehavior` (`SuccessorTaskId`/`DependencyId`) + `EnsureMemberOrManagerAsync` + `ProjectGuard` | Có | Có | Có | Có | Có | **404** (`Project.NotFound`) |
+| Comment / Checklist / Attachment / WorkLog | `[Authorize]` | `ProjectAccessBehavior.cs:168-197` (`EnsureMemberOrManagerAsync` + `CanWriteAsync`) | Có | Có | Có | Có | Có | **404** (`Project.NotFound`) |
+| Quản trị **Users** (`/users`, `/api/users/*`) | `USER.VIEW` / `USER.UPDATE` (`UserPermissionsController.cs`) | `[AuthorizePermission(USER.VIEW/CREATE/UPDATE)]` + FE `RouteAccessGuard` → `/403` | Có | Theo quyền | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| Quản trị **Roles** (`/api/v1/roles/*`) | `ROLE.VIEW/CREATE/UPDATE/DELETE/ASSIGN_PERMISSION` (`RoleController.cs`) | `[AuthorizePermission(ROLE.*)]` + FE `RouteAccessGuard` → `/403` | Có | Theo quyền | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| Quản trị **Permissions** (`/api/v1/permissions/*`) | `PERMISSION.VIEW/CREATE/UPDATE/DELETE` (`PermissionController.cs`) | `[AuthorizePermission(PERMISSION.*)]` + FE `RouteAccessGuard` → `/403` | Có | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| **Audit Logs** (`/api/v1/audit-logs/*`) | `AUDIT_LOG.VIEW` (`AuditLogController.cs`) | `[AuthorizePermission(AUDIT_LOG.VIEW)]` trên cả 4 query + FE `RouteAccessGuard` → `/403` | Có | Theo quyền | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| **Báo cáo** (`/api/v1/reports/*`) | `REPORT.VIEW` / `REPORT.EXPORT` (`ReportsController.cs`) | `[AuthorizePermission(REPORT.*)]` trên cả 7 query + FE `RouteAccessGuard` → `/403` | Có | Theo quyền | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| Quản trị **Positions** (`/api/v1/positions/*`) | `POSITION.VIEW/CREATE/UPDATE/DELETE` (`PositionController.cs`) | `[AuthorizePermission(POSITION.*)]` trên toàn bộ query/command + FE `RouteAccessGuard` → `/403` | Có | Theo quyền | Không (`403`) | Không (`403`) | Không (`403`) | Không (`403`) |
+| Quản trị **Employees** (`/api/v1/employees/*`) | `EMPLOYEE.VIEW/CREATE/UPDATE/DELETE` (`EmployeeController.cs`) | `Create/Update/Delete/Import/PendingAccounts` chặn `EMPLOYEE` (`403`); FE ẩn & chặn `/employees` với `EMPLOYEE` | Có | Theo quyền | Xem danh sách nếu có `EMPLOYEE.VIEW`; chặn ghi (`403`) | Chặn ghi (`403`) | Chặn ghi (`403`) | Chặn ghi (`403`) |
+| Quản trị **Departments** (`/api/v1/departments/*`) | `DEPARTMENT.*` / `DEPARTMENT_MEMBER.*` (`DepartmentController.cs`) | `[AuthorizePermission]` + Trưởng/Phó phòng ngữ cảnh cho `DEPARTMENT_MEMBER.*` | Có | Trưởng phòng | Chỉ xem (`DEPARTMENT.VIEW`) | Chỉ xem | Chỉ xem | Chỉ xem |
+| Quản lý **Sessions** (`/api/v1/auth/sessions/*`) | `AUTH.VIEW_ACTIVE_SESSION` & `[Authorize(Roles = Admin)]` cho `revoke-all` (`SessionManagementController.cs`) | Handler giới hạn user thường chỉ xem/thu hồi phiên của chính mình; FE chặn `/sessions` với non-Admin | Toàn hệ thống | Bản thân | Bản thân | Bản thân | Bản thân | Bản thân |
+| Web Push & NotificationSettings (`/api/push/*`, `/api/notifications/settings`) | `[Authorize]` (`PushController.cs:16`, `NotificationsController.cs:33`) | Tự thao tác trên `_currentUser.UserId`; hủy endpoint người khác → `403 Push.UnsubscribeForbidden` | Bản thân | Bản thân | Bản thân | Bản thân | Bản thân | Bản thân |
+
+> **Quyết định bảo mật cho người ngoài dự án (`404 Not Found`):** `ProjectErrors.ProjectAccessDenied` ([ProjectErrors.cs:12](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Domain/common/Results/Errors/ProjectErrors.cs#L12)) giữ nguyên mã `"Project.NotFound"` và trả HTTP **`404 Not Found`** (`ErrorType.NotFound`) thay vì `403`, nhằm ẩn sự tồn tại của dự án trước các yêu cầu thăm dò `projectId`/`taskId` từ người không phải thành viên.
 
 ---
 
@@ -135,14 +146,14 @@ stateDiagram-v2
 4. `EnsureMemberOrManagerAsync(project.Id, currentUserId)` → `Project.AccessDenied` (L82-84).
 5. Tìm `Board` mặc định (`Board.NotFound`) → tìm cột `Todo` (`Column.NotFound`) → `TaskStatusMapper.FromColumnType` (`Kanban.UnsupportedColumnType`) (L86-98).
 6. Kiểm tra tệp có ít nhất 1 dòng sau tiêu đề → `BulkImport.EmptyFile` (L109-115).
-7. Lặp từng dòng CSV (báo lỗi từng dòng không làm hủy dòng hợp lệ khác):
+7. Lặp từng dòng CSV (báo lỗi từng dòng không làm hủy dòng hợp lệ khác — **đúng thứ tự validate**):
    - Tiêu đề rỗng → `Task.TitleRequired` (L142-146).
    - Trùng tiêu đề trong file → `Task.DuplicateInFile`; trùng trong dự án → `Task.DuplicateInProject` (L150-160).
-   - `WipLimitChecker.EnsureWithinLimit(targetColumn, runningCountInColumn + 1)` → `Task.WipLimitExceeded` (L163-168).
-   - Parse ngày `StartDate` (`Task.InvalidStartDate`), `DueDate` (`Task.InvalidDueDate`) (L180-208).
-   - `TaskScheduleValidator.ValidateTaskScheduleAsync(project, startDate, dueDate, rejectPastDueDate: true, null, null)` → dùng chung toàn bộ mã lỗi ngày như `CreateTask` (L211-223).
-   - Cột tùy chọn thứ 8 `AssigneeEmails`: kiểm tra từng email thuộc `ProjectMembers` active → `Task.InvalidAssignee` (L234-254).
-   - Tăng `runningCountInColumn++` & tích lũy `assignedCountByUserId` (L280-289).
+   - Parse ngày `StartDate` (`Task.InvalidStartDate`), `DueDate` (`Task.InvalidDueDate`) (L172-200).
+   - `TaskScheduleValidator.ValidateTaskScheduleAsync(project, startDate, dueDate, rejectPastDueDate: true, null, null)` → dùng chung toàn bộ mã lỗi ngày như `CreateTask` (`Task.InvalidDateRange`, `Task.DueDateInPast`, `Task.StartDateBeforeProject`, `Task.DueDateAfterProject`) (L203-215).
+   - Cột tùy chọn thứ 8 `AssigneeEmails`: kiểm tra từng email thuộc `ProjectMembers` active → `Task.InvalidAssignee` (L226-246).
+   - **Kiểm tra WIP Limit cộng dồn (sau khi dữ liệu dòng đã hợp lệ):** `WipLimitChecker.EnsureWithinLimit(targetColumn, runningCountInColumn + 1)` → `Task.WipLimitExceeded` (L248-254).
+   - Chỉ khi vượt qua tất cả bước trên mới tạo `TaskItem`, tăng `runningCountInColumn++` & tích lũy `assignedCountByUserId` (L256-290).
 8. Nếu `successCount > 0`: Lưu DB + Audit + Activity → phát duy nhất 1 `TasksBulkImportedEvent` (L292-320).
 
 ### 4.3 `UpdateTaskCommandHandler.Handle` ([UpdateTaskCommandHandle.cs:56-235](file:///d:/EnterpriseTaskManagement/EnterpriseTaskManagement.Application/Handle/Tasks/Command/UpdateTask/UpdateTaskCommandHandle.cs#L56-L235))

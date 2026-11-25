@@ -1,8 +1,11 @@
 
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 namespace EnterpriseTaskManagement.Application.Features.Auth.Sessions.Queries.GetSessionManagement;
+
+[AuthorizePermission(PermissionConstants.Auth.ViewActiveSession)]
 public sealed class GetSessionManagementQuery
     : IRequest<Result<GetSessionManagementResponse>>
 {

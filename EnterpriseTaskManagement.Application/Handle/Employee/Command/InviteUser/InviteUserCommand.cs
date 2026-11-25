@@ -1,8 +1,11 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Employee.Command.InviteUser;
-    public class InviteUserCommand : IRequest<Result<Guid>>
+
+[AuthorizePermission(PermissionConstants.User.Create)]
+public class InviteUserCommand : IRequest<Result<Guid>>
     {
         public string Email { get; set; } = default!;
         public string FirstName { get; set; } = default!;

@@ -1,3 +1,6 @@
+using System.Text;
+using EnterpriseTaskManagement.Application.Common.Authorization;
+using EnterpriseTaskManagement.Application.Handle.Employee.Command.BulkImportEmployees;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.DeleteEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
@@ -22,6 +25,7 @@ public sealed class EmployeeController : ApiController
     }
 
     [HttpGet("pending-accounts")]
+    [Authorize(Policy = PermissionConstants.Employee.Create)]
     public async Task<IActionResult> GetPendingAccounts(
         CancellationToken cancellationToken)
     {
@@ -32,6 +36,7 @@ public sealed class EmployeeController : ApiController
     }
 
     [HttpPost]
+    [Authorize(Policy = PermissionConstants.Employee.Create)]
     public async Task<IActionResult> Create(
         [FromBody] CreateEmployeeCommand command,
         CancellationToken cancellationToken)
@@ -41,6 +46,7 @@ public sealed class EmployeeController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Employee.View)]
     public async Task<IActionResult> GetAll(
         [FromQuery] GetAllEmployeesQuery query,
         CancellationToken cancellationToken)
@@ -48,7 +54,9 @@ public sealed class EmployeeController : ApiController
         var result = await _mediator.Send(query, cancellationToken);
         return HandleResult(result);
     }
+
     [HttpPut("{employeeId:guid}")]
+    [Authorize(Policy = PermissionConstants.Employee.Update)]
     public async Task<IActionResult> Update(
         Guid employeeId,
         [FromBody] UpdateEmployeeCommand command,
@@ -61,6 +69,7 @@ public sealed class EmployeeController : ApiController
     }
 
     [HttpDelete("{employeeId:guid}")]
+    [Authorize(Policy = PermissionConstants.Employee.Delete)]
     public async Task<IActionResult> Delete(
         Guid employeeId,
         CancellationToken cancellationToken)
@@ -70,5 +79,31 @@ public sealed class EmployeeController : ApiController
             cancellationToken);
 
         return HandleResult(result);
+    }
+
+    [HttpPost("import")]
+    [Authorize(Policy = PermissionConstants.Employee.Create)]
+    public async Task<IActionResult> Import(
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+            return BadRequest(new { isSuccess = false, error = new { code = "File.Empty", description = "Vui lòng chọn tệp CSV / Excel hợp lệ." } });
+
+        using var stream = file.OpenReadStream();
+        var command = new BulkImportEmployeesCommand(stream);
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("import/template")]
+    [AllowAnonymous]
+    public IActionResult DownloadTemplate()
+    {
+        var csv = "EmployeeCode,FullName,Email,PhoneNumber,DepartmentCode,PositionCode\r\n" +
+                  "NV001,Nguyen Van A,nguyenvana@company.com,0912345678,IT,DEV\r\n" +
+                  "NV002,Tran Thi B,tranthib@company.com,0987654321,HR,HR_EXEC\r\n";
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", "Mau_Import_NhanSu.csv");
     }
 }

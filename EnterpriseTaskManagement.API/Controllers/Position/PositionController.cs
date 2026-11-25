@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.ActivePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.DeactivePosition;
@@ -26,6 +27,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Position.View)]
     public async Task<IActionResult> GetAll(
         [FromQuery] GetAllPositionsQuery query,
         CancellationToken cancellationToken)
@@ -35,6 +37,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Position.View)]
     public async Task<IActionResult> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -44,7 +47,9 @@ public sealed class PositionController : ApiController
             cancellationToken);
         return HandleResult(result);
     }
+
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Position.Delete)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)
@@ -54,7 +59,9 @@ public sealed class PositionController : ApiController
             cancellationToken);
         return HandleResult(result);
     }
+
     [HttpGet("by-code/{code}")]
+    [Authorize(Policy = PermissionConstants.Position.View)]
     public async Task<IActionResult> GetByCode(
         string code,
         CancellationToken cancellationToken)
@@ -66,6 +73,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpGet("code-exists")]
+    [Authorize(Policy = PermissionConstants.Position.View)]
     public async Task<IActionResult> CodeExists(
         [FromQuery] CheckPositionCodeExistsQuery query,
         CancellationToken cancellationToken)
@@ -75,6 +83,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpPost]
+    [Authorize(Policy = PermissionConstants.Position.Create)]
     public async Task<IActionResult> Create(
         [FromBody] CreatePositionCommand command,
         CancellationToken cancellationToken)
@@ -84,6 +93,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Position.Update)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] UpdatePositionCommand command,
@@ -97,6 +107,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpPatch("{id:guid}/activate")]
+    [Authorize(Policy = PermissionConstants.Position.Update)]
     public async Task<IActionResult> Activate(
         Guid id,
         CancellationToken cancellationToken)
@@ -108,6 +119,7 @@ public sealed class PositionController : ApiController
     }
 
     [HttpPatch("{id:guid}/deactivate")]
+    [Authorize(Policy = PermissionConstants.Position.Update)]
     public async Task<IActionResult> Deactivate(
         Guid id,
         CancellationToken cancellationToken)
