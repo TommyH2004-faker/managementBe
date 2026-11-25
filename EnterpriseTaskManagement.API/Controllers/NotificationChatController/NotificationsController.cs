@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkAllNotificationsReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkNotificationReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Queries.GetNotificationsQuery;
@@ -12,6 +13,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
@@ -25,10 +27,10 @@ public sealed record PushTestApiRequest(
     string? Message);
 
 public sealed record UpdateNotificationSettingsRequest(
-    bool PushNotificationEnabled,
     bool TaskReminderEnabled,
     bool ProjectNotificationEnabled,
-    bool MentionNotificationEnabled);
+    bool MentionNotificationEnabled,
+    bool? PushNotificationEnabled = null);
 
 [Authorize]
 [Route("api/notifications")]
@@ -38,18 +40,29 @@ public sealed class NotificationsController : ApiController
     private readonly IWebPushService _webPushService;
     private readonly ICurrentUser _currentUser;
     private readonly ApplicationDbContext _db;
+    private readonly WebPushOptions _webPushOptions;
 
     public NotificationsController(
         IMediator mediator,
         IWebPushService webPushService,
         ICurrentUser currentUser,
-        ApplicationDbContext db)
+        ApplicationDbContext db,
+        IOptions<WebPushOptions>? webPushOptions = null)
     {
         _mediator = mediator;
         _webPushService = webPushService;
         _currentUser = currentUser;
         _db = db;
+        _webPushOptions = webPushOptions?.Value ?? new WebPushOptions();
     }
+
+    private IActionResult PushDisabledNotFound() => NotFound(new
+    {
+        isSuccess = false,
+        statusCode = StatusCodes.Status404NotFound,
+        code = "WebPush.Disabled",
+        message = "Tính năng Web Push hiện đang được tắt trên hệ thống."
+    });
 
     private static string NormalizeKind(string? kind)
         => string.Equals(kind, "mention", StringComparison.OrdinalIgnoreCase)
@@ -123,6 +136,9 @@ public sealed class NotificationsController : ApiController
         [FromBody] PushSubscriptionApiRequest request,
         CancellationToken cancellationToken)
     {
+        if (!_webPushOptions.Enabled)
+            return PushDisabledNotFound();
+
         if (_currentUser.UserId is null)
         {
             return Unauthorized();
@@ -146,12 +162,15 @@ public sealed class NotificationsController : ApiController
     [HttpGet("push/public-key")]
     public IActionResult GetVapidPublicKey()
     {
+        if (!_webPushOptions.Enabled)
+            return PushDisabledNotFound();
+
         var publicKey = _webPushService.GetVapidPublicKey();
         return Ok(new { publicKey, configured = _webPushService.IsConfigured() });
     }
 
     /// <summary>
-    /// Lấy cài đặt thông báo của tài khoản hiện tại (đồng bộ trạng thái Push với số subscription active).
+    /// Lấy cài đặt thông báo của tài khoản hiện tại.
     /// GET /api/notifications/settings
     /// </summary>
     [HttpGet("settings")]
@@ -163,6 +182,17 @@ public sealed class NotificationsController : ApiController
         var setting = await _db.NotificationSettings
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+
+        // S12: Khi WebPush:Enabled = false -> bỏ các trường push khỏi response settings
+        if (!_webPushOptions.Enabled)
+        {
+            return Ok(new
+            {
+                taskReminderEnabled = setting?.TaskReminderEnabled ?? true,
+                projectNotificationEnabled = setting?.ProjectNotificationEnabled ?? true,
+                mentionNotificationEnabled = setting?.MentionNotificationEnabled ?? true
+            });
+        }
 
         var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
 
@@ -193,11 +223,48 @@ public sealed class NotificationsController : ApiController
         if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
             return Unauthorized();
 
-        var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
-        var effectivePushEnabled = request.PushNotificationEnabled && activeSubscriptions > 0;
-
         var setting = await _db.NotificationSettings
             .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+
+        if (!_webPushOptions.Enabled)
+        {
+            if (setting is null)
+            {
+                setting = NotificationSetting.Create(userId);
+                setting.Update(
+                    email: false,
+                    push: false,
+                    sms: false,
+                    reminder: request.TaskReminderEnabled,
+                    project: request.ProjectNotificationEnabled,
+                    mention: request.MentionNotificationEnabled);
+                await _db.NotificationSettings.AddAsync(setting, cancellationToken);
+            }
+            else
+            {
+                setting.Update(
+                    email: setting.EmailNotificationEnabled,
+                    push: setting.PushNotificationEnabled,
+                    sms: setting.SmsNotificationEnabled,
+                    reminder: request.TaskReminderEnabled,
+                    project: request.ProjectNotificationEnabled,
+                    mention: request.MentionNotificationEnabled);
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return Ok(new
+            {
+                taskReminderEnabled = setting.TaskReminderEnabled,
+                projectNotificationEnabled = setting.ProjectNotificationEnabled,
+                mentionNotificationEnabled = setting.MentionNotificationEnabled,
+                message = "Đã lưu cài đặt thông báo thành công."
+            });
+        }
+
+        var activeSubscriptions = await _webPushService.CountActiveSubscriptionsAsync(userId, cancellationToken);
+        var requestedPush = request.PushNotificationEnabled ?? false;
+        var effectivePushEnabled = requestedPush && activeSubscriptions > 0;
 
         if (setting is null)
         {
@@ -234,7 +301,7 @@ public sealed class NotificationsController : ApiController
             taskReminderEnabled = setting.TaskReminderEnabled,
             projectNotificationEnabled = setting.ProjectNotificationEnabled,
             mentionNotificationEnabled = setting.MentionNotificationEnabled,
-            message = request.PushNotificationEnabled && activeSubscriptions == 0
+            message = requestedPush && activeSubscriptions == 0
                 ? "Chưa có thiết bị nào đăng ký Web Push nên công tắc thông báo đẩy chưa thể bật."
                 : "Đã lưu cài đặt thông báo thành công."
         });
@@ -249,6 +316,9 @@ public sealed class NotificationsController : ApiController
         [FromBody] PushTestApiRequest? request,
         CancellationToken cancellationToken)
     {
+        if (!_webPushOptions.Enabled)
+            return PushDisabledNotFound();
+
         if (_currentUser.UserId is null)
         {
             return Unauthorized();

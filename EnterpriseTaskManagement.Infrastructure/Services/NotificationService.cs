@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
@@ -7,6 +8,7 @@ using EnterpriseTaskManagement.Domain.Services;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace EnterpriseTaskManagement.Infrastructure.Services;
@@ -19,6 +21,7 @@ public sealed class NotificationService : INotificationService
     private readonly IWebPushService _webPushService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<NotificationService> _logger;
+    private readonly WebPushOptions _webPushOptions;
 
     public NotificationService(
         ApplicationDbContext db,
@@ -26,7 +29,8 @@ public sealed class NotificationService : INotificationService
         INotificationNotifier notifier,
         IWebPushService webPushService,
         IUnitOfWork unitOfWork,
-        ILogger<NotificationService> logger)
+        ILogger<NotificationService> logger,
+        IOptions<WebPushOptions>? webPushOptions = null)
     {
         _db = db;
         _notificationRepository = notificationRepository;
@@ -34,6 +38,7 @@ public sealed class NotificationService : INotificationService
         _webPushService = webPushService;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _webPushOptions = webPushOptions?.Value ?? new WebPushOptions();
     }
 
     public async Task SendToEmployeesAsync(
@@ -248,8 +253,8 @@ public sealed class NotificationService : INotificationService
             }
         }
 
-        // Gửi Web Push bất đồng bộ cho các mã thông báo quan trọng (lỗi push không bao giờ làm hỏng nghiệp vụ)
-        if (_webPushService.ShouldSendPush(notification.NotificationCode))
+        // S12: Chỉ gọi IWebPushService khi WebPush:Enabled = true
+        if (_webPushOptions.Enabled && _webPushService.ShouldSendPush(notification.NotificationCode))
         {
             var deepLinkUrl = BuildDeepLinkUrl(notification.ProjectId, notification.BoardId, notification.TaskId);
             var tag = $"{notification.NotificationCode ?? notification.Type.ToString()}:{(notification.TaskId ?? notification.ProjectId ?? notification.Id):N}";

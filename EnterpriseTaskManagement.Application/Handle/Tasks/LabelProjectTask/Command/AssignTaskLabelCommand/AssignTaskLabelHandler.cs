@@ -2,7 +2,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.AssignTaskLabelCommand;
-using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -22,7 +21,6 @@ public sealed class AssignTaskLabelHandler
     private readonly ITaskLabelRepository _taskLabelRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
-    private readonly IPublisher _publisher;
 
     public AssignTaskLabelHandler(
         ITaskItemRepository taskRepository,
@@ -30,8 +28,7 @@ public sealed class AssignTaskLabelHandler
         ILabelRepository labelRepository,
         ITaskLabelRepository taskLabelRepository,
         IUnitOfWork unitOfWork,
-        ICurrentUser currentUser,
-        IPublisher publisher)
+        ICurrentUser currentUser)
     {
         _taskRepository = taskRepository;
         _activity = activity;
@@ -39,7 +36,6 @@ public sealed class AssignTaskLabelHandler
         _taskLabelRepository = taskLabelRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _publisher = publisher;
     }
 
     public async Task<Result<Guid>> Handle(

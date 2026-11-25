@@ -77,8 +77,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             request.Description,
             request.StartDate,
             request.EndDate,
-            request.Priority,
-            request.ManagerId);
+            request.Priority);
 
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
@@ -332,5 +331,4 @@ public sealed record UpdateProjectRequest(
     string Description,
     DateTime StartDate,
     DateTime? EndDate,
-    Domain.Enums.ProjectManagementEnum.ProjectPriority Priority,
-    Guid? ManagerId = null);
+    Domain.Enums.ProjectManagementEnum.ProjectPriority Priority);

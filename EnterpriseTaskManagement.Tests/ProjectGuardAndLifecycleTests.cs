@@ -188,45 +188,6 @@ public sealed class ProjectGuardAndLifecycleTests
     }
 
     [Fact]
-    public async Task UpdateProject_ChangingManagerId_AutomaticallyAddsNewManagerAsProjectMember()
-    {
-        var oldManagerId = Guid.NewGuid();
-        var newManagerId = Guid.NewGuid();
-        var project = CreateProject(ProjectStatus.Active, managerId: oldManagerId);
-
-        ProjectMember? addedMember = null;
-        var projectRepo = new Mock<IProjectRepository>();
-        projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
-        projectRepo.Setup(r => r.GetMemberAsync(project.Id, newManagerId, It.IsAny<CancellationToken>())).ReturnsAsync((ProjectMember?)null);
-        projectRepo.Setup(r => r.AddMemberAsync(It.IsAny<ProjectMember>(), It.IsAny<CancellationToken>()))
-            .Callback<ProjectMember, CancellationToken>((m, _) => addedMember = m)
-            .Returns(Task.CompletedTask);
-
-        var taskRepo = new Mock<ITaskItemRepository>();
-        taskRepo.Setup(r => r.CountTasksBeforeStartDateAsync(project.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
-        taskRepo.Setup(r => r.CountTasksExceedingEndDateAsync(project.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
-
-        var currentUser = new Mock<ICurrentUser>();
-        currentUser.Setup(u => u.UserId).Returns(oldManagerId);
-        currentUser.Setup(u => u.IsAdmin).Returns(true);
-
-        var handler = new UpdateProjectCommandHandler(
-            projectRepo.Object, taskRepo.Object, currentUser.Object,
-            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
-            new Mock<IUnitOfWork>().Object, new Mock<IPublisher>().Object);
-
-        var res = await handler.Handle(
-            new UpdateProjectCommand(project.Id, project.Name, project.Description, project.StartDate, project.EndDate, project.Priority, newManagerId),
-            CancellationToken.None);
-
-        Assert.True(res.IsSuccess);
-        Assert.Equal(newManagerId, project.ManagerId);
-        Assert.NotNull(addedMember);
-        Assert.Equal(ProjectMemberRole.ProjectManager, addedMember!.Role);
-        Assert.True(addedMember.IsActive);
-    }
-
-    [Fact]
     public async Task ChangeProjectStatus_Complete_BlocksWhenIncompleteTasks_AllowsWithForceAndAudit()
     {
         var managerId = Guid.NewGuid();

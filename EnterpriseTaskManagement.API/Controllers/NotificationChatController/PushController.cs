@@ -1,7 +1,9 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
@@ -20,19 +22,33 @@ public sealed class PushController : ApiController
 {
     private readonly IWebPushService _webPushService;
     private readonly ICurrentUser _currentUser;
+    private readonly WebPushOptions _webPushOptions;
 
     public PushController(
         IWebPushService webPushService,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IOptions<WebPushOptions>? webPushOptions = null)
     {
         _webPushService = webPushService;
         _currentUser = currentUser;
+        _webPushOptions = webPushOptions?.Value ?? new WebPushOptions();
     }
+
+    private IActionResult DisabledNotFound() => NotFound(new
+    {
+        isSuccess = false,
+        statusCode = StatusCodes.Status404NotFound,
+        code = "WebPush.Disabled",
+        message = "Tính năng Web Push hiện đang được tắt trên hệ thống."
+    });
 
     /// <summary>GET /api/push/public-key — Lấy VAPID Public Key (yêu cầu đăng nhập).</summary>
     [HttpGet("public-key")]
     public IActionResult GetPublicKey()
     {
+        if (!_webPushOptions.Enabled)
+            return DisabledNotFound();
+
         var publicKey = _webPushService.GetVapidPublicKey();
         return Ok(new
         {
@@ -45,6 +61,9 @@ public sealed class PushController : ApiController
     [HttpGet("status")]
     public async Task<IActionResult> GetStatus(CancellationToken cancellationToken)
     {
+        if (!_webPushOptions.Enabled)
+            return DisabledNotFound();
+
         if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
             return Unauthorized();
 
@@ -63,6 +82,9 @@ public sealed class PushController : ApiController
         [FromBody] PushSubscribeRequest request,
         CancellationToken cancellationToken)
     {
+        if (!_webPushOptions.Enabled)
+            return DisabledNotFound();
+
         if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
             return Unauthorized();
 
@@ -96,6 +118,9 @@ public sealed class PushController : ApiController
         [FromBody] PushUnsubscribeRequest? request,
         CancellationToken cancellationToken)
     {
+        if (!_webPushOptions.Enabled)
+            return DisabledNotFound();
+
         if (_currentUser.UserId is not Guid userId || userId == Guid.Empty)
             return Unauthorized();
 

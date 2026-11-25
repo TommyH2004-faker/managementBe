@@ -69,7 +69,7 @@ public sealed class PostgreSqlUniqueConstraintTests
             new Mock<ICurrentUser>().Object);
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ bảng PushSubscriptions để xóa sau")]
     public async Task PostgreSql_PushSubscriptions_UniqueEndpointIndex_BlocksDuplicateInsert_AndUpsertTransfersOwner()
     {
         var uniqueEndpoint = $"https://push.pg-test.local/ep/{Guid.NewGuid():N}";

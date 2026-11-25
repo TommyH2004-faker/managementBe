@@ -121,12 +121,10 @@ public sealed class NotificationsAndWebPushTests
     }
 
     [Fact]
-    public async Task BulkImportedEvent_SendsExactlyOneNotificationPerAssignee_AndOneToPm()
+    public async Task BulkImportedEvent_SendsSingleSummaryNotificationToPm_WhenActorIsNotPm()
     {
         var actorId = Guid.NewGuid();
         var pmId = Guid.NewGuid();
-        var dev1 = Guid.NewGuid();
-        var dev2 = Guid.NewGuid();
 
         var notifService = new Mock<INotificationService>();
         var handler = new TaskChangeNotificationHandler(
@@ -136,33 +134,30 @@ public sealed class NotificationsAndWebPushTests
             new Mock<IEmployeeProfileRepository>().Object,
             new Mock<ILogger<TaskChangeNotificationHandler>>().Object);
 
+        // S13: Import 7 cột chỉ gửi 1 thông báo tổng hợp TASK_IMPORTED cho PM (khi actor != PM)
         await handler.Handle(
-            new TasksBulkImportedEvent(
-                Guid.NewGuid(), Guid.NewGuid(), "Proj Alpha", actorId, pmId, 5,
-                new Dictionary<Guid, int> { [dev1] = 3, [dev2] = 2 }),
+            new TasksBulkImportedEvent(Guid.NewGuid(), Guid.NewGuid(), "Proj Alpha", actorId, pmId, 5),
             CancellationToken.None);
-
-        // dev1 nhận 1 thông báo (3 task), dev2 nhận 1 thông báo (2 task), pmId nhận 1 thông báo tổng hợp
-        notifService.Verify(s => s.SendToEmployeesAsync(
-            It.IsAny<string>(), It.Is<string>(c => c.Contains("3 công việc")),
-            NotificationType.Assignment, NotificationPriority.High, actorId,
-            It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { dev1 })),
-            null, null, null, It.IsAny<Guid?>(), It.IsAny<Guid?>(), "TASK_IMPORTED", It.IsAny<string?>(), true,
-            It.IsAny<CancellationToken>()), Times.Once);
-
-        notifService.Verify(s => s.SendToEmployeesAsync(
-            It.IsAny<string>(), It.Is<string>(c => c.Contains("2 công việc")),
-            NotificationType.Assignment, NotificationPriority.High, actorId,
-            It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { dev2 })),
-            null, null, null, It.IsAny<Guid?>(), It.IsAny<Guid?>(), "TASK_IMPORTED", It.IsAny<string?>(), true,
-            It.IsAny<CancellationToken>()), Times.Once);
 
         notifService.Verify(s => s.SendToEmployeesAsync(
             It.IsAny<string>(), It.Is<string>(c => c.Contains("5 công việc")),
             NotificationType.Task, NotificationPriority.Normal, actorId,
             It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { pmId })),
-            null, null, null, It.IsAny<Guid?>(), It.IsAny<Guid?>(), "TASK_IMPORTED", It.IsAny<string?>(), true,
+            null, null, null, It.IsAny<Guid?>(), It.IsAny<Guid?>(), "TASK_IMPORTED", null, true,
             It.IsAny<CancellationToken>()), Times.Once);
+
+        // Nếu PM tự import -> không gửi thừa
+        notifService.Invocations.Clear();
+        await handler.Handle(
+            new TasksBulkImportedEvent(Guid.NewGuid(), Guid.NewGuid(), "Proj Alpha", pmId, pmId, 3),
+            CancellationToken.None);
+
+        notifService.Verify(s => s.SendToEmployeesAsync(
+            It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<NotificationType>(), It.IsAny<NotificationPriority>(), It.IsAny<Guid>(),
+            It.IsAny<IEnumerable<Guid>>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -176,6 +171,53 @@ public sealed class NotificationsAndWebPushTests
     }
 
     [Fact]
+    public async Task WebPush_WhenDisabledByConfig_DoesNotCallPushService_AndPushEndpointsReturn404()
+    {
+        await using var db = CreateInMemoryDb();
+        var senderId = Guid.NewGuid();
+        var recipientId = Guid.NewGuid();
+
+        var notifRepo = new Mock<INotificationRepository>();
+        notifRepo.Setup(r => r.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Callback<Notification, CancellationToken>((n, _) => db.Notifications.Add(n))
+            .Returns(Task.CompletedTask);
+
+        var notifier = new Mock<INotificationNotifier>();
+        var webPush = new Mock<IWebPushService>();
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(() => db.SaveChangesAsync());
+
+        // S12: WebPushOptions mặc định Enabled = false
+        var service = new NotificationService(
+            db, notifRepo.Object, notifier.Object, webPush.Object, uow.Object,
+            new Mock<ILogger<NotificationService>>().Object,
+            Options.Create(new WebPushOptions { Enabled = false }));
+
+        await service.SendToUsersAsync(
+            "Phân công", "Bạn được giao task X", NotificationType.Assignment, NotificationPriority.High,
+            senderId, new[] { senderId, recipientId },
+            taskId: Guid.NewGuid(), projectId: Guid.NewGuid(), notificationCode: "TASK_ASSIGNED");
+
+        // In-App + SignalR vẫn hoạt động bình thường, loại trừ sender; KHÔNG gọi IWebPushService
+        var saved = await db.Notifications.Include(n => n.Recipients).SingleAsync();
+        Assert.Single(saved.Recipients);
+        Assert.Equal(recipientId, saved.Recipients.First().UserId);
+        notifier.Verify(n => n.NotificationReceivedAsync(recipientId, It.IsAny<Application.DTOs.NotificationItem>(), It.IsAny<CancellationToken>()), Times.Once);
+        webPush.Verify(w => w.ShouldSendPush(It.IsAny<string?>()), Times.Never);
+        webPush.Verify(w => w.SendPushPayloadAsync(It.IsAny<Guid>(), It.IsAny<WebPushPayload>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // /api/push/* trả 404 NotFound khi WebPush:Enabled = false
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(recipientId);
+        var pushController = new PushController(webPush.Object, currentUser.Object, Options.Create(new WebPushOptions { Enabled = false }));
+
+        Assert.IsType<NotFoundObjectResult>(pushController.GetPublicKey());
+        Assert.IsType<NotFoundObjectResult>(await pushController.GetStatus(CancellationToken.None));
+        Assert.IsType<NotFoundObjectResult>(await pushController.Subscribe(new PushSubscribeRequest("https://ep", "p", "a"), CancellationToken.None));
+        Assert.IsType<NotFoundObjectResult>(await pushController.Unsubscribe(new PushUnsubscribeRequest("https://ep"), CancellationToken.None));
+    }
+
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task WebPushService_Upsert_Deliver_DeactivateOn410_AndNeverThrowOnError()
     {
         await using var db = CreateInMemoryDb();
@@ -220,7 +262,7 @@ public sealed class NotificationsAndWebPushTests
         Assert.False(sub.IsActive);
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task NotificationService_PushException_DoesNotFailNotificationPersistence_AndExcludesSender()
     {
         await using var db = CreateInMemoryDb();
@@ -259,7 +301,7 @@ public sealed class NotificationsAndWebPushTests
         notifier.Verify(n => n.NotificationReceivedAsync(senderId, It.IsAny<Application.DTOs.NotificationItem>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task WebPushLifecycle_UserALogout_StopsReceivingPush_WhilePreservingSetting()
     {
         await using var db = CreateInMemoryDb();
@@ -299,7 +341,7 @@ public sealed class NotificationsAndWebPushTests
         Assert.True(settingA.PushNotificationEnabled);
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task WebPushLifecycle_UserBLogsInSameBrowser_OnlyUserBReceivesPush_AndSingleRecordOwnedByB()
     {
         await using var db = CreateInMemoryDb();
@@ -343,7 +385,7 @@ public sealed class NotificationsAndWebPushTests
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task WebPushLifecycle_TwoUsersSubscribeSameEndpointWithoutLogout_TransfersOwnershipToLatestUser()
     {
         await using var db = CreateInMemoryDb();
@@ -369,7 +411,7 @@ public sealed class NotificationsAndWebPushTests
         Assert.Equal(1, await service.CountActiveSubscriptionsAsync(userB));
     }
 
-    [Fact]
+    [Fact(Skip = "S12: Web Push đã tắt mặc định (WebPush:Enabled=false), giữ lại để dùng khi bật lại")]
     public async Task WebPushLifecycle_UnsubscribeAnotherUsersEndpoint_IsRejectedWith403Forbidden()
     {
         await using var db = CreateInMemoryDb();

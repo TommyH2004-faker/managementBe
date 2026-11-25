@@ -119,7 +119,6 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         var errors = new List<BulkImportErrorDto>();
         int successCount = 0;
         int totalRows = lines.Count - 1;
-        var assignedCountByUserId = new Dictionary<Guid, int>();
 
         var currentPosition = await _taskRepository.GetNextPositionAsync(targetColumn.Id, cancellationToken);
         var existingCountInColumn = await _taskRepository.CountTasksInColumnExcludingAsync(targetColumn.Id, null, cancellationToken);
@@ -129,13 +128,6 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         var existingTitlesInDb = await _taskRepository.GetTitlesByProjectIdAsync(project.Id, cancellationToken);
         var existingTitlesSet = new HashSet<string>(existingTitlesInDb.Select(t => t.Trim()), StringComparer.OrdinalIgnoreCase);
         var seenTitlesInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // Nạp bản đồ email thành viên dự án (hỗ trợ cột tùy chọn thứ 8: AssigneeEmail)
-        var members = await _projectRepository.GetMembersByProjectIdAsync(project.Id, cancellationToken);
-        var memberEmailToUserId = members
-            .Where(m => m.IsActive && m.User?.Email is not null && !string.IsNullOrWhiteSpace(m.User.Email.Value))
-            .GroupBy(m => m.User.Email.Value.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
 
         for (int i = 1; i < lines.Count; i++)
         {
@@ -224,30 +216,8 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             if (parts.Count > 6 && decimal.TryParse(parts[6].Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var eh) && eh >= 0)
                 estimateHour = eh;
 
-            // Cột tùy chọn thứ 8: AssigneeEmail (phân tách bằng | nếu nhiều người)
-            var rowAssigneeIds = new List<Guid>();
-            if (parts.Count > 7 && !string.IsNullOrWhiteSpace(parts[7]))
-            {
-                var emails = parts[7].Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                var invalidEmail = false;
-                foreach (var email in emails)
-                {
-                    if (memberEmailToUserId.TryGetValue(email, out var userId))
-                    {
-                        rowAssigneeIds.Add(userId);
-                    }
-                    else
-                    {
-                        errors.Add(new BulkImportErrorDto(rowNumber, title, $"Email '{email}' không thuộc thành viên hợp lệ của dự án.", "Task.InvalidAssignee"));
-                        invalidEmail = true;
-                        break;
-                    }
-                }
-                if (invalidEmail)
-                    continue;
-            }
-
-            // Kiểm tra WIP Limit cộng dồn SAU khi dòng đã vượt qua kiểm tra tiêu đề, trùng, ngày, lịch và người thực hiện
+            // S13: Import 7 cột, chỉ tạo task chưa giao (không đọc cột thứ 8 AssigneeEmails)
+            // Kiểm tra WIP Limit cộng dồn SAU khi dòng đã vượt qua kiểm tra tiêu đề, trùng, parse ngày và TaskScheduleValidator
             var wipCheck = _wipLimitChecker.EnsureWithinLimit(targetColumn, runningCountInColumn + 1);
             if (wipCheck.IsFailure)
             {
@@ -279,12 +249,6 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             if (storyPoint > 0) task.SetStoryPoint(storyPoint);
             if (estimateHour > 0) task.Estimate(estimateHour);
 
-            foreach (var assigneeId in rowAssigneeIds.Distinct())
-            {
-                task.AddAssignee(assigneeId, currentUserId.Value);
-                assignedCountByUserId[assigneeId] = assignedCountByUserId.GetValueOrDefault(assigneeId) + 1;
-            }
-
             await _taskRepository.AddAsync(task, cancellationToken);
             seenTitlesInFile.Add(title);
             runningCountInColumn++;
@@ -308,7 +272,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                 $"Đã import thành công {successCount} công việc vào dự án",
                 cancellationToken: cancellationToken);
 
-            // Bắn thông báo gộp TASK_IMPORTED (1 thông báo/assignee + 1 cho PM nếu khác actor)
+            // Bắn 1 thông báo tổng hợp TASK_IMPORTED cho PM (nếu người import khác PM)
             await _publisher.Publish(
                 new TasksBulkImportedEvent(
                     project.Id,
@@ -316,8 +280,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
                     project.Name,
                     currentUserId.Value,
                     project.ManagerId,
-                    successCount,
-                    assignedCountByUserId),
+                    successCount),
                 cancellationToken);
         }
 

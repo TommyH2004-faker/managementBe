@@ -111,11 +111,10 @@ public sealed class UpdateProjectCommandHandler
             project.Description,
             project.StartDate,
             project.EndDate,
-            project.Priority,
-            project.ManagerId
+            project.Priority
         };
 
-        // 2. Thực hiện nghiệp vụ cập nhật.
+        // 2. Thực hiện nghiệp vụ cập nhật (S14: không đổi ManagerId trong UpdateProject).
         var updateResult = project.UpdateInformation(
             request.Name,
             request.Description,
@@ -128,29 +127,6 @@ public sealed class UpdateProjectCommandHandler
             return updateResult;
         }
 
-        // 2.1. Đổi Quản lý dự án (nếu được truyền vào) và tự động đảm bảo PM mới là ProjectMember (Role = ProjectManager)
-        if (request.ManagerId.HasValue && request.ManagerId.Value != Guid.Empty && request.ManagerId.Value != project.ManagerId)
-        {
-            var changeMgrResult = project.ChangeManager(request.ManagerId.Value);
-            if (changeMgrResult.IsFailure)
-                return changeMgrResult;
-
-            var existingNewPmMember = await _projectRepository.GetMemberAsync(project.Id, request.ManagerId.Value, cancellationToken);
-            if (existingNewPmMember is not null)
-            {
-                if (!existingNewPmMember.IsActive)
-                    existingNewPmMember.Restore();
-                existingNewPmMember.ChangeRole(ProjectMemberRole.ProjectManager);
-            }
-            else
-            {
-                var newMemberResult = ProjectMember.Create(project.Id, request.ManagerId.Value, ProjectMemberRole.ProjectManager);
-                if (newMemberResult.IsFailure)
-                    return Result.Failure(newMemberResult.Error);
-                await _projectRepository.AddMemberAsync(newMemberResult.Value!, cancellationToken);
-            }
-        }
-
         // 3. Capture dữ liệu thực tế sau khi cập nhật.
         var newValues = new
         {
@@ -158,8 +134,7 @@ public sealed class UpdateProjectCommandHandler
             project.Description,
             project.StartDate,
             project.EndDate,
-            project.Priority,
-            project.ManagerId
+            project.Priority
         };
 
         // 4. Audit: ghi nhận chi tiết thay đổi dữ liệu.
@@ -196,8 +171,6 @@ public sealed class UpdateProjectCommandHandler
                 fieldChanges.Add(new FieldChange("Ngày kết thúc", NotificationTimeFormatter.FormatDate(oldValues.EndDate, tz), NotificationTimeFormatter.FormatDate(project.EndDate, tz)));
             if (oldValues.Priority != project.Priority)
                 fieldChanges.Add(new FieldChange("Độ ưu tiên", oldValues.Priority.ToString(), project.Priority.ToString()));
-            if (oldValues.ManagerId != project.ManagerId)
-                fieldChanges.Add(new FieldChange("Quản lý dự án", oldValues.ManagerId.ToString(), project.ManagerId.ToString()));
 
             if (fieldChanges.Count > 0)
             {

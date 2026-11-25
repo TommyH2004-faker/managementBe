@@ -1,7 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.RemoveTaskLabelCommand;
-using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -20,7 +19,6 @@ public sealed class RemoveTaskLabelHandler
     private readonly ITaskItemRepository _taskRepository;
     private readonly ILabelRepository _labelRepository;
     private readonly ICurrentUser _currentUser;
-    private readonly IPublisher _publisher;
 
     public RemoveTaskLabelHandler(
         ITaskLabelRepository repository,
@@ -28,8 +26,7 @@ public sealed class RemoveTaskLabelHandler
         IUnitOfWork unitOfWork,
         ITaskItemRepository taskRepository,
         ILabelRepository labelRepository,
-        ICurrentUser currentUser,
-        IPublisher publisher)
+        ICurrentUser currentUser)
     {
         _repository = repository;
         _activity = activity;
@@ -37,7 +34,6 @@ public sealed class RemoveTaskLabelHandler
         _taskRepository = taskRepository;
         _labelRepository = labelRepository;
         _currentUser = currentUser;
-        _publisher = publisher;
     }
 
     public async Task<Result> Handle(

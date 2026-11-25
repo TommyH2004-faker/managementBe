@@ -1,7 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
-using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -24,7 +23,6 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IPublisher _publisher;
 
     public RemoveTaskDependencyCommandHandler(
         ITaskDependencyRepository dependencyRepository,
@@ -34,8 +32,7 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork,
-        IPublisher publisher)
+        IUnitOfWork unitOfWork)
     {
         _dependencyRepository = dependencyRepository;
         _taskItemRepository = taskItemRepository;
@@ -45,7 +42,6 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
-        _publisher = publisher;
     }
 
     public async Task<Result> Handle(RemoveTaskDependencyCommand request, CancellationToken cancellationToken)
@@ -74,7 +70,6 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
         if (memberCheck.IsFailure)
             return memberCheck;
 
-        var predecessor = await _taskItemRepository.GetByIdAsync(dependency.PredecessorTaskId, cancellationToken);
         await _dependencyRepository.DeleteAsync(dependency, cancellationToken);
 
         await _audit.RecordAsync(

@@ -72,29 +72,9 @@ public sealed class TaskChangeNotificationHandler :
             if (notification.TotalImportedCount <= 0)
                 return;
 
-            // 1. Gửi đúng MỘT thông báo gộp cho từng Assignee được gán trong batch import
-            foreach (var (assigneeUserId, count) in notification.AssignedTaskCountByUserId)
-            {
-                if (assigneeUserId == Guid.Empty || assigneeUserId == notification.ActorUserId || count <= 0)
-                    continue;
-
-                await _notifications.SendToEmployeesAsync(
-                    "Phân công công việc từ Import",
-                    $"Bạn được giao {count} công việc mới từ import trong dự án '{notification.ProjectName}'.",
-                    NotificationType.Assignment,
-                    NotificationPriority.High,
-                    notification.ActorUserId,
-                    new[] { assigneeUserId },
-                    projectId: notification.ProjectId,
-                    boardId: notification.BoardId,
-                    notificationCode: "TASK_IMPORTED",
-                    cancellationToken: cancellationToken);
-            }
-
-            // 2. Gửi một thông báo tổng hợp cho PM nếu người import khác PM
+            // S13: Import 7 cột chỉ tạo task chưa giao; gửi đúng 1 thông báo tổng hợp cho PM nếu người import khác PM
             if (notification.ProjectManagerId != Guid.Empty &&
-                notification.ProjectManagerId != notification.ActorUserId &&
-                !notification.AssignedTaskCountByUserId.ContainsKey(notification.ProjectManagerId))
+                notification.ProjectManagerId != notification.ActorUserId)
             {
                 await _notifications.SendToEmployeesAsync(
                     "Import công việc hàng loạt",

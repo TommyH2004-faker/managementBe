@@ -1,6 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
-using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Application.Storages;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -21,7 +20,6 @@ public sealed class DeleteAttachmentHandler
     private readonly ILogger<DeleteAttachmentHandler> _logger;
     private readonly ITaskItemRepository _taskRepository;
     private readonly ICurrentUser _currentUser;
-    private readonly IPublisher _publisher;
 
     public DeleteAttachmentHandler(
         ITaskAttachmentRepository repository,
@@ -30,8 +28,7 @@ public sealed class DeleteAttachmentHandler
         IUnitOfWork unitOfWork,
         ILogger<DeleteAttachmentHandler> logger,
         ITaskItemRepository taskRepository,
-        ICurrentUser currentUser,
-        IPublisher publisher)
+        ICurrentUser currentUser)
     {
         _repository = repository;
         _fileStorage = fileStorage;
@@ -40,7 +37,6 @@ public sealed class DeleteAttachmentHandler
         _logger = logger;
         _taskRepository = taskRepository;
         _currentUser = currentUser;
-        _publisher = publisher;
     }
 
     public async Task<Result> Handle(

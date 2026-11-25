@@ -53,5 +53,4 @@ public sealed record TasksBulkImportedEvent(
     string ProjectName,
     Guid ActorUserId,
     Guid ProjectManagerId,
-    int TotalImportedCount,
-    IReadOnlyDictionary<Guid, int> AssignedTaskCountByUserId) : INotification;
+    int TotalImportedCount) : INotification;

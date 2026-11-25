@@ -1,6 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
-using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
@@ -18,7 +17,6 @@ public sealed class CreateChecklistHandler
     private readonly IActivityTrail _activityTrail;
     private readonly ITaskItemRepository _taskRepository;
     private readonly ICurrentUser _currentUser;
-    private readonly IPublisher _publisher;
 
     public CreateChecklistHandler(
         IChecklistRepository checklistRepository,
@@ -26,8 +24,7 @@ public sealed class CreateChecklistHandler
         IAuditTrail auditTrail,
         IActivityTrail activityTrail,
         ITaskItemRepository taskRepository,
-        ICurrentUser currentUser,
-        IPublisher publisher)
+        ICurrentUser currentUser)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
@@ -35,7 +32,6 @@ public sealed class CreateChecklistHandler
         _activityTrail = activityTrail;
         _taskRepository = taskRepository;
         _currentUser = currentUser;
-        _publisher = publisher;
     }
 
     public async Task<Result<Guid>> Handle(

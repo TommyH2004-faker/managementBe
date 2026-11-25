@@ -4,6 +4,9 @@ public sealed class WebPushOptions
 {
     public const string SectionName = "WebPush";
 
+    /// <summary>Công tắc bật/tắt Web Push toàn hệ thống (S12: mặc định false).</summary>
+    public bool Enabled { get; set; } = false;
+
     /// <summary>VAPID Public Key (Base64URL). Đọc từ cấu hình/secret, không hard-code.</summary>
     public string PublicKey { get; set; } = string.Empty;
 
@@ -32,6 +35,7 @@ public sealed class WebPushOptions
     };
 
     public bool IsConfigured =>
+        Enabled &&
         !string.IsNullOrWhiteSpace(PublicKey) &&
         !string.IsNullOrWhiteSpace(PrivateKey) &&
         !string.IsNullOrWhiteSpace(Subject);
