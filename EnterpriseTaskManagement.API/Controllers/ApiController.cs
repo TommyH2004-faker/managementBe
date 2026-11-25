@@ -8,7 +8,10 @@ namespace EnterpriseTaskManagement.API.Controllers;
 [ApiController]
 public abstract class ApiController : ControllerBase
 {
-    protected IActionResult HandleResult<T>(Result<T> result)
+    protected IActionResult HandleResult<T>(
+        Result<T> result,
+        string message = "Thao tác thành công",
+        IReadOnlyList<string>? warnings = null)
     {
         if (result.IsSuccess)
         {
@@ -16,9 +19,10 @@ public abstract class ApiController : ControllerBase
             {
                 isSuccess = true,
                 statusCode = StatusCodes.Status200OK,
-                message = "Success",
+                message,
                 traceId = HttpContext.TraceIdentifier,
                 data = result.Value,
+                warnings = warnings ?? Array.Empty<string>(),
                 errors = Array.Empty<string>()
             });
         }
@@ -26,7 +30,10 @@ public abstract class ApiController : ControllerBase
         return HandleFailure(result.Error);
     }
 
-    protected IActionResult HandleResult(Result result)
+    protected IActionResult HandleResult(
+        Result result,
+        string message = "Thao tác thành công",
+        IReadOnlyList<string>? warnings = null)
     {
         if (result.IsSuccess)
         {
@@ -34,8 +41,9 @@ public abstract class ApiController : ControllerBase
             {
                 isSuccess = true,
                 statusCode = StatusCodes.Status200OK,
-                message = "Success",
+                message,
                 traceId = HttpContext.TraceIdentifier,
+                warnings = warnings ?? Array.Empty<string>(),
                 errors = Array.Empty<string>()
             });
         }

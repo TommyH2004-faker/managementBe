@@ -96,18 +96,28 @@ public sealed class ProjectGuardAndLifecycleTests
     }
 
     [Fact]
-    public void ProjectGuard_ActiveAndExpired_BlocksCreateImport_AllowsMoveAndExtend()
+    public void ProjectGuard_ActiveAndExpired_AllowsCreateImportWithWarning_AndClosedMessageGuidesAdminReopen()
     {
-        var project = CreateProject(ProjectStatus.Active, DateTime.UtcNow.AddDays(-20), DateTime.UtcNow.AddDays(-2));
+        var expiredProject = CreateProject(ProjectStatus.Active, DateTime.UtcNow.AddDays(-20), DateTime.UtcNow.AddDays(-2));
 
-        var createResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, true);
-        var moveResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, false);
-        var extendResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.UpdateProject, true);
+        // S5: Active quá hạn vẫn cho phép Create/Import kèm cảnh báo
+        var createResult = ProjectGuard.EnsureAllowed(expiredProject, ProjectOperation.CreateOrImportTask, true);
+        var warnings = ProjectGuard.GetWarnings(expiredProject, ProjectOperation.CreateOrImportTask);
+        var moveResult = ProjectGuard.EnsureAllowed(expiredProject, ProjectOperation.MoveTask, false);
+        var extendResult = ProjectGuard.EnsureAllowed(expiredProject, ProjectOperation.UpdateProject, true);
 
-        Assert.True(createResult.IsFailure);
-        Assert.Equal("Task.ProjectExpired", createResult.Error.Code);
+        Assert.True(createResult.IsSuccess);
+        Assert.NotEmpty(warnings);
+        Assert.Contains("quá hạn", warnings[0], StringComparison.OrdinalIgnoreCase);
         Assert.True(moveResult.IsSuccess);
         Assert.True(extendResult.IsSuccess);
+
+        // S6: Completed / Cancelled chặn Admin kèm hướng dẫn Mở lại (Reopen)
+        var completedProject = CreateProject(ProjectStatus.Completed);
+        var completedCheck = ProjectGuard.EnsureAllowed(completedProject, ProjectOperation.UpdateProject, isAdminOrManager: true);
+        Assert.True(completedCheck.IsFailure);
+        Assert.Equal("Project.ClosedBlocked", completedCheck.Error.Code);
+        Assert.Contains("Admin vui lòng Mở lại", completedCheck.Error.Description);
     }
 
     [Fact]

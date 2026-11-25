@@ -15,13 +15,17 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.Dependency.AddTaskDependency;
 
+public sealed record AddTaskDependencyResult(
+    Guid Id,
+    IReadOnlyList<string> Warnings);
+
 public sealed record AddTaskDependencyCommand(
     Guid PredecessorTaskId,
     Guid SuccessorTaskId,
     DependencyType DependencyType
-) : IRequest<Result<Guid>>;
+) : IRequest<Result<AddTaskDependencyResult>>;
 
-public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDependencyCommand, Result<Guid>>
+public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDependencyCommand, Result<AddTaskDependencyResult>>
 {
     private readonly ITaskDependencyRepository _dependencyRepository;
     private readonly ITaskItemRepository _taskItemRepository;
@@ -58,48 +62,49 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         _publisher = publisher;
     }
 
-    public async Task<Result<Guid>> Handle(AddTaskDependencyCommand request, CancellationToken cancellationToken)
+    public async Task<Result<AddTaskDependencyResult>> Handle(AddTaskDependencyCommand request, CancellationToken cancellationToken)
     {
         var currentUserId = _currentUser.UserId;
         if (!currentUserId.HasValue || currentUserId.Value == Guid.Empty)
-            return Result.Failure<Guid>(CommonErrors.Unauthorized);
+            return Result.Failure<AddTaskDependencyResult>(CommonErrors.Unauthorized);
 
         if (request.PredecessorTaskId == request.SuccessorTaskId)
-            return Result.Failure<Guid>(new Error("Dependency.Self", "Không thể tạo quan hệ phụ thuộc lên chính công việc này.", ErrorType.Validation));
+            return Result.Failure<AddTaskDependencyResult>(new Error("Dependency.Self", "Không thể tạo quan hệ phụ thuộc lên chính công việc này.", ErrorType.Validation));
 
         var predecessor = await _taskItemRepository.GetByIdAsync(request.PredecessorTaskId, cancellationToken);
         var successor = await _taskItemRepository.GetByIdAsync(request.SuccessorTaskId, cancellationToken);
 
         if (predecessor is null || predecessor.IsDeleted || successor is null || successor.IsDeleted)
-            return Result.Failure<Guid>(CommonErrors.NotFound);
+            return Result.Failure<AddTaskDependencyResult>(CommonErrors.NotFound);
 
         if (predecessor.ProjectId != successor.ProjectId)
-            return Result.Failure<Guid>(new Error("Dependency.DifferentProjects", "Hai công việc phụ thuộc phải cùng thuộc một dự án.", ErrorType.Validation));
+            return Result.Failure<AddTaskDependencyResult>(new Error("Dependency.DifferentProjects", "Hai công việc phụ thuộc phải cùng thuộc một dự án.", ErrorType.Validation));
 
         var project = await _projectRepository.GetByIdAsync(predecessor.ProjectId, cancellationToken);
         if (project is null || project.IsDeleted)
-            return Result.Failure<Guid>(ProjectErrors.ProjectNotFound);
+            return Result.Failure<AddTaskDependencyResult>(ProjectErrors.ProjectNotFound);
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, _currentUser.IsAdmin || project.ManagerId == currentUserId.Value);
         if (guardResult.IsFailure)
-            return Result.Failure<Guid>(guardResult.Error);
+            return Result.Failure<AddTaskDependencyResult>(guardResult.Error);
 
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(predecessor.ProjectId, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)
-            return Result.Failure<Guid>(memberCheck.Error);
-
-        // Kiểm tra ràng buộc ngày Finish-to-Start: Predecessor.DueDate <= Successor.StartDate
-        var dateCheck = _scheduleValidator.ValidateDependencyDates(predecessor, successor);
-        if (dateCheck.IsFailure)
-            return Result.Failure<Guid>(dateCheck.Error);
+            return Result.Failure<AddTaskDependencyResult>(memberCheck.Error);
 
         var exists = await _dependencyRepository.ExistsAsync(request.PredecessorTaskId, request.SuccessorTaskId, cancellationToken);
         if (exists)
-            return Result.Failure<Guid>(new Error("Dependency.AlreadyExists", "Mối quan hệ phụ thuộc giữa hai công việc này đã tồn tại.", ErrorType.Validation));
+            return Result.Failure<AddTaskDependencyResult>(new Error("Dependency.AlreadyExists", "Mối quan hệ phụ thuộc giữa hai công việc này đã tồn tại.", ErrorType.Validation));
 
         var hasCycle = await _dependencyRepository.HasCycleAsync(request.PredecessorTaskId, request.SuccessorTaskId, cancellationToken);
         if (hasCycle)
-            return Result.Failure<Guid>(new Error("Dependency.Circular", "Không thể tạo quan hệ phụ thuộc vì sẽ gây ra vòng lặp vô tận (Circular Dependency).", ErrorType.Validation));
+            return Result.Failure<AddTaskDependencyResult>(new Error("Dependency.Circular", "Không thể tạo quan hệ phụ thuộc vì sẽ gây ra vòng lặp vô tận (Circular Dependency).", ErrorType.Validation));
+
+        // Kiểm tra lệch ngày Finish-to-Start: CHỈ CẢNH BÁO (không chặn)
+        var warnings = new List<string>();
+        var dateWarning = _scheduleValidator.CheckDependencyDateWarning(predecessor, successor);
+        if (!string.IsNullOrWhiteSpace(dateWarning))
+            warnings.Add(dateWarning);
 
         var depResult = TaskDependency.Create(
             request.PredecessorTaskId,
@@ -108,7 +113,7 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
             currentUserId.Value);
 
         if (depResult.IsFailure)
-            return Result.Failure<Guid>(depResult.Error);
+            return Result.Failure<AddTaskDependencyResult>(depResult.Error);
 
         var dependency = depResult.Value;
         await _dependencyRepository.AddAsync(dependency, cancellationToken);
@@ -141,6 +146,6 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
                 Removed: false),
             cancellationToken);
 
-        return Result.Success(dependency.Id);
+        return Result.Success(new AddTaskDependencyResult(dependency.Id, warnings));
     }
 }

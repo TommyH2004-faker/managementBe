@@ -79,6 +79,8 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         if (guardResult.IsFailure)
             return Result.Failure<BulkImportResultDto>(guardResult.Error);
 
+        var projectWarnings = ProjectGuard.GetWarnings(project, ProjectOperation.CreateOrImportTask);
+
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(project.Id, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)
             return Result.Failure<BulkImportResultDto>(memberCheck.Error);
@@ -323,7 +325,8 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             totalRows,
             successCount,
             errors.Count,
-            errors));
+            errors,
+            projectWarnings));
     }
 
     private static List<string> ParseCsvLine(string line)

@@ -46,7 +46,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
             request,
             cancellationToken);
 
-        return HandleResult(result);
+        return HandleResult(result, warnings: result.IsSuccess ? result.Value.Warnings : null);
     }
     [HttpPut("tasks/{taskId:guid}")]
     [Authorize(Policy = PermissionConstants.Task.Update)]
@@ -67,7 +67,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
             command,
             cancellationToken);
 
-        return HandleResult(result);
+        return HandleResult(result, warnings: result.IsSuccess ? result.Value.Warnings : null);
     }
     public sealed record UpdateTaskRequest(
         string Title,
@@ -223,7 +223,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         using var stream = file.OpenReadStream();
         var command = new BulkImportTasksCommand(projectId, stream);
         var result = await mediator.Send(command, cancellationToken);
-        return HandleResult(result);
+        return HandleResult(result, warnings: result.IsSuccess ? result.Value.Warnings : null);
     }
 
     [HttpGet("projects/{projectId:guid}/tasks/import/template")]

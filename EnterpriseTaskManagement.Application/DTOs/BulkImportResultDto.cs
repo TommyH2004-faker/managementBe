@@ -10,5 +10,6 @@ public sealed record BulkImportResultDto(
     int TotalRows,
     int SuccessCount,
     int FailedCount,
-    IReadOnlyList<BulkImportErrorDto> Errors
+    IReadOnlyList<BulkImportErrorDto> Errors,
+    IReadOnlyList<string>? Warnings = null
 );

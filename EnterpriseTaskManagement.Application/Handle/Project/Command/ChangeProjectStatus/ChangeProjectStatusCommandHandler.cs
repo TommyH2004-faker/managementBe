@@ -83,7 +83,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
             {
                 return Result.Failure(new Error(
                     "Project.IncompleteTasksExist",
-                    $"Không thể hoàn thành dự án vì còn {incompleteTasksOnComplete} công việc chưa hoàn thành. Vui lòng hoàn tất toàn bộ công việc hoặc gửi xác nhận bắt buộc hoàn thành (force = true).",
+                    $"Còn {incompleteTasksOnComplete} công việc chưa hoàn thành trong dự án. Vui lòng hoàn tất toàn bộ công việc hoặc xác nhận vẫn hoàn thành dự án.",
                     ErrorType.Validation));
             }
         }

@@ -5,6 +5,10 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 
+public sealed record UpdateTaskResult(
+    Guid TaskId,
+    IReadOnlyList<string> Warnings);
+
 [AuthorizePermission(PermissionConstants.Task.Update)]
 public sealed record UpdateTaskCommand(
     Guid TaskId,
@@ -13,4 +17,4 @@ public sealed record UpdateTaskCommand(
     TaskPriority Priority,
     DateTime? StartDate,
     DateTime? DueDate
-) : IRequest<Result>;
+) : IRequest<Result<UpdateTaskResult>>;

@@ -57,7 +57,8 @@ public sealed class MoveTaskAndApprovalGateTests
         TaskItem? predTask = null,
         IReadOnlyList<TaskItem>? subtasks = null,
         Mock<IActivityTrail>? activityMock = null,
-        Mock<IPublisher>? publisherMock = null)
+        Mock<IPublisher>? publisherMock = null,
+        TaskRulesOptions? taskRules = null)
     {
         var taskRepo = new Mock<ITaskItemRepository>();
         taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
@@ -108,7 +109,7 @@ public sealed class MoveTaskAndApprovalGateTests
             new Mock<IUnitOfWork>().Object,
             currentUser.Object,
             (publisherMock ?? new Mock<IPublisher>()).Object,
-            Options.Create(new TaskRulesOptions { BlockStartWhenPredecessorUnfinished = true }));
+            Options.Create(taskRules ?? new TaskRulesOptions()));
     }
 
     [Theory]
@@ -195,19 +196,37 @@ public sealed class MoveTaskAndApprovalGateTests
     }
 
     [Fact]
-    public async Task MoveTask_ToInProgress_WhenPredecessorUnfinished_IsBlocked()
+    public async Task MoveTask_DefaultConfig_AllowsInProgressWhenPredecessorUnfinished_AndBlocksDone()
     {
         var managerId = Guid.NewGuid();
-        var (project, board, todoCol, inProgCol, _, _) = SetupBoard(managerId);
+        var (project, board, todoCol, inProgCol, reviewCol, doneCol) = SetupBoard(managerId);
         var pred = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.InProgress, managerId);
         var succ = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
         var dep = TaskDependency.Create(pred.Id, succ.Id, DependencyType.FinishToStart, managerId).Value!;
 
-        var handler = BuildHandler(project, succ, inProgCol, managerId, isAdmin: false, predecessors: new[] { dep }, predTask: pred);
-        var result = await handler.Handle(new MoveTaskCommand(succ.Id, inProgCol.Id, 0), CancellationToken.None);
+        // S1: Mặc định BlockStartWhenPredecessorUnfinished = false -> kéo sang InProgress được phép
+        var toInProgressHandler = BuildHandler(project, succ, inProgCol, managerId, isAdmin: false, predecessors: new[] { dep }, predTask: pred);
+        var toInProgressResult = await toInProgressHandler.Handle(new MoveTaskCommand(succ.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(toInProgressResult.IsSuccess);
 
-        Assert.True(result.IsFailure);
-        Assert.Equal("Task.PredecessorIncomplete", result.Error.Code);
+        // Kéo sang Done khi tiền nhiệm chưa Done VẪN bị chặn
+        var succInReview = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId);
+        var dep2 = TaskDependency.Create(pred.Id, succInReview.Id, DependencyType.FinishToStart, managerId).Value!;
+        var toDoneHandler = BuildHandler(project, succInReview, doneCol, managerId, isAdmin: true, predecessors: new[] { dep2 }, predTask: pred);
+        var toDoneResult = await toDoneHandler.Handle(new MoveTaskCommand(succInReview.Id, doneCol.Id, 0), CancellationToken.None);
+        Assert.True(toDoneResult.IsFailure);
+        Assert.Equal("Task.PredecessorIncomplete", toDoneResult.Error.Code);
+
+        // Công tắc cấu hình BlockStartWhenPredecessorUnfinished = true vẫn hoạt động khi bật lên
+        var strictSucc = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId);
+        var strictDep = TaskDependency.Create(pred.Id, strictSucc.Id, DependencyType.FinishToStart, managerId).Value!;
+        var strictHandler = BuildHandler(
+            project, strictSucc, inProgCol, managerId, isAdmin: false,
+            predecessors: new[] { strictDep }, predTask: pred,
+            taskRules: new TaskRulesOptions { BlockStartWhenPredecessorUnfinished = true });
+        var strictRes = await strictHandler.Handle(new MoveTaskCommand(strictSucc.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(strictRes.IsFailure);
+        Assert.Equal("Task.PredecessorIncomplete", strictRes.Error.Code);
     }
 
     [Fact]

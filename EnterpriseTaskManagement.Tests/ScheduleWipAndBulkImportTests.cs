@@ -33,7 +33,7 @@ public sealed class ScheduleWipAndBulkImportTests
     }
 
     [Fact]
-    public async Task TaskScheduleValidator_BlocksTaskBeforeProjectStart_DependencyConflict_AndSubtaskExceedingParent()
+    public async Task TaskScheduleValidator_BlocksProjectBound_AllowsSubtaskDateFreedom_AndWarnsOnDependencyConflict()
     {
         var start = DateTime.UtcNow.Date;
         var end = start.AddDays(30);
@@ -45,6 +45,7 @@ public sealed class ScheduleWipAndBulkImportTests
         var parentTask = TaskItem.Create(project.Id, boardId, colId, "Parent", "", TaskType.Task, TaskPriority.Medium, reporterId, start.AddDays(1), start.AddDays(10)).Value!;
         var predTask = TaskItem.Create(project.Id, boardId, colId, "Pred", "", TaskType.Task, TaskPriority.Medium, reporterId, start.AddDays(1), start.AddDays(15)).Value!;
         var succTask = TaskItem.Create(project.Id, boardId, colId, "Succ", "", TaskType.Task, TaskPriority.Medium, reporterId, start.AddDays(12), start.AddDays(20)).Value!;
+        var dep = TaskDependency.Create(predTask.Id, succTask.Id, DependencyType.FinishToStart, reporterId).Value!;
 
         var taskRepo = new Mock<ITaskItemRepository>();
         taskRepo.Setup(r => r.GetByIdAsync(parentTask.Id, It.IsAny<CancellationToken>())).ReturnsAsync(parentTask);
@@ -52,25 +53,82 @@ public sealed class ScheduleWipAndBulkImportTests
         taskRepo.Setup(r => r.GetSubtasksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskItem>());
 
         var depRepo = new Mock<ITaskDependencyRepository>();
-        depRepo.Setup(r => r.GetPredecessorsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskDependency>());
+        depRepo.Setup(r => r.GetPredecessorsAsync(succTask.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { dep });
+        depRepo.Setup(r => r.GetPredecessorsAsync(It.Is<Guid>(id => id != succTask.Id), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskDependency>());
         depRepo.Setup(r => r.GetSuccessorsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskDependency>());
 
         var validator = new TaskScheduleValidator(taskRepo.Object, depRepo.Object);
 
-        // 1. Task StartDate trước Project.StartDate
+        // 1. Task StartDate trước Project.StartDate vẫn bị chặn
         var beforeProj = await validator.ValidateTaskScheduleAsync(project, start.AddDays(-1), start.AddDays(5), true);
         Assert.True(beforeProj.IsFailure);
         Assert.Equal("Task.StartDateBeforeProject", beforeProj.Error.Code);
 
-        // 2. Subtask có DueDate sau DueDate cha
+        // 2. S3: Subtask có DueDate sau DueDate cha được cho phép (không chặn ngày cha-con)
         var subtaskLate = await validator.ValidateTaskScheduleAsync(project, start.AddDays(2), start.AddDays(12), true, parentTaskId: parentTask.Id);
-        Assert.True(subtaskLate.IsFailure);
-        Assert.Equal("Task.SubtaskExceedsParentDueDate", subtaskLate.Error.Code);
+        Assert.True(subtaskLate.IsSuccess);
 
-        // 3. Dependency Finish-to-Start sai ngày (Pred.DueDate 15 > Succ.StartDate 12)
-        var depDateRes = validator.ValidateDependencyDates(predTask, succTask);
-        Assert.True(depDateRes.IsFailure);
-        Assert.Equal("Dependency.InvalidSchedule", depDateRes.Error.Code);
+        // 3. S2: Dependency Finish-to-Start lệch ngày (Pred.DueDate 15 > Succ.StartDate 12) chỉ cảnh báo, không chặn
+        var depWarning = validator.CheckDependencyDateWarning(predTask, succTask);
+        Assert.False(string.IsNullOrWhiteSpace(depWarning));
+
+        var updateWithDepConflict = await validator.ValidateTaskScheduleAsync(project, start.AddDays(12), start.AddDays(20), false, currentTaskId: succTask.Id);
+        Assert.True(updateWithDepConflict.IsSuccess);
+        Assert.NotEmpty(updateWithDepConflict.Value);
+    }
+
+    [Fact]
+    public async Task CreateTask_OnExpiredActiveProject_SucceedsWithWarning_AndStillBlocksDueDateAfterProjectEnd()
+    {
+        var managerId = Guid.NewGuid();
+        var start = DateTime.UtcNow.Date.AddDays(-20);
+        var expiredEnd = DateTime.UtcNow.Date.AddDays(-1);
+        var project = CreateActiveProject(start, expiredEnd, managerId);
+        var board = KanbanBoard.Create(project.Id, "Main", "").Value!;
+        var todoCol = KanbanColumn.Create(board.Id, "Todo", ColumnType.Todo, 0).Value!;
+
+        var projectRepo = new Mock<IProjectRepository>();
+        projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var boardRepo = new Mock<IKanbanBoardRepository>();
+        boardRepo.Setup(r => r.ExistsInProjectAsync(board.Id, project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(r => r.GetByIdAsync(todoCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(todoCol);
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.CountTasksInColumnExcludingAsync(todoCol.Id, null, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        taskRepo.Setup(r => r.GetNextPositionAsync(todoCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+
+        var handler = new CreateTaskCommandHandler(
+            projectRepo.Object, access.Object,
+            new TaskScheduleValidator(taskRepo.Object, new Mock<ITaskDependencyRepository>().Object),
+            new WipLimitChecker(taskRepo.Object),
+            boardRepo.Object, colRepo.Object, taskRepo.Object,
+            new Mock<IUnitOfWork>().Object, new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<ILogger<CreateTaskCommandHandler>>().Object, currentUser.Object, new Mock<IPublisher>().Object);
+
+        // 1. Tạo task không đặt DueDate vượt quá Project.EndDate -> thành công kèm cảnh báo quá hạn dự án
+        var okCmd = new CreateTaskCommand(
+            project.Id, board.Id, todoCol.Id, "Task in expired project", "Desc", TaskType.Task, TaskPriority.Medium,
+            null, null, 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
+        var okRes = await handler.Handle(okCmd, CancellationToken.None);
+        Assert.True(okRes.IsSuccess);
+        Assert.NotEmpty(okRes.Value.Warnings);
+
+        // 2. Tạo task có DueDate > Project.EndDate -> vẫn bị chặn Task.DueDateAfterProject
+        var badCmd = new CreateTaskCommand(
+            project.Id, board.Id, todoCol.Id, "Task past end", "Desc", TaskType.Task, TaskPriority.Medium,
+            null, DateTime.UtcNow.Date.AddDays(3), 2, 4, Array.Empty<Guid>(), Array.Empty<Guid>());
+        var badRes = await handler.Handle(badCmd, CancellationToken.None);
+        Assert.True(badRes.IsFailure);
+        Assert.Equal("Task.DueDateAfterProject", badRes.Error.Code);
     }
 
     [Fact]

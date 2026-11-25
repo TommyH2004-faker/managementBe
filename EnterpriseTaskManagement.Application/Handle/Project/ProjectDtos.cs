@@ -212,6 +212,12 @@ public sealed class TaskCard
     public int CommentCount { get; set; }
 
     public int AttachmentCount { get; set; }
+
+    public bool IsOverdue => DueDate.HasValue && DateTime.UtcNow > DueDate.Value && !string.Equals(Status, "Done", StringComparison.OrdinalIgnoreCase);
+
+    public int DaysOverdue => IsOverdue ? (int)Math.Ceiling((DateTime.UtcNow - DueDate!.Value).TotalDays) : 0;
+
+    public IReadOnlyList<string> Warnings { get; set; } = [];
 }
 public sealed class TaskAssigneeCard
 {

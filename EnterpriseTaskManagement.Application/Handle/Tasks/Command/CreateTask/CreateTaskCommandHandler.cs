@@ -104,6 +104,8 @@ public sealed class CreateTaskCommandHandler
             return Result.Failure<TaskCard>(guardResult.Error);
         }
 
+        var warnings = new List<string>(ProjectGuard.GetWarnings(project, ProjectOperation.CreateOrImportTask));
+
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(
             project.Id,
             reporterId,
@@ -186,6 +188,10 @@ public sealed class CreateTaskCommandHandler
         if (scheduleValidation.IsFailure)
         {
             return Result.Failure<TaskCard>(scheduleValidation.Error);
+        }
+        if (scheduleValidation.Value is { Count: > 0 })
+        {
+            warnings.AddRange(scheduleValidation.Value);
         }
 
         // =========================================================
@@ -424,7 +430,8 @@ public sealed class CreateTaskCommandHandler
             DueDate = task.DueDate,
             ReporterId = reporterId,
             IsArchived = task.IsArchived,
-            CreatedAt = task.CreatedAt
+            CreatedAt = task.CreatedAt,
+            Warnings = warnings
         };
 
         return Result.Success(result);

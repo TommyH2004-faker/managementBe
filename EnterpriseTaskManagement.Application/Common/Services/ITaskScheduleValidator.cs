@@ -7,14 +7,14 @@ namespace EnterpriseTaskManagement.Application.Common.Services;
 public interface ITaskScheduleValidator
 {
     /// <summary>
-    /// Kiểm tra toàn bộ ràng buộc ngày tháng của công việc:
-    /// - StartDate &lt;= DueDate
-    /// - Không đặt DueDate trong quá khứ (khi tạo/import)
-    /// - Nằm trong [Project.StartDate, Project.EndDate]
-    /// - Ràng buộc cha-con (Subtask): cùng dự án, không vòng lặp, DueDate con &lt;= DueDate cha, DueDate cha &gt;= DueDate con
-    /// - Ràng buộc phụ thuộc Finish-to-Start theo ngày: Predecessor.DueDate &lt;= Successor.StartDate
+    /// Kiểm tra toàn bộ ràng buộc ngày tháng của công việc và trả về danh sách cảnh báo (nếu có):
+    /// - StartDate &lt;= DueDate (chặn)
+    /// - Không đặt DueDate trong quá khứ khi tạo/import (chặn)
+    /// - Nằm trong [Project.StartDate, Project.EndDate] (chặn)
+    /// - Ràng buộc cha-con (Subtask): cùng dự án, không vòng lặp (chặn); không chặn lệch ngày cha-con
+    /// - Lệch ngày phụ thuộc Finish-to-Start (Predecessor.DueDate &gt; Successor.StartDate): chỉ trả cảnh báo (warnings), không chặn
     /// </summary>
-    Task<Result> ValidateTaskScheduleAsync(
+    Task<Result<IReadOnlyList<string>>> ValidateTaskScheduleAsync(
         Project project,
         DateTime? startDate,
         DateTime? dueDate,
@@ -24,7 +24,8 @@ public interface ITaskScheduleValidator
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Kiểm tra ràng buộc thời gian Finish-to-Start khi thêm quan hệ phụ thuộc: Predecessor.DueDate &lt;= Successor.StartDate.
+    /// Kiểm tra lệch ngày Finish-to-Start khi thêm quan hệ phụ thuộc: Predecessor.DueDate &gt; Successor.StartDate.
+    /// Trả về thông điệp cảnh báo (không chặn), hoặc null nếu không có lệch ngày.
     /// </summary>
-    Result ValidateDependencyDates(TaskItem predecessor, TaskItem successor);
+    string? CheckDependencyDateWarning(TaskItem predecessor, TaskItem successor);
 }

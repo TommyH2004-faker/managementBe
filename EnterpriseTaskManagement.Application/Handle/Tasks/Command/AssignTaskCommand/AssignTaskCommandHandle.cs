@@ -92,7 +92,7 @@ public sealed class AssignTaskCommandHandler
         if (guardResult.IsFailure)
             return guardResult;
 
-        if (!isManager && !isReporter && !isAdmin)
+        if (!TaskFieldAuthorization.CanManageContentAndSchedule(isAdmin, isManager, isReporter))
         {
             return Result.Failure(new Error(
                 "Task.AssigneeForbidden",

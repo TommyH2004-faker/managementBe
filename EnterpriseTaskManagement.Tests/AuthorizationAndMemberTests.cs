@@ -182,7 +182,7 @@ public sealed class AuthorizationAndMemberTests
 
         var schedule = new Mock<ITaskScheduleValidator>();
         schedule.Setup(s => s.ValidateTaskScheduleAsync(project, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), false, task.Id, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result.Success());
+            .ReturnsAsync(Result.Success<IReadOnlyList<string>>(Array.Empty<string>()));
 
         // 1. Assignee sửa Title + DueDate -> Forbidden
         var assigneeUser = new Mock<ICurrentUser>();
@@ -222,6 +222,28 @@ public sealed class AuthorizationAndMemberTests
         Assert.Equal("New Title", task.Title);
         // Đổi nhiều trường nhưng chỉ phát ĐÚNG 1 TaskUpdatedEvent
         publisher.Verify(p => p.Publish(It.IsAny<TaskUpdatedEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        // 3. S4: Task đã quá hạn -> Reporter VẪN được phép gia hạn DueDate (không còn Task.DueDateLocked)
+        var overdueTask = TaskItem.Create(
+            project.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Overdue Task", "Desc", TaskType.Task, TaskPriority.Medium,
+            reporterId, DateTime.UtcNow.Date.AddDays(-10), DateTime.UtcNow.Date.AddDays(-2)).Value!;
+        overdueTask.AddAssignee(assigneeId, reporterId);
+        taskRepo.Setup(r => r.GetByIdAsync(overdueTask.Id, It.IsAny<CancellationToken>())).ReturnsAsync(overdueTask);
+        schedule.Setup(s => s.ValidateTaskScheduleAsync(project, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), false, overdueTask.Id, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success<IReadOnlyList<string>>(Array.Empty<string>()));
+
+        var extendByReporter = await reporterHandler.Handle(
+            new UpdateTaskCommand(overdueTask.Id, overdueTask.Title, overdueTask.Description, overdueTask.Priority, overdueTask.StartDate, DateTime.UtcNow.Date.AddDays(5)),
+            CancellationToken.None);
+        Assert.True(extendByReporter.IsSuccess);
+
+        // Assignee cố gia hạn task quá hạn vẫn bị chặn Task.FieldUpdateForbidden
+        var extendByAssignee = await assigneeHandler.Handle(
+            new UpdateTaskCommand(overdueTask.Id, overdueTask.Title, overdueTask.Description, overdueTask.Priority, overdueTask.StartDate, DateTime.UtcNow.Date.AddDays(6)),
+            CancellationToken.None);
+        Assert.True(extendByAssignee.IsFailure);
+        Assert.Equal("Task.FieldUpdateForbidden", extendByAssignee.Error.Code);
     }
 
     [Fact]

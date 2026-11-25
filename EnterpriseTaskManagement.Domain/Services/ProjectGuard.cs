@@ -56,17 +56,8 @@ public static class ProjectGuard
                         ErrorType.Forbidden));
                 }
 
-                // Dự án đang Active nhưng đã quá hạn EndDate: chặn tạo/import task mới; vẫn cho Move và gia hạn
-                if (operation == ProjectOperation.CreateOrImportTask &&
-                    project.EndDate.HasValue &&
-                    project.EndDate.Value < now)
-                {
-                    return Result.Failure(new Error(
-                        "Task.ProjectExpired",
-                        $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Vui lòng gia hạn dự án trước khi tạo hoặc import thêm công việc mới.",
-                        ErrorType.Validation));
-                }
-
+                // Dự án Active quá EndDate vẫn cho phép tạo/import task (trả cảnh báo qua GetWarnings).
+                // Task mới vẫn phải tuân thủ DueDate <= Project.EndDate qua TaskScheduleValidator.
                 return Result.Success();
 
             case ProjectStatus.OnHold:
@@ -92,7 +83,7 @@ public static class ProjectGuard
                 var statusLabel = project.Status == ProjectStatus.Completed ? "Đã hoàn thành" : "Đã hủy";
                 return Result.Failure(new Error(
                     "Project.ClosedBlocked",
-                    $"Dự án đang ở trạng thái {statusLabel}. Mọi thao tác công việc, thành viên và cập nhật đều bị khóa; vui lòng mở lại (Reopen) dự án trước nếu cần thay đổi.",
+                    $"Dự án đang ở trạng thái {statusLabel}. Mọi thao tác công việc, thành viên và cập nhật đều bị khóa; Admin vui lòng Mở lại (Reopen) dự án trước nếu cần thay đổi.",
                     ErrorType.Validation));
 
             default:
@@ -101,5 +92,32 @@ public static class ProjectGuard
                     "Trạng thái dự án không hợp lệ.",
                     ErrorType.Validation));
         }
+    }
+
+    /// <summary>
+    /// Trả về các cảnh báo nghiệp vụ không chặn thao tác (ví dụ: tạo/import công việc vào dự án Active đã quá hạn kết thúc).
+    /// </summary>
+    public static IReadOnlyList<string> GetWarnings(
+        Project project,
+        ProjectOperation operation,
+        DateTime? utcNow = null)
+    {
+        if (project is null || project.IsDeleted)
+            return Array.Empty<string>();
+
+        var now = utcNow ?? DateTime.UtcNow;
+
+        if (project.Status == ProjectStatus.Active &&
+            operation == ProjectOperation.CreateOrImportTask &&
+            project.EndDate.HasValue &&
+            project.EndDate.Value < now)
+        {
+            return new[]
+            {
+                $"Cảnh báo: Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Nếu cần đặt hạn công việc muộn hơn, Quản lý dự án vui lòng gia hạn dự án."
+            };
+        }
+
+        return Array.Empty<string>();
     }
 }
