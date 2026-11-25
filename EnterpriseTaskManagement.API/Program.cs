@@ -207,6 +207,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider, EnterpriseTaskManagement.API.Common.Authorization.PermissionPolicyProvider>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, EnterpriseTaskManagement.API.Common.Authorization.PermissionAuthorizationHandler>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, EnterpriseTaskManagement.API.Common.Authorization.CustomAuthorizationMiddlewareResultHandler>();
 
 
 // ============================================================
@@ -480,6 +481,64 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseCors("Frontend");
+
+// Chuẩn hóa phản hồi JSON cho các mã lỗi HTTP chưa có nội dung (ví dụ 404 endpoint không tồn tại, 405 sai phương thức, 403/500 rỗng)
+app.UseStatusCodePages(async statusCodeContext =>
+{
+    var httpContext = statusCodeContext.HttpContext;
+    var response = httpContext.Response;
+
+    if (response.HasStarted || !string.IsNullOrEmpty(response.ContentType) || (response.ContentLength ?? 0) > 0)
+        return;
+
+    var statusCode = response.StatusCode;
+    var path = httpContext.Request.Path.Value ?? "/";
+    var method = httpContext.Request.Method;
+
+    var (code, message, detail) = statusCode switch
+    {
+        StatusCodes.Status400BadRequest => (
+            "Http.BadRequest",
+            "Yêu cầu gửi lên không hợp lệ.",
+            $"Hệ thống không thể xử lý yêu cầu {method} {path} do dữ liệu đầu vào chưa đúng định dạng."),
+        StatusCodes.Status401Unauthorized => (
+            "Auth.Unauthorized",
+            "Phiên đăng nhập chưa được xác thực hoặc đã hết hạn. Vui lòng đăng nhập lại.",
+            "Bạn cần đăng nhập bằng tài khoản hợp lệ để truy cập tài nguyên này."),
+        StatusCodes.Status403Forbidden => (
+            "Auth.Forbidden",
+            "Bạn không có quyền truy cập tài nguyên hoặc thực hiện thao tác này.",
+            $"Tài khoản hiện tại không đủ quyền thực hiện {method} {path}."),
+        StatusCodes.Status404NotFound => (
+            "Http.NotFound",
+            $"Không tìm thấy tài nguyên hoặc đường dẫn API '{path}'.",
+            $"Đường dẫn {method} {path} không tồn tại trên hệ thống hoặc tài nguyên đã bị xóa."),
+        StatusCodes.Status405MethodNotAllowed => (
+            "Http.MethodNotAllowed",
+            $"Phương thức '{method}' không được hỗ trợ cho đường dẫn '{path}'.",
+            "Vui lòng kiểm tra lại phương thức HTTP hoặc liên hệ bộ phận kỹ thuật."),
+        StatusCodes.Status500InternalServerError => (
+            "Http.InternalServerError",
+            "Hệ thống đang gặp sự cố nội bộ trong quá trình xử lý yêu cầu.",
+            "Vui lòng thử lại sau ít phút hoặc liên hệ quản trị viên kèm mã tra cứu."),
+        _ => (
+            $"Http.Error{statusCode}",
+            $"Yêu cầu không thành công (mã lỗi HTTP {statusCode}).",
+            $"Máy chủ phản hồi mã trạng thái {statusCode} cho yêu cầu {method} {path}.")
+    };
+
+    response.ContentType = "application/json; charset=utf-8";
+    await response.WriteAsJsonAsync(new
+    {
+        isSuccess = false,
+        statusCode,
+        code,
+        message,
+        detail,
+        path,
+        traceId = httpContext.TraceIdentifier
+    });
+});
 
 app.UseAuthentication();
 app.UseRateLimiter();

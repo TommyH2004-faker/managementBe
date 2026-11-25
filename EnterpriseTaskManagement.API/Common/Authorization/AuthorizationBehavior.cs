@@ -45,7 +45,10 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
         var user = _httpContextAccessor.HttpContext?.User;
         if (user == null || !user.Identity?.IsAuthenticated == true)
         {
-            var error = new EnterpriseTaskManagement.Domain.Common.Results.Error("Auth.Unauthorized", "Unauthorized", ErrorType.Unauthorized);
+            var error = new EnterpriseTaskManagement.Domain.Common.Results.Error(
+                "Auth.Unauthorized",
+                "Phiên đăng nhập chưa được xác thực hoặc đã hết hạn. Vui lòng đăng nhập lại.",
+                ErrorType.Unauthorized);
             return CreateFailureResponse<TResponse>(error);
         }
 
@@ -54,7 +57,10 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
             var ok = await _permissionChecker.HasPermissionAsync(user, attr.Permission);
             if (!ok)
             {
-                var error = new EnterpriseTaskManagement.Domain.Common.Results.Error("Auth.Forbidden", "Forbidden", ErrorType.Forbidden);
+                var error = new EnterpriseTaskManagement.Domain.Common.Results.Error(
+                    "Auth.Forbidden",
+                    $"Bạn không có quyền thực hiện thao tác này (thiếu quyền: {attr.Permission}).",
+                    ErrorType.Forbidden);
                 return CreateFailureResponse<TResponse>(error);
             }
         }
