@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Application.Storages;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -17,6 +18,7 @@ public sealed class CreateAttachmentHandler
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITaskItemRepository _taskRepository;
+    private readonly IPublisher? _publisher;
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv",
@@ -37,13 +39,15 @@ public sealed class CreateAttachmentHandler
         IActivityTrail activity,
         IFileStorageService fileStorage,
         IUnitOfWork unitOfWork,
-        ITaskItemRepository taskRepository)
+        ITaskItemRepository taskRepository,
+        IPublisher? publisher = null)
     {
         _repository = repository;
         _activity = activity;   
         _fileStorage = fileStorage;
         _unitOfWork = unitOfWork;
         _taskRepository = taskRepository;
+        _publisher = publisher;
     }
     
     public async Task<Result<Guid>> Handle(
@@ -107,6 +111,19 @@ public sealed class CreateAttachmentHandler
     cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
+
+        if (_publisher is not null && request.UploadedBy != Guid.Empty)
+        {
+            await _publisher.Publish(
+                new TaskAttachmentAddedEvent(
+                    task.Id,
+                    task.ProjectId,
+                    task.BoardId,
+                    task.Title,
+                    request.OriginalFileName,
+                    request.UploadedBy),
+                cancellationToken);
+        }
 
         return Result.Success(
             attachment.Id);

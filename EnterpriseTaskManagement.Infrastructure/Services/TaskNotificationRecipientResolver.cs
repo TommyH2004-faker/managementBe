@@ -24,18 +24,21 @@ public sealed class TaskNotificationRecipientResolver : ITaskNotificationRecipie
         if (task is null)
             return Array.Empty<Guid>();
 
+        var project = await _db.Projects
+            .AsNoTracking()
+            .Where(x => x.Id == task.ProjectId)
+            .Select(x => new { x.ManagerId })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (project is null)
+            return Array.Empty<Guid>();
+
         var candidateIds = new HashSet<Guid>();
         if (task.ReporterId != Guid.Empty)
             candidateIds.Add(task.ReporterId);
 
-        var managerId = await _db.Projects
-            .AsNoTracking()
-            .Where(x => x.Id == task.ProjectId)
-            .Select(x => x.ManagerId)
-            .SingleOrDefaultAsync(cancellationToken);
-
-        if (managerId != Guid.Empty)
-            candidateIds.Add(managerId);
+        if (project.ManagerId != Guid.Empty)
+            candidateIds.Add(project.ManagerId);
 
         var assigneeIds = await _db.TaskAssignments
             .AsNoTracking()
@@ -60,22 +63,54 @@ public sealed class TaskNotificationRecipientResolver : ITaskNotificationRecipie
         if (candidateIds.Count == 0)
             return Array.Empty<Guid>();
 
+        // Chỉ giữ những người vẫn đang là thành viên active hoặc Quản lý của Project
+        var activeProjectCandidateIds = new HashSet<Guid>(
+            await _db.ProjectMembers
+                .AsNoTracking()
+                .Where(x => x.ProjectId == task.ProjectId && x.IsActive)
+                .Select(x => x.EmployeeId)
+                .Where(x => x != Guid.Empty)
+                .Distinct()
+                .ToListAsync(cancellationToken));
+
+        if (project.ManagerId != Guid.Empty)
+            activeProjectCandidateIds.Add(project.ManagerId);
+
+        if (activeProjectCandidateIds.Count == 0)
+            return Array.Empty<Guid>();
+
+        var resolvedCandidates = await ResolveToUserIdsAsync(candidateIds, cancellationToken);
+        var activeProjectUserIds = await ResolveToUserIdsAsync(activeProjectCandidateIds, cancellationToken);
+
+        return resolvedCandidates
+            .Where(x => x != Guid.Empty && x != actorUserId && activeProjectUserIds.Contains(x))
+            .Distinct()
+            .ToArray();
+    }
+
+    private async Task<HashSet<Guid>> ResolveToUserIdsAsync(
+        HashSet<Guid> ids,
+        CancellationToken cancellationToken)
+    {
         var userIdsFromProfiles = await _db.EmployeeProfiles
             .AsNoTracking()
-            .Where(x => x.IsActive && (candidateIds.Contains(x.Id) || candidateIds.Contains(x.UserId)))
+            .Where(x => x.IsActive && (ids.Contains(x.Id) || ids.Contains(x.UserId)))
             .Select(x => x.UserId)
             .ToListAsync(cancellationToken);
 
         var directUserIds = await _db.Users
             .AsNoTracking()
-            .Where(u => candidateIds.Contains(u.Id))
+            .Where(u => ids.Contains(u.Id))
             .Select(u => u.Id)
             .ToListAsync(cancellationToken);
 
-        return userIdsFromProfiles
-            .Concat(directUserIds)
-            .Where(x => x != Guid.Empty && x != actorUserId)
-            .Distinct()
-            .ToArray();
+        var result = new HashSet<Guid>();
+        foreach (var id in userIdsFromProfiles.Concat(directUserIds))
+        {
+            if (id != Guid.Empty)
+                result.Add(id);
+        }
+
+        return result;
     }
 }

@@ -22,8 +22,7 @@ public sealed class SendMessageCommandHandler
     private const int NotificationPreviewLength = 100;
 
     private readonly IChatNotifier _notifier;
-    private readonly INotificationRepository _notifications;
-    private readonly INotificationNotifier _notificationNotifier;
+    private readonly INotificationService _notificationService;
     private readonly ILogger<SendMessageCommandHandler> _logger;
 
     public SendMessageCommandHandler(
@@ -31,14 +30,12 @@ public sealed class SendMessageCommandHandler
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IChatNotifier notifier,
-        INotificationRepository notifications,
-        INotificationNotifier notificationNotifier,
+        INotificationService notificationService,
         ILogger<SendMessageCommandHandler> logger)
         : base(chats, currentUser, unitOfWork)
     {
         _notifier = notifier;
-        _notifications = notifications;
-        _notificationNotifier = notificationNotifier;
+        _notificationService = notificationService;
         _logger = logger;
     }
 
@@ -202,68 +199,13 @@ public sealed class SendMessageCommandHandler
             };
         }
 
-        // Thông báo @mention: 1 Notification + N NotificationRecipient (theo UserId).
-        // Chỉ add vào context, được lưu chung một SaveChanges với tin nhắn.
-        NotificationEntity? notification = null;
-
-        if (mentionIds.Count > 0)
-        {
-            var senderName = names.GetValueOrDefault(UserId) ?? "Một đồng nghiệp";
-
-            // Notification.Create bắt buộc content không rỗng;
-            // tin chỉ có tệp vẫn phải gửi được.
-            var body = content.Length == 0
-                ? "[Tệp đính kèm]"
-                : content.Length > NotificationPreviewLength
-                    ? content[..NotificationPreviewLength] + "…"
-                    : content;
-
-            var createdNotification = NotificationEntity.Create(
-                title: $"{senderName} đã nhắc đến bạn",
-                content: body,
-                type: NotificationType.Mention,
-                priority: NotificationPriority.Normal,
-                createdBy: UserId);
-
-            if (createdNotification.IsFailure)
-                return Result.Failure<MessageListItem>(createdNotification.Error);
-
-            notification = createdNotification.Value;
-
-            var reference = notification.SetChatReference(
-                request.ConversationId,
-                message.Id);
-
-            if (reference.IsFailure)
-                return Result.Failure<MessageListItem>(reference.Error);
-
-            // mentionIds đã được kiểm tra là thành viên đang hoạt động của cuộc trò chuyện
-            foreach (var mentionedUserId in mentionIds)
-            {
-                var recipient = NotificationRecipient.Create(notification.Id, mentionedUserId);
-
-                if (recipient.IsFailure)
-                    return Result.Failure<MessageListItem>(recipient.Error);
-
-                var added = notification.AddRecipient(recipient.Value);
-
-                if (added.IsFailure)
-                    return Result.Failure<MessageListItem>(added.Error);
-            }
-
-            notification.Publish();
-
-            // Add sau khi đã gắn đủ recipient để cả graph được đánh dấu Added
-            await _notifications.AddAsync(notification, cancellationToken);
-        }
-
         conversation.RecordMessage(message.Id, message.SentAt);
         await Chats.AddMessageAsync(message, cancellationToken);
 
         foreach (var mention in mentions)
             await Chats.AddMentionAsync(mention, cancellationToken);
 
-        // Một lần lưu: tin nhắn + tệp + mention + thông báo + người nhận
+        // Một lần lưu: tin nhắn + tệp + mention
         // Có tin mới: hội thoại đã lưu trữ tự hiện lại ở danh sách chính
         await Chats.UnhideMembersAsync(request.ConversationId, cancellationToken);
 
@@ -304,39 +246,38 @@ public sealed class SendMessageCommandHandler
                 cancellationToken);
         }
 
-        // Đẩy thông báo @mention sau khi đã lưu thành công.
-        // Realtime chỉ là best-effort: lỗi ở đây không được làm hỏng việc gửi tin,
-        // vì thông báo đã nằm trong DB và client sẽ lấy lại qua API.
-        if (notification is not null)
+        // Gửi thông báo @mention trong Chat qua INotificationService chung:
+        // tự động áp dụng MentionNotificationEnabled, loại trừ người gửi, chống trùng và đẩy SignalR.
+        if (mentionIds.Count > 0)
         {
-            var payload = new NotificationItem(
-                notification.Id,
-                nameof(NotificationType.Mention),
-                notification.Title,
-                notification.Content,
-                request.ConversationId,
-                message.Id,
-                null,
-                UserId,
-                names.GetValueOrDefault(UserId),
-                notification.CreatedAt);
-
-            foreach (var targetUserId in mentionIds)
+            try
             {
-                try
-                {
-                    await _notificationNotifier.NotificationReceivedAsync(
-                        targetUserId,
-                        payload,
-                        cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Push mention notification failed for user {UserId}",
-                        targetUserId);
-                }
+                var senderName = names.GetValueOrDefault(UserId) ?? "Một đồng nghiệp";
+                var body = content.Length == 0
+                    ? "[Tệp đính kèm]"
+                    : content.Length > NotificationPreviewLength
+                        ? content[..NotificationPreviewLength] + "…"
+                        : content;
+
+                await _notificationService.SendToUsersAsync(
+                    title: $"{senderName} đã nhắc đến bạn",
+                    content: body,
+                    type: NotificationType.Mention,
+                    priority: NotificationPriority.Normal,
+                    senderUserId: UserId,
+                    recipientUserIds: mentionIds,
+                    conversationId: request.ConversationId,
+                    messageId: message.Id,
+                    notificationCode: "CHAT_MENTIONED",
+                    excludeSender: true,
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Failed to send chat mention notification for message {MessageId}",
+                    message.Id);
             }
         }
 

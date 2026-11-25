@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using MediatR;
@@ -12,17 +13,20 @@ public sealed class TaskCommentReplyAddedEventHandler
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly INotificationService _notificationService;
     private readonly ILogger<TaskCommentReplyAddedEventHandler> _logger;
+    private readonly IProjectNotificationRecipientResolver? _projectRecipients;
 
     public TaskCommentReplyAddedEventHandler(
         ITaskCommentRepository commentRepository,
         IEmployeeProfileRepository employeeProfileRepository,
         INotificationService notificationService,
-        ILogger<TaskCommentReplyAddedEventHandler> logger)
+        ILogger<TaskCommentReplyAddedEventHandler> logger,
+        IProjectNotificationRecipientResolver? projectRecipients = null)
     {
         _commentRepository = commentRepository;
         _employeeProfileRepository = employeeProfileRepository;
         _notificationService = notificationService;
         _logger = logger;
+        _projectRecipients = projectRecipients;
     }
 
     public async Task Handle(
@@ -48,6 +52,19 @@ public sealed class TaskCommentReplyAddedEventHandler
             if (parentAuthorUserId == notification.AuthorUserId)
                 return;
 
+            // Kiểm tra tác giả comment gốc vẫn còn là thành viên active của dự án
+            if (_projectRecipients is not null &&
+                notification.ProjectId is Guid replyProjectId &&
+                replyProjectId != Guid.Empty)
+            {
+                var activeProjectUsers = await _projectRecipients.ResolveActiveMembersAsync(
+                    replyProjectId,
+                    Guid.Empty,
+                    cancellationToken);
+                if (!activeProjectUsers.Contains(parentAuthorUserId))
+                    return;
+            }
+
             // Nếu tác giả comment gốc đã được @mention trong câu trả lời này,
             // họ đã nhận thông báo TASK_MENTIONED nên không gửi trùng TASK_COMMENT_REPLIED.
             if (notification.MentionedEmployeeIds is { Count: > 0 })
@@ -70,7 +87,7 @@ public sealed class TaskCommentReplyAddedEventHandler
 
             await _notificationService.SendToUsersAsync(
                 title: "Có người trả lời trong chuỗi bình luận",
-                content: $"Có phản hồi mới trong chuỗi bình luận của task '{notification.TaskTitle}': \"{preview}\"",
+                content: $"Có phản hồi mới trong chuỗi bình luận của công việc '{notification.TaskTitle}': \"{preview}\"",
                 type: NotificationType.Comment,
                 priority: NotificationPriority.Normal,
                 senderUserId: notification.AuthorUserId,

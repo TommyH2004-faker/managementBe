@@ -186,11 +186,6 @@ public sealed class UpdateTaskCommandHandler
                 changedFields.Add("tiêu đề");
                 fieldChanges.Add(new FieldChange("Tiêu đề", oldValues.Title, task.Title));
             }
-            if (!string.Equals(oldValues.Description, task.Description, StringComparison.Ordinal))
-            {
-                changedFields.Add("mô tả");
-                fieldChanges.Add(new FieldChange("Mô tả", "cũ", "đã cập nhật"));
-            }
             if (oldValues.Priority != task.Priority)
             {
                 changedFields.Add("độ ưu tiên");

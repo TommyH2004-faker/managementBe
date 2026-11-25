@@ -4,8 +4,11 @@ using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 namespace EnterpriseTaskManagement.Domain.Services;
 
 /// <summary>
-/// Bảng ánh xạ tập trung duy nhất từ NotificationCode → cờ cài đặt trong NotificationSettings.
-/// Các mã thuộc nhóm quan trọng bắt buộc luôn gửi in-app bất kể cài đặt người dùng.
+/// Bảng ánh xạ tập trung duy nhất từ NotificationCode → 3 cờ cài đặt (Phương án A) trong NotificationSettings:
+/// - ProjectNotificationEnabled: chỉ PROJECT_STATUS_CHANGED, PROJECT_UPDATED
+/// - TaskReminderEnabled: TASK_DUE_SOON, TASK_OVERDUE, PROJECT_DUE_SOON, PROJECT_OVERDUE
+/// - MentionNotificationEnabled: TASK_MENTIONED, TASK_REPLY_MENTIONED, CHAT_MENTIONED
+/// Các thông báo quan trọng khác (giao/gỡ việc, duyệt/từ chối, thêm/gỡ thành viên dự án, import, checklist, attachment...) luôn gửi in-app.
 /// </summary>
 public static class NotificationSettingPolicy
 {
@@ -15,7 +18,30 @@ public static class NotificationSettingPolicy
         "TASK_UNASSIGNED",
         "TASK_APPROVED",
         "TASK_REJECTED",
-        "TASK_IMPORTED"
+        "TASK_IMPORTED",
+        "PROJECT_MEMBER_ADDED",
+        "PROJECT_MEMBER_REMOVED"
+    };
+
+    private static readonly HashSet<string> ProjectSettingCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PROJECT_STATUS_CHANGED",
+        "PROJECT_UPDATED"
+    };
+
+    private static readonly HashSet<string> ReminderSettingCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TASK_DUE_SOON",
+        "TASK_OVERDUE",
+        "PROJECT_DUE_SOON",
+        "PROJECT_OVERDUE"
+    };
+
+    private static readonly HashSet<string> MentionSettingCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TASK_MENTIONED",
+        "TASK_REPLY_MENTIONED",
+        "CHAT_MENTIONED"
     };
 
     public static bool IsAlwaysSendInApp(string? notificationCode)
@@ -37,14 +63,16 @@ public static class NotificationSettingPolicy
         {
             var code = notificationCode.Trim().ToUpperInvariant();
 
-            if (code.StartsWith("PROJECT_", StringComparison.Ordinal))
+            if (ProjectSettingCodes.Contains(code))
                 return setting.ProjectNotificationEnabled;
 
-            if (code is "TASK_DUE_SOON" or "TASK_OVERDUE")
+            if (ReminderSettingCodes.Contains(code))
                 return setting.TaskReminderEnabled;
 
-            if (code.EndsWith("_MENTIONED", StringComparison.Ordinal) || code == "TASK_MENTIONED")
+            if (MentionSettingCodes.Contains(code) || code.EndsWith("_MENTIONED", StringComparison.Ordinal))
                 return setting.MentionNotificationEnabled;
+
+            return true;
         }
 
         return type switch

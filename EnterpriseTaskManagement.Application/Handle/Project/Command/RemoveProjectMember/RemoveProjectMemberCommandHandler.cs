@@ -19,6 +19,7 @@ public sealed class RemoveProjectMemberCommandHandler
     private readonly IProjectRepository _projectRepository;
     private readonly ITaskAssignmentRepository _taskAssignmentRepository;
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly ITaskWatcherRepository? _taskWatcherRepository;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
@@ -33,7 +34,8 @@ public sealed class RemoveProjectMemberCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        ITaskWatcherRepository? taskWatcherRepository = null)
     {
         _projectRepository = projectRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
@@ -43,6 +45,7 @@ public sealed class RemoveProjectMemberCommandHandler
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _publisher = publisher;
+        _taskWatcherRepository = taskWatcherRepository;
     }
 
     public async Task<Result> Handle(
@@ -154,6 +157,22 @@ public sealed class RemoveProjectMemberCommandHandler
             if (task is not null && !task.IsDeleted)
             {
                 unassignedTasks.Add((task.Id, task.BoardId, task.Title));
+            }
+        }
+
+        // ============================================================
+        // 4.2. Vô hiệu hóa mềm toàn bộ TaskWatcher của thành viên trong dự án này (giữ lịch sử, không xóa vật lý)
+        // ============================================================
+        if (_taskWatcherRepository is not null)
+        {
+            var activeWatchers = await _taskWatcherRepository.GetActiveByProjectAndUserAsync(
+                request.ProjectId,
+                request.UserId,
+                cancellationToken);
+
+            foreach (var watcher in activeWatchers)
+            {
+                watcher.Unwatch();
             }
         }
 

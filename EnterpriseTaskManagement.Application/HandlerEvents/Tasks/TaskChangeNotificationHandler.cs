@@ -10,26 +10,31 @@ public sealed class TaskChangeNotificationHandler :
     INotificationHandler<TaskCreatedEvent>,
     INotificationHandler<TaskUpdatedEvent>,
     INotificationHandler<TaskDeletedEvent>,
-    INotificationHandler<TasksBulkImportedEvent>
+    INotificationHandler<TasksBulkImportedEvent>,
+    INotificationHandler<TaskChecklistItemToggledEvent>,
+    INotificationHandler<TaskAttachmentAddedEvent>
 {
     private readonly INotificationService _notifications;
     private readonly IProjectNotificationRecipientResolver _projectRecipients;
     private readonly ITaskNotificationRecipientResolver _taskRecipients;
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly ILogger<TaskChangeNotificationHandler> _logger;
+    private readonly IProjectRepository? _projectRepository;
 
     public TaskChangeNotificationHandler(
         INotificationService notifications,
         IProjectNotificationRecipientResolver projectRecipients,
         ITaskNotificationRecipientResolver taskRecipients,
         IEmployeeProfileRepository employeeProfileRepository,
-        ILogger<TaskChangeNotificationHandler> logger)
+        ILogger<TaskChangeNotificationHandler> logger,
+        IProjectRepository? projectRepository = null)
     {
         _notifications = notifications;
         _projectRecipients = projectRecipients;
         _taskRecipients = taskRecipients;
         _employeeProfileRepository = employeeProfileRepository;
         _logger = logger;
+        _projectRepository = projectRepository;
     }
 
     public Task Handle(TaskCreatedEvent notification, CancellationToken cancellationToken)
@@ -48,7 +53,7 @@ public sealed class TaskChangeNotificationHandler :
         var content = BuildUpdateContent(notification);
         return SendAsync(
             notification,
-            "Task đã được cập nhật",
+            "Công việc đã được cập nhật",
             content,
             NotificationType.Task,
             isHighPriority ? NotificationPriority.High : NotificationPriority.Normal,
@@ -58,12 +63,39 @@ public sealed class TaskChangeNotificationHandler :
     public Task Handle(TaskDeletedEvent notification, CancellationToken cancellationToken)
         => SendAsync(
             notification,
-            "Task đã bị xóa",
-            $"Task '{notification.TaskTitle}' đã bị xóa khỏi dự án.",
+            "Công việc đã bị xóa",
+            $"Công việc '{notification.TaskTitle}' đã bị xóa khỏi dự án.",
             NotificationType.Task,
             NotificationPriority.High,
             cancellationToken,
             notification.RecipientUserIds);
+
+    public Task Handle(TaskChecklistItemToggledEvent notification, CancellationToken cancellationToken)
+    {
+        var title = notification.IsCompleted
+            ? "Hoàn thành mục checklist"
+            : "Bỏ hoàn thành mục checklist";
+        var content = notification.IsCompleted
+            ? $"Mục '{notification.ItemContent}' trong công việc '{notification.TaskTitle}' đã được đánh dấu hoàn thành."
+            : $"Mục '{notification.ItemContent}' trong công việc '{notification.TaskTitle}' đã được bỏ đánh dấu hoàn thành.";
+
+        return SendAsync(
+            notification,
+            title,
+            content,
+            NotificationType.Task,
+            NotificationPriority.Normal,
+            cancellationToken);
+    }
+
+    public Task Handle(TaskAttachmentAddedEvent notification, CancellationToken cancellationToken)
+        => SendAsync(
+            notification,
+            "Tệp đính kèm mới",
+            $"Đã đính kèm tệp '{notification.FileName}' vào công việc '{notification.TaskTitle}'.",
+            NotificationType.Task,
+            NotificationPriority.Normal,
+            cancellationToken);
 
     public async Task Handle(TasksBulkImportedEvent notification, CancellationToken cancellationToken)
     {
@@ -101,11 +133,39 @@ public sealed class TaskChangeNotificationHandler :
     {
         try
         {
-            var recipients = new HashSet<Guid>(
-                await _projectRecipients.ResolveActiveMembersAsync(
-                    notification.ProjectId,
-                    notification.ActorUserId,
-                    cancellationToken));
+            // Không broadcast TASK_CREATED cho toàn bộ thành viên dự án:
+            // chỉ gửi cho Quản lý dự án (PM) nếu người tạo không phải PM và PM chưa nhận TASK_ASSIGNED.
+            var recipients = new HashSet<Guid>();
+
+            if (_projectRepository is not null)
+            {
+                var project = await _projectRepository.GetByIdAsync(notification.ProjectId, cancellationToken);
+                if (project is null || project.IsDeleted || project.ManagerId == Guid.Empty)
+                    return;
+
+                var managerProfile = await _employeeProfileRepository.GetByIdAsync(project.ManagerId, cancellationToken)
+                    ?? await _employeeProfileRepository.GetByUserIdAsync(project.ManagerId, cancellationToken);
+
+                var managerUserId = managerProfile is not null && managerProfile.IsActive && managerProfile.UserId != Guid.Empty
+                    ? managerProfile.UserId
+                    : project.ManagerId;
+
+                if (managerUserId != Guid.Empty && managerUserId != notification.ActorUserId)
+                {
+                    recipients.Add(managerUserId);
+                }
+            }
+            else
+            {
+                // Fallback tương thích test cũ không truyền IProjectRepository
+                foreach (var id in await _projectRecipients.ResolveActiveMembersAsync(
+                             notification.ProjectId,
+                             notification.ActorUserId,
+                             cancellationToken))
+                {
+                    recipients.Add(id);
+                }
+            }
 
             // Loại trừ những người được giao task ngay lúc tạo vì họ đã nhận thông báo TASK_ASSIGNED riêng
             if (notification.AssigneeEmployeeIds is { Count: > 0 })
@@ -122,12 +182,14 @@ public sealed class TaskChangeNotificationHandler :
                 }
             }
 
+            recipients.Remove(notification.ActorUserId);
+
             if (recipients.Count == 0)
                 return;
 
             await _notifications.SendToUsersAsync(
-                "Task mới được tạo",
-                $"Task '{notification.TaskTitle}' đã được tạo trong dự án.",
+                "Công việc mới được tạo",
+                $"Công việc '{notification.TaskTitle}' đã được tạo trong dự án.",
                 NotificationType.Task,
                 NotificationPriority.Normal,
                 notification.ActorUserId,
@@ -161,10 +223,15 @@ public sealed class TaskChangeNotificationHandler :
                     notification.ActorUserId,
                     cancellationToken);
 
+            if (recipients.Count == 0)
+                return;
+
             var boardId = notification switch
             {
                 TaskUpdatedEvent value => value.BoardId,
                 TaskDeletedEvent value => value.BoardId,
+                TaskChecklistItemToggledEvent value => value.BoardId,
+                TaskAttachmentAddedEvent value => value.BoardId,
                 _ => (Guid?)null
             };
 
@@ -193,12 +260,12 @@ public sealed class TaskChangeNotificationHandler :
         if (notification.FieldChanges is { Count: > 0 })
         {
             var details = string.Join("; ", notification.FieldChanges.Select(c => $"{c.Field}: {c.OldValue} → {c.NewValue}"));
-            return $"Task '{notification.TaskTitle}' đã được cập nhật ({details}).";
+            return $"Công việc '{notification.TaskTitle}' đã được cập nhật ({details}).";
         }
 
         var changes = string.IsNullOrWhiteSpace(notification.Changes)
             ? string.Join(", ", notification.ChangedFields)
             : notification.Changes;
-        return $"Task '{notification.TaskTitle}' đã được cập nhật: {changes}.";
+        return $"Công việc '{notification.TaskTitle}' đã được cập nhật: {changes}.";
     }
 }

@@ -18,6 +18,9 @@ namespace EnterpriseTaskManagement.Infrastructure.BackgroundServices;
 
 public sealed class DeadlineNotificationService : BackgroundService
 {
+    /// <summary>ID người gửi đại diện cho Hệ thống (không liên kết EmployeeProfile nên UI hiển thị "Hệ thống").</summary>
+    public static readonly Guid SystemSenderUserId = new("00000000-0000-0000-0000-000000000001");
+
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<DeadlineNotificationService> _logger;
     private readonly DeadlineNotificationOptions _options;
@@ -124,27 +127,21 @@ public sealed class DeadlineNotificationService : BackgroundService
 
         foreach (var task in tasks)
         {
-            var senderUserId = task.ReporterId;
-            if (senderUserId == Guid.Empty)
-            {
-                _logger.LogWarning(
-                    "Skipping due-soon notification for task {TaskId}: ReporterId is empty.",
-                    task.Id);
-                continue;
-            }
-
             var recipients = await taskRecipients.ResolveAsync(
                 task.Id,
                 Guid.Empty,
                 cancellationToken);
 
+            if (recipients.Count == 0)
+                continue;
+
             var dueFormatted = NotificationTimeFormatter.FormatDateTime(task.DueDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
-                "Task sắp đến hạn",
-                $"Task '{task.Title}' sẽ đến hạn vào {dueFormatted}.",
+                "Công việc sắp đến hạn",
+                $"Công việc '{task.Title}' sẽ đến hạn vào {dueFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
-                senderUserId,
+                SystemSenderUserId,
                 recipients,
                 task.Id,
                 projectId: task.ProjectId,
@@ -182,26 +179,21 @@ public sealed class DeadlineNotificationService : BackgroundService
 
         foreach (var task in overdueTasks)
         {
-            if (task.ReporterId == Guid.Empty)
-            {
-                _logger.LogWarning(
-                    "Skipping overdue notification for task {TaskId}: ReporterId is empty.",
-                    task.Id);
-                continue;
-            }
-
             var recipients = await taskRecipients.ResolveAsync(
                 task.Id,
                 Guid.Empty,
                 cancellationToken);
 
+            if (recipients.Count == 0)
+                continue;
+
             var overdueFormatted = NotificationTimeFormatter.FormatDateTime(task.DueDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
-                "Task đã quá hạn",
-                $"Task '{task.Title}' đã quá hạn từ {overdueFormatted}.",
+                "Công việc đã quá hạn",
+                $"Công việc '{task.Title}' đã quá hạn từ {overdueFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
-                task.ReporterId,
+                SystemSenderUserId,
                 recipients,
                 task.Id,
                 projectId: task.ProjectId,
@@ -231,26 +223,23 @@ public sealed class DeadlineNotificationService : BackgroundService
 
         foreach (var project in overdueProjects)
         {
-            var managerUserId = project.ManagerId;
-            if (managerUserId == Guid.Empty)
-            {
-                continue;
-            }
-
             var memberUserIds = await recipients.ResolveActiveMembersAsync(
                 project.Id,
-                managerUserId,
+                Guid.Empty,
                 cancellationToken);
+
+            if (memberUserIds.Count == 0)
+                continue;
 
             var dateKey = now.ToString("yyyy-MM-dd");
             var projectOverdueFormatted = NotificationTimeFormatter.FormatDate(project.EndDate, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
                 "Dự án đã quá hạn kết thúc",
                 $"Dự án '{project.Name}' đã quá thời hạn kết thúc từ {projectOverdueFormatted}. Vui lòng cập nhật tiến độ hoặc gia hạn dự án.",
-                NotificationType.Project,
+                NotificationType.Deadline,
                 NotificationPriority.High,
-                managerUserId,
-                memberUserIds.Append(managerUserId),
+                SystemSenderUserId,
+                memberUserIds,
                 projectId: project.Id,
                 notificationCode: "PROJECT_OVERDUE",
                 deduplicationKey: $"PROJECT:{project.Id}:OVERDUE:{dateKey}",
@@ -271,14 +260,13 @@ public sealed class DeadlineNotificationService : BackgroundService
 
         foreach (var project in projectsDueSoon)
         {
-            var managerUserId = project.ManagerId;
-            if (managerUserId == Guid.Empty)
-                continue;
-
             var memberUserIds = await recipients.ResolveActiveMembersAsync(
                 project.Id,
-                managerUserId,
+                Guid.Empty,
                 cancellationToken);
+
+            if (memberUserIds.Count == 0)
+                continue;
 
             var projectDueSoonFormatted = NotificationTimeFormatter.FormatDateTime(project.EndDate!.Value, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
@@ -286,8 +274,8 @@ public sealed class DeadlineNotificationService : BackgroundService
                 $"Dự án '{project.Name}' sẽ hết hạn vào {projectDueSoonFormatted}.",
                 NotificationType.Deadline,
                 NotificationPriority.High,
-                managerUserId,
-                memberUserIds.Append(managerUserId),
+                SystemSenderUserId,
+                memberUserIds,
                 projectId: project.Id,
                 notificationCode: "PROJECT_DUE_SOON",
                 deduplicationKey: $"PROJECT:{project.Id}:DUE_SOON:{project.EndDate:O}",

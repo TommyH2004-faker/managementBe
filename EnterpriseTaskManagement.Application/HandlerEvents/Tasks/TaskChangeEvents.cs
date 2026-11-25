@@ -54,3 +54,26 @@ public sealed record TasksBulkImportedEvent(
     Guid ActorUserId,
     Guid ProjectManagerId,
     int TotalImportedCount) : INotification;
+
+public sealed record TaskChecklistItemToggledEvent(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid BoardId,
+    string TaskTitle,
+    string ItemContent,
+    bool IsCompleted,
+    Guid ActorUserId) : ITaskChangeEvent
+{
+    public string NotificationCode => IsCompleted ? "TASK_CHECKLIST_COMPLETED" : "TASK_CHECKLIST_REOPENED";
+}
+
+public sealed record TaskAttachmentAddedEvent(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid BoardId,
+    string TaskTitle,
+    string FileName,
+    Guid ActorUserId) : ITaskChangeEvent
+{
+    public string NotificationCode => "TASK_ATTACHMENT_ADDED";
+}

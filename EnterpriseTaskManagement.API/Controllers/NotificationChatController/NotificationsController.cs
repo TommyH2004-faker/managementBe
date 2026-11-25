@@ -120,6 +120,17 @@ public sealed class NotificationsController : ApiController
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
+        if (!_currentUser.IsAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                isSuccess = false,
+                statusCode = StatusCodes.Status403Forbidden,
+                code = "Notification.SystemAdminRequired",
+                message = "Chỉ Quản trị viên mới có quyền xem danh sách thông báo toàn hệ thống."
+            });
+        }
+
         var result = await _mediator.Send(
             new GetSystemNotificationsQuery(kind, page, pageSize),
             cancellationToken);
