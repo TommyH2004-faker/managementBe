@@ -428,6 +428,7 @@ public sealed class NotificationAuditRemediationTests
 
         var itemRepo = new Mock<IChecklistItemRepository>();
         itemRepo.Setup(r => r.GetByIdAsync(item.Id, It.IsAny<CancellationToken>())).ReturnsAsync(item);
+        itemRepo.Setup(r => r.GetByChecklistIdAsync(checklist.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { item });
         var clRepo = new Mock<IChecklistRepository>();
         clRepo.Setup(r => r.GetByIdAsync(checklist.Id, It.IsAny<CancellationToken>())).ReturnsAsync(checklist);
         var taskRepo = new Mock<ITaskItemRepository>();

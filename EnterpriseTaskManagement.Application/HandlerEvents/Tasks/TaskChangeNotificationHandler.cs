@@ -73,11 +73,11 @@ public sealed class TaskChangeNotificationHandler :
     public Task Handle(TaskChecklistItemToggledEvent notification, CancellationToken cancellationToken)
     {
         var title = notification.IsCompleted
-            ? "Hoàn thành mục checklist"
-            : "Bỏ hoàn thành mục checklist";
+            ? "Hoàn thành checklist"
+            : "Mở lại checklist";
         var content = notification.IsCompleted
-            ? $"Mục '{notification.ItemContent}' trong công việc '{notification.TaskTitle}' đã được đánh dấu hoàn thành."
-            : $"Mục '{notification.ItemContent}' trong công việc '{notification.TaskTitle}' đã được bỏ đánh dấu hoàn thành.";
+            ? $"Danh sách kiểm tra '{notification.ChecklistTitle}' trong công việc '{notification.TaskTitle}' đã hoàn thành 100%."
+            : $"Danh sách kiểm tra '{notification.ChecklistTitle}' trong công việc '{notification.TaskTitle}' đã được mở lại.";
 
         return SendAsync(
             notification,

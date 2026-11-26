@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -14,17 +15,20 @@ public sealed class ReopenChecklistHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _auditTrail;
     private readonly IActivityTrail _activityTrail;
+    private readonly ITaskItemRepository? _taskRepository;
 
     public ReopenChecklistHandler(
         IChecklistRepository checklistRepository,
         IUnitOfWork unitOfWork,
         IAuditTrail auditTrail,
-        IActivityTrail activityTrail)
+        IActivityTrail activityTrail,
+        ITaskItemRepository? taskRepository = null)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
         _auditTrail = auditTrail;
         _activityTrail = activityTrail;
+        _taskRepository = taskRepository;
     }
 
     public async Task<Result> Handle(
@@ -35,9 +39,18 @@ public sealed class ReopenChecklistHandler
             request.Id,
             cancellationToken);
 
-        if (checklist is null)
+        if (checklist is null || checklist.IsDeleted)
         {
             return Result.Failure(CommonErrors.NotFound);
+        }
+
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            checklist.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+        {
+            return Result.Failure(taskCheck.Error);
         }
 
         var result = checklist.Reopen();

@@ -162,8 +162,9 @@ public sealed class MoveTaskCommandHandler
             }
         }
 
-        // 8. Luật Subtask + Checklist + Cổng Done
+        // 8. Luật Subtask + Cổng Done (không bắt buộc 100% Checklist hoàn thành)
         bool isSelfApprovalByAdminOrPm = false;
+        int incompleteChecklistItemCount = 0;
         if (newStatus == TaskStatusEnum.Done && oldStatus != TaskStatusEnum.Done)
         {
             // 8a. Không cho cha sang Done khi còn subtask chưa Done
@@ -177,20 +178,14 @@ public sealed class MoveTaskCommandHandler
                     ErrorType.Validation));
             }
 
-            // 8b. Checklist incomplete check
+            // 8b. Ghi nhận số mục Checklist chưa hoàn thành (nếu có) để lưu vào ActivityLog.
+            // Không chặn Review -> Done, không tự động tick CheckItem hay hoàn thành Checklist, không phát TASK_CHECKLIST_COMPLETED.
             var checklists = await _checklistRepository.GetByTaskIdAsync(request.TaskId, cancellationToken);
-            var hasIncompleteItems = checklists.Any(c => c.Items.Any(i => !i.IsCompleted));
-            if (hasIncompleteItems)
+            if (checklists is not null)
             {
-                return Result.Failure(new Error(
-                    "Task.ChecklistIncomplete",
-                    "Không thể hoàn thành công việc khi danh sách kiểm tra (Checklist) chưa hoàn thành 100%. Vui lòng tích hoàn tất tất cả mục con trước.",
-                    ErrorType.Validation));
-            }
-
-            foreach (var c in checklists.Where(c => c.Items.Count > 0 && c.Items.All(i => i.IsCompleted) && !c.IsCompleted))
-            {
-                c.Complete();
+                incompleteChecklistItemCount = checklists
+                    .Where(c => !c.IsDeleted)
+                    .Sum(c => c.Items.Count(i => !i.IsDeleted && !i.IsCompleted));
             }
 
             // 8c. Cổng Done: BẮT BUỘC đi từ Review -> Done (mọi vai trò kể cả Admin)
@@ -263,9 +258,13 @@ public sealed class MoveTaskCommandHandler
                 ? $"Tự duyệt hoàn thành công việc (Admin/PM) sang cột '{column.Name}'"
                 : $"Chuyển task sang cột '{column.Name}'";
 
+            var activityDescription = newStatus == TaskStatusEnum.Done && incompleteChecklistItemCount > 0
+                ? $"Trạng thái: {oldStatus} → {task.Status} (còn {incompleteChecklistItemCount} mục checklist chưa hoàn thành)"
+                : $"Trạng thái: {oldStatus} → {task.Status}";
+
             await _activity.RecordAsync(
                 ActivityType.TaskMoved, task.Id, activityTitle,
-                $"Trạng thái: {oldStatus} → {task.Status}",
+                activityDescription,
                 cancellationToken);
         }
 

@@ -1,21 +1,26 @@
-using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.UpdateCheckList;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using MediatR;
+
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.UpdateCheckList;
+
 public sealed class UpdateChecklistHandler
     : IRequestHandler<UpdateChecklistCommand, Result>
 {
     private readonly IChecklistRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ITaskItemRepository? _taskRepository;
 
     public UpdateChecklistHandler(
         IChecklistRepository repository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ITaskItemRepository? taskRepository = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
+        _taskRepository = taskRepository;
     }
 
     public async Task<Result> Handle(
@@ -26,8 +31,15 @@ public sealed class UpdateChecklistHandler
             request.Id,
             cancellationToken);
 
-        if (checklist is null)
+        if (checklist is null || checklist.IsDeleted)
             return Result.Failure(CommonErrors.NotFound);
+
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            checklist.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+            return Result.Failure(taskCheck.Error);
 
         var result = checklist.Rename(request.Title);
 

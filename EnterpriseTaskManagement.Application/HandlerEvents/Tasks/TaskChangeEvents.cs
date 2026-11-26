@@ -60,10 +60,11 @@ public sealed record TaskChecklistItemToggledEvent(
     Guid ProjectId,
     Guid BoardId,
     string TaskTitle,
-    string ItemContent,
+    string ChecklistTitle,
     bool IsCompleted,
     Guid ActorUserId) : ITaskChangeEvent
 {
+    public string ItemContent => ChecklistTitle;
     public string NotificationCode => IsCompleted ? "TASK_CHECKLIST_COMPLETED" : "TASK_CHECKLIST_REOPENED";
 }
 

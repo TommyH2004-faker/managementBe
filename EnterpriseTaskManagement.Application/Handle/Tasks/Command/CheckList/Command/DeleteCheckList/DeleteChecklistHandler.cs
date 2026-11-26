@@ -1,84 +1,6 @@
-// using EnterpriseTaskManagement.Application.Abstractions.Auditing;
-// using EnterpriseTaskManagement.Application.Repositories;
-// using EnterpriseTaskManagement.Domain.Common.Results;
-// using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-// using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
-// using MediatR;
-
-// namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.DeleteCheckList;
-
-// public sealed class DeleteChecklistHandler
-//     : IRequestHandler<DeleteChecklistCommand, Result>
-// {
-//     private readonly IChecklistRepository _repository;
-//     private readonly IUnitOfWork _unitOfWork;
-//     private readonly IAuditTrail _auditTrail;
-//     private readonly IActivityTrail _activityTrail;
-
-//     public DeleteChecklistHandler(
-//         IChecklistRepository repository,
-//         IUnitOfWork unitOfWork,
-//         IAuditTrail auditTrail,
-//         IActivityTrail activityTrail)
-//     {
-//         _repository = repository;
-//         _unitOfWork = unitOfWork;
-//         _auditTrail = auditTrail;
-//         _activityTrail = activityTrail;
-//     }
-
-//     public async Task<Result> Handle(
-//         DeleteChecklistCommand request,
-//         CancellationToken cancellationToken)
-//     {
-//         var checklist = await _repository.GetByIdAsync(
-//             request.Id,
-//             cancellationToken);
-
-//         if (checklist is null)
-//         {
-//             return Result.Failure(CommonErrors.NotFound);
-//         }
-
-//         var taskId = checklist.TaskId;
-//         var checklistId = checklist.Id;
-
-//         var result = checklist.Delete();
-
-//         if (result.IsFailure)
-//         {
-//             return result;
-//         }
-
-//         var description = $"Checklist {checklistId} was deleted.";
-
-//         await _auditTrail.RecordAsync(
-//             module: AuditModule.ProjectManagement,
-//             entityType: AuditEntityType.Task,
-//             entityId: taskId,
-//             action: AuditAction.Delete,
-//             description: description,
-//             oldValues: new
-//             {
-//                 ChecklistId = checklistId,
-//                 TaskId = taskId
-//             },
-//             cancellationToken: cancellationToken);
-
-//         await _activityTrail.RecordAsync(
-//             activityType: ActivityType.ChecklistChanged,
-//             entityId: taskId,
-//             title: "Checklist deleted",
-//             description: description,
-//             cancellationToken: cancellationToken);
-
-//         await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-//         return Result.Success();
-//     }
-// }
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -94,16 +16,16 @@ public sealed class DeleteChecklistHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _auditTrail;
     private readonly IActivityTrail _activityTrail;
-    private readonly ITaskItemRepository _taskRepository;
-    private readonly ICurrentUser _currentUser;
+    private readonly ITaskItemRepository? _taskRepository;
+    private readonly ICurrentUser? _currentUser;
 
     public DeleteChecklistHandler(
         IChecklistRepository repository,
         IUnitOfWork unitOfWork,
         IAuditTrail auditTrail,
         IActivityTrail activityTrail,
-        ITaskItemRepository taskRepository,
-        ICurrentUser currentUser)
+        ITaskItemRepository? taskRepository = null,
+        ICurrentUser? currentUser = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
@@ -121,9 +43,18 @@ public sealed class DeleteChecklistHandler
             request.Id,
             cancellationToken);
 
-        if (checklist is null)
+        if (checklist is null || checklist.IsDeleted)
         {
             return Result.Failure(CommonErrors.NotFound);
+        }
+
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            checklist.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+        {
+            return Result.Failure(taskCheck.Error);
         }
 
         var taskId = checklist.TaskId;

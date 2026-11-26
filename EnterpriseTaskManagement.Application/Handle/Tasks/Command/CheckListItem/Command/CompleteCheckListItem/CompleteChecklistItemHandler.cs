@@ -1,9 +1,11 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -46,22 +48,39 @@ public sealed class CompleteChecklistItemHandler
             request.Id,
             cancellationToken);
 
-        if (item is null)
+        if (item is null || item.IsDeleted)
             return Result.Failure(CommonErrors.NotFound);
-
-        var wasCompleted = item.IsCompleted;
-
-        var result = item.Complete();
-
-        if (result.IsFailure)
-            return result;
 
         var checklist = await _checklistRepository.GetByIdAsync(
             item.ChecklistId,
             cancellationToken);
 
-        if (checklist is null)
+        if (checklist is null || checklist.IsDeleted)
             return Result.Failure(CommonErrors.NotFound);
+
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            checklist.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+            return Result.Failure(taskCheck.Error);
+
+        var existingItems = await _repository.GetByChecklistIdAsync(
+            checklist.Id,
+            cancellationToken);
+
+        var activeItems = NormalizeActiveItems(existingItems, item);
+        bool wasChecklistCompleted = ChecklistTaskGuard.IsChecklistAggregateCompleted(activeItems);
+
+        var result = item.Complete();
+        if (result.IsFailure)
+            return result;
+
+        bool isChecklistNowCompleted = ChecklistTaskGuard.IsChecklistAggregateCompleted(activeItems);
+        if (isChecklistNowCompleted && !checklist.IsCompleted)
+        {
+            checklist.Complete();
+        }
 
         await _activity.RecordAsync(
             ActivityType.ChecklistChanged,
@@ -69,40 +88,52 @@ public sealed class CompleteChecklistItemHandler
             $"Đã hoàn thành mục '{item.Content}'",
             cancellationToken: cancellationToken);
 
-        // Lưu trạng thái ChecklistItem trước.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Tính lại Progress của Task và Parent Task.
         await _checklistRepository.RecalculateTaskProgressAsync(
             checklist.TaskId,
             cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Chỉ phát Notification khi trạng thái thực sự đổi từ chưa hoàn thành -> hoàn thành
-        if (!wasCompleted &&
-            item.IsCompleted &&
+        // Phương án 1A: Chỉ phát TASK_CHECKLIST_COMPLETED khi trạng thái tổng thể Checklist chuyển Incomplete -> Completed
+        if (!wasChecklistCompleted &&
+            isChecklistNowCompleted &&
             _publisher is not null &&
-            _taskRepository is not null &&
+            taskCheck.Value is not null &&
             _currentUser?.UserId is Guid actorUserId &&
             actorUserId != Guid.Empty)
         {
-            var task = await _taskRepository.GetByIdAsync(checklist.TaskId, cancellationToken);
-            if (task is not null && !task.IsDeleted)
-            {
-                await _publisher.Publish(
-                    new TaskChecklistItemToggledEvent(
-                        task.Id,
-                        task.ProjectId,
-                        task.BoardId,
-                        task.Title,
-                        item.Content,
-                        IsCompleted: true,
-                        actorUserId),
-                    cancellationToken);
-            }
+            var task = taskCheck.Value;
+            await _publisher.Publish(
+                new TaskChecklistItemToggledEvent(
+                    task.Id,
+                    task.ProjectId,
+                    task.BoardId,
+                    task.Title,
+                    checklist.Title,
+                    IsCompleted: true,
+                    actorUserId),
+                cancellationToken);
         }
 
         return Result.Success();
+    }
+
+    private static List<ChecklistItem> NormalizeActiveItems(
+        IReadOnlyList<ChecklistItem>? existingItems,
+        ChecklistItem currentItem)
+    {
+        if (existingItems is null || existingItems.Count == 0)
+            return new List<ChecklistItem> { currentItem };
+
+        var list = existingItems.Where(i => !i.IsDeleted).ToList();
+        var idx = list.FindIndex(i => i.Id == currentItem.Id);
+        if (idx >= 0)
+            list[idx] = currentItem;
+        else
+            list.Add(currentItem);
+
+        return list;
     }
 }

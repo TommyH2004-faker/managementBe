@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -15,16 +16,16 @@ public sealed class CompleteChecklistHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _auditTrail;
     private readonly IActivityTrail _activityTrail;
-    private readonly ITaskItemRepository _taskRepository;
-    private readonly ICurrentUser _currentUser;
+    private readonly ITaskItemRepository? _taskRepository;
+    private readonly ICurrentUser? _currentUser;
 
     public CompleteChecklistHandler(
         IChecklistRepository checklistRepository,
         IUnitOfWork unitOfWork,
         IAuditTrail auditTrail,
         IActivityTrail activityTrail,
-        ITaskItemRepository taskRepository,
-        ICurrentUser currentUser)
+        ITaskItemRepository? taskRepository = null,
+        ICurrentUser? currentUser = null)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
@@ -42,9 +43,18 @@ public sealed class CompleteChecklistHandler
             request.Id,
             cancellationToken);
 
-        if (checklist is null)
+        if (checklist is null || checklist.IsDeleted)
         {
             return Result.Failure(CommonErrors.NotFound);
+        }
+
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            checklist.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+        {
+            return Result.Failure(taskCheck.Error);
         }
 
         var result = checklist.Complete();

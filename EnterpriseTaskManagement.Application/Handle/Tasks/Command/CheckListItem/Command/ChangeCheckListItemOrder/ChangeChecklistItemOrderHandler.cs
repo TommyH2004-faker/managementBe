@@ -1,9 +1,11 @@
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Command.ChangeCheckListItemOrder;
+
 public sealed class ChangeChecklistItemOrderHandler
     : IRequestHandler<
         ChangeChecklistItemOrderCommand,
@@ -11,13 +13,19 @@ public sealed class ChangeChecklistItemOrderHandler
 {
     private readonly IChecklistItemRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IChecklistRepository? _checklistRepository;
+    private readonly ITaskItemRepository? _taskRepository;
 
     public ChangeChecklistItemOrderHandler(
         IChecklistItemRepository repository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IChecklistRepository? checklistRepository = null,
+        ITaskItemRepository? taskRepository = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
+        _checklistRepository = checklistRepository;
+        _taskRepository = taskRepository;
     }
 
     public async Task<Result> Handle(
@@ -28,8 +36,22 @@ public sealed class ChangeChecklistItemOrderHandler
             request.Id,
             cancellationToken);
 
-        if (item is null)
+        if (item is null || item.IsDeleted)
             return Result.Failure(CommonErrors.NotFound);
+
+        if (_checklistRepository is not null)
+        {
+            var checklist = await _checklistRepository.GetByIdAsync(item.ChecklistId, cancellationToken);
+            if (checklist is null || checklist.IsDeleted)
+                return Result.Failure(CommonErrors.NotFound);
+
+            var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+                _taskRepository,
+                checklist.TaskId,
+                cancellationToken);
+            if (taskCheck.IsFailure)
+                return Result.Failure(taskCheck.Error);
+        }
 
         var result = item.ChangeOrder(
             request.OrderIndex);

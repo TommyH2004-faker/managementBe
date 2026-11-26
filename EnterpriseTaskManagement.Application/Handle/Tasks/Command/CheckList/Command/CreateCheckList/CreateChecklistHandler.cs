@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
@@ -15,16 +16,16 @@ public sealed class CreateChecklistHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _auditTrail;
     private readonly IActivityTrail _activityTrail;
-    private readonly ITaskItemRepository _taskRepository;
-    private readonly ICurrentUser _currentUser;
+    private readonly ITaskItemRepository? _taskRepository;
+    private readonly ICurrentUser? _currentUser;
 
     public CreateChecklistHandler(
         IChecklistRepository checklistRepository,
         IUnitOfWork unitOfWork,
         IAuditTrail auditTrail,
         IActivityTrail activityTrail,
-        ITaskItemRepository taskRepository,
-        ICurrentUser currentUser)
+        ITaskItemRepository? taskRepository = null,
+        ICurrentUser? currentUser = null)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
@@ -38,6 +39,15 @@ public sealed class CreateChecklistHandler
         CreateChecklistCommand request,
         CancellationToken cancellationToken)
     {
+        var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
+            _taskRepository,
+            request.TaskId,
+            cancellationToken);
+        if (taskCheck.IsFailure)
+        {
+            return Result.Failure<Guid>(taskCheck.Error);
+        }
+
         var result = Checklist.Create(
             request.TaskId,
             request.Title);
