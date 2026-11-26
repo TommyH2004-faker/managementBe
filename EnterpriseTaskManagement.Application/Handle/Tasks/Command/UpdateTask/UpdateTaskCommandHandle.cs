@@ -191,12 +191,7 @@ public sealed class UpdateTaskCommandHandler
                 changedFields.Add("độ ưu tiên");
                 fieldChanges.Add(new FieldChange("Độ ưu tiên", oldValues.Priority.ToString(), task.Priority.ToString()));
             }
-            if (oldValues.StartDate != task.StartDate)
-            {
-                changedFields.Add("ngày bắt đầu");
-                fieldChanges.Add(new FieldChange("Ngày bắt đầu", NotificationTimeFormatter.FormatDate(oldValues.StartDate, tz), NotificationTimeFormatter.FormatDate(task.StartDate, tz)));
-            }
-            if (oldValues.DueDate != task.DueDate)
+            if (oldValues.DueDate?.Date != task.DueDate?.Date)
             {
                 changedFields.Add("hạn chót");
                 fieldChanges.Add(new FieldChange("Hạn chót", NotificationTimeFormatter.FormatDate(oldValues.DueDate, tz), NotificationTimeFormatter.FormatDate(task.DueDate, tz)));

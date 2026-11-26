@@ -328,12 +328,14 @@ public sealed class NotificationAuditRemediationTests
     }
 
     [Fact]
-    public async Task UpdateTask_DescriptionOnlyChange_DoesNotPublishTaskUpdatedEvent()
+    public async Task UpdateTask_DescriptionOrStartDateOrSameDayDueTime_DoesNotPublish_WhileRealDueDateAndNullTransitionsPublish()
     {
         var managerId = Guid.NewGuid();
-        var project = Project.Create("PTU1", "Proj TU", "", Guid.NewGuid(), managerId, DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(10), ProjectPriority.Medium).Value!;
+        var project = Project.Create("PTU1", "Proj TU", "", Guid.NewGuid(), managerId, DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(30), ProjectPriority.Medium).Value!;
         project.Start(managerId);
-        var task = TaskItem.Create(project.Id, Guid.NewGuid(), Guid.NewGuid(), "Same Title", "Old Desc", TaskType.Task, TaskPriority.Medium, managerId, DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(5)).Value!;
+        var baseStart = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var baseDueMorning = new DateTime(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc);
+        var task = TaskItem.Create(project.Id, Guid.NewGuid(), Guid.NewGuid(), "Same Title", "Old Desc", TaskType.Task, TaskPriority.Medium, managerId, baseStart, baseDueMorning).Value!;
 
         var taskRepo = new Mock<ITaskItemRepository>();
         taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
@@ -347,6 +349,7 @@ public sealed class NotificationAuditRemediationTests
         currentUser.SetupGet(u => u.UserId).Returns(managerId);
         currentUser.SetupGet(u => u.IsAdmin).Returns(false);
         var publisher = new Mock<IPublisher>();
+        var activityTrail = new Mock<IActivityTrail>();
 
         var scheduleValidator = new Mock<ITaskScheduleValidator>();
         scheduleValidator.Setup(v => v.ValidateTaskScheduleAsync(
@@ -356,15 +359,63 @@ public sealed class NotificationAuditRemediationTests
 
         var handler = new UpdateTaskCommandHandler(
             taskRepo.Object, projectRepo.Object, access.Object, scheduleValidator.Object,
-            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IAuditTrail>().Object, activityTrail.Object,
             new Mock<IUnitOfWork>().Object, currentUser.Object, publisher.Object);
 
-        var res = await handler.Handle(
-            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, task.StartDate, task.DueDate),
+        // 1. Chỉ đổi Description -> KHÔNG phát TASK_UPDATED, nhưng vẫn ghi ActivityLog
+        var resDesc = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, baseStart, baseDueMorning),
             CancellationToken.None);
-
-        Assert.True(res.IsSuccess);
+        Assert.True(resDesc.IsSuccess);
         publisher.Verify(p => p.Publish(It.IsAny<TaskUpdatedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        activityTrail.Verify(a => a.RecordAsync(
+            EnterpriseTaskManagement.Domain.Enums.AuditEnum.ActivityType.TaskUpdated, task.Id, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        // 2. Chỉ đổi StartDate -> KHÔNG phát TASK_UPDATED, vẫn ghi ActivityLog
+        var newStart = baseStart.AddDays(2);
+        var resStart = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, newStart, baseDueMorning),
+            CancellationToken.None);
+        Assert.True(resStart.IsSuccess);
+        publisher.Verify(p => p.Publish(It.IsAny<TaskUpdatedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // 3. DueDate chỉ đổi giờ trong cùng ngày (08:00 -> 22:30 UTC cùng ngày 2026-12-10) -> KHÔNG phát TASK_UPDATED
+        var sameDayEvening = new DateTime(2026, 12, 10, 22, 30, 0, DateTimeKind.Utc);
+        var resSameDay = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, newStart, sameDayEvening),
+            CancellationToken.None);
+        Assert.True(resSameDay.IsSuccess);
+        publisher.Verify(p => p.Publish(It.IsAny<TaskUpdatedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // 4. DueDate đổi sang ngày khác -> CÓ phát TASK_UPDATED (chỉ chứa trường "hạn chót")
+        var nextWeekDue = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
+        var resDueChanged = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, newStart, nextWeekDue),
+            CancellationToken.None);
+        Assert.True(resDueChanged.IsSuccess);
+        publisher.Verify(p => p.Publish(
+            It.Is<TaskUpdatedEvent>(e => e.ChangedFields.Count == 1 && e.ChangedFields.Contains("hạn chót")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // 5. DueDate từ có ngày -> null -> CÓ phát TASK_UPDATED
+        publisher.Invocations.Clear();
+        var resDueCleared = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, newStart, null),
+            CancellationToken.None);
+        Assert.True(resDueCleared.IsSuccess);
+        publisher.Verify(p => p.Publish(
+            It.Is<TaskUpdatedEvent>(e => e.ChangedFields.Contains("hạn chót")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // 6. DueDate từ null -> có ngày -> CÓ phát TASK_UPDATED
+        publisher.Invocations.Clear();
+        var resDueSetFromNull = await handler.Handle(
+            new UpdateTaskCommand(task.Id, "Same Title", "Updated Description Only", TaskPriority.Medium, newStart, nextWeekDue),
+            CancellationToken.None);
+        Assert.True(resDueSetFromNull.IsSuccess);
+        publisher.Verify(p => p.Publish(
+            It.Is<TaskUpdatedEvent>(e => e.ChangedFields.Contains("hạn chót")),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
