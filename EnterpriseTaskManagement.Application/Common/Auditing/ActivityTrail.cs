@@ -13,6 +13,8 @@ public sealed class ActivityTrail : IActivityTrail
     private readonly IEmployeeProfileRepository _employeeRepository;
     private readonly ICurrentUser _currentUser;
 
+    public Guid? LastRecordedActivityId { get; private set; }
+
     public ActivityTrail(
         IActivityLogRepository activityLogRepository,
         IEmployeeProfileRepository employeeRepository,
@@ -64,6 +66,8 @@ public sealed class ActivityTrail : IActivityTrail
                 $"Invalid activity entry [{created.Error.Code}]: " +
                 created.Error.Description);
         }
+
+        LastRecordedActivityId = created.Value.Id;
 
         await _activityLogRepository.AddAsync(
             created.Value,

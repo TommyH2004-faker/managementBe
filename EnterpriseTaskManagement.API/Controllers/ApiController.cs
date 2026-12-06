@@ -80,6 +80,8 @@ public abstract class ApiController : ControllerBase
 
             ErrorType.Unauthorized => Unauthorized(response),
 
+            ErrorType.Authentication => Unauthorized(response),
+
             ErrorType.Forbidden => StatusCode(
                 StatusCodes.Status403Forbidden,
                 response),
@@ -101,6 +103,8 @@ public abstract class ApiController : ControllerBase
             ErrorType.Conflict => StatusCodes.Status409Conflict,
 
             ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
+
+            ErrorType.Authentication => StatusCodes.Status401Unauthorized,
 
             ErrorType.Forbidden => StatusCodes.Status403Forbidden,
 

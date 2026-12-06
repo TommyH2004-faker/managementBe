@@ -55,6 +55,11 @@ public sealed class ProjectAccessBehavior<TRequest, TResponse>
             hasProjectResource = true;
             projectId = (Guid)property.GetValue(request)!;
         }
+        else if (property?.PropertyType == typeof(Guid?) && property.GetValue(request) is Guid nullableProjId && nullableProjId != Guid.Empty)
+        {
+            hasProjectResource = true;
+            projectId = nullableProjId;
+        }
         else
         {
             var taskProperty = requestType.GetProperty(
@@ -66,6 +71,13 @@ public sealed class ProjectAccessBehavior<TRequest, TResponse>
                 hasProjectResource = true;
                 projectId = await _projectAccessService.GetTaskProjectIdAsync(
                     (Guid)taskProperty.GetValue(request)!,
+                    cancellationToken);
+            }
+            else if (taskProperty?.PropertyType == typeof(Guid?) && taskProperty.GetValue(request) is Guid nullableTaskId && nullableTaskId != Guid.Empty)
+            {
+                hasProjectResource = true;
+                projectId = await _projectAccessService.GetTaskProjectIdAsync(
+                    nullableTaskId,
                     cancellationToken);
             }
             else

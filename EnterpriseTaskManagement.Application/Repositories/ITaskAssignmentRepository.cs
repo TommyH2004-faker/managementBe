@@ -13,6 +13,11 @@ public interface ITaskAssignmentRepository
         Guid employeeId,
         CancellationToken cancellationToken = default);
 
+    Task<List<TaskAssignment>> GetActiveByProjectAndAssigneeAsync(
+        Guid projectId,
+        Guid employeeId,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(
         TaskAssignment assignment,
         CancellationToken cancellationToken = default);

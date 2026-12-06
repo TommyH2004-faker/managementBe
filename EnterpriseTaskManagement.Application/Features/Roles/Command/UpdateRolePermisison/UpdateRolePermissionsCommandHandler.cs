@@ -1,5 +1,6 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Roles.Command.UpdateRolePermisison;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -13,18 +14,21 @@ public sealed class UpdateRolePermissionsCommandHandler
     : IRequestHandler<UpdateRolePermissionsCommand, Result>
 {
     private readonly IRoleRepository _roleRepository;
-    private readonly IAuditTrail _audit;    
+    private readonly IAuditTrail _audit;
     private readonly IPermissionRepository _permissionRepository;
+    private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateRolePermissionsCommandHandler(
         IRoleRepository roleRepository,
         IPermissionRepository permissionRepository,
         IAuditTrail audit,
+        ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _roleRepository = roleRepository;
         _permissionRepository = permissionRepository;
+        _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _audit = audit;
     }
@@ -40,6 +44,9 @@ public sealed class UpdateRolePermissionsCommandHandler
         if (role is null)
             return Result.Failure(RoleErrors.NotFound);
 
+        if (role.IsSystem)
+            return Result.Failure(RoleErrors.CannotModifySystemRolePermissions);
+
         var permissionIds = request.PermissionIds
             .Distinct()
             .ToHashSet();
@@ -51,6 +58,26 @@ public sealed class UpdateRolePermissionsCommandHandler
 
         if (permissions.Count != permissionIds.Count)
             return Result.Failure(PermissionErrors.NotFound);
+
+        var isSuperAdmin = _currentUser.Roles.Any(r =>
+            string.Equals(r, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase));
+
+        if (!isSuperAdmin && permissionIds.Count > 0)
+        {
+            var callerAllowedPermissionIds = new HashSet<Guid>();
+            foreach (var roleCode in _currentUser.Roles)
+            {
+                var callerRole = await _roleRepository.GetByCodeAsync(roleCode, cancellationToken);
+                if (callerRole is null) continue;
+                foreach (var rp in callerRole.RolePermissions)
+                {
+                    callerAllowedPermissionIds.Add(rp.PermissionId);
+                }
+            }
+
+            if (permissionIds.Any(pid => !callerAllowedPermissionIds.Contains(pid)))
+                return Result.Failure(RoleErrors.CannotGrantExceedingPermissions);
+        }
 
         var currentPermissionIds = role.RolePermissions
             .Select(x => x.PermissionId)

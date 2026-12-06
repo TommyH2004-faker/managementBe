@@ -7,6 +7,7 @@ using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.DeleteProject;
@@ -18,19 +19,22 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public DeleteProjectCommandHandler(
         IProjectRepository projectRepository,
         IAuditTrail audit,
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -44,6 +48,20 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
         if (project is null)
         {
             return Result.Failure(ProjectErrors.ProjectNotFound);
+        }
+
+        var currentUserId = _currentUser.UserId;
+        bool isManager = currentUserId.HasValue &&
+            (project.ManagerId == currentUserId.Value ||
+             (_projectAccessService is not null &&
+              await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)));
+
+        if (!_currentUser.IsAdmin && !isManager)
+        {
+            return Result.Failure(new Error(
+                "Project.DeleteForbidden",
+                "Chỉ Quản lý dự án, Trưởng phòng chủ quản hoặc Quản trị viên mới có quyền xóa dự án.",
+                ErrorType.Forbidden));
         }
 
         if (project.Status is not (ProjectStatus.Planning or ProjectStatus.Cancelled))

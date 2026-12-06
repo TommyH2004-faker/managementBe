@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -24,6 +25,7 @@ public sealed class AddProjectMemberCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public AddProjectMemberCommandHandler(
         IProjectRepository projectRepository,
@@ -33,7 +35,8 @@ public sealed class AddProjectMemberCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _userRepository = userRepository;
@@ -43,6 +46,7 @@ public sealed class AddProjectMemberCommandHandler
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -70,11 +74,15 @@ public sealed class AddProjectMemberCommandHandler
         if (_currentUser.UserId is not Guid currentUserId || currentUserId == Guid.Empty)
             return Result.Failure(CommonErrors.Unauthorized);
 
-        if (!_currentUser.IsAdmin && project.ManagerId != currentUserId)
+        bool isManager = project.ManagerId == currentUserId ||
+            (_projectAccessService is not null &&
+             await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken));
+
+        if (!_currentUser.IsAdmin && !isManager)
         {
             return Result.Failure(new Error(
                 "ProjectMember.AddForbidden",
-                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền thêm thành viên vào dự án.",
+                "Chỉ Quản lý dự án, Trưởng phòng chủ quản hoặc Quản trị viên mới có quyền thêm thành viên vào dự án.",
                 ErrorType.Forbidden));
         }
 

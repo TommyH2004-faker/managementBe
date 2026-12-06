@@ -5,6 +5,7 @@ using EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmploye
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.DeleteEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetAllEmployee;
+using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPagedEmployees;
 using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPendingAccounts;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -49,6 +50,16 @@ public sealed class EmployeeController : ApiController
     [Authorize(Policy = PermissionConstants.Employee.View)]
     public async Task<IActionResult> GetAll(
         [FromQuery] GetAllEmployeesQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("paged")]
+    [Authorize(Policy = PermissionConstants.Employee.View)]
+    public async Task<IActionResult> GetPaged(
+        [FromQuery] GetPagedEmployeesQuery query,
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(query, cancellationToken);

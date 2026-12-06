@@ -32,7 +32,7 @@ public sealed class TokenFactory : ITokenFactory
 
         var days =
             int.Parse(
-                _configuration["JwtOptions:RefreshTokenExpirationInDays"]!);
+                _configuration["JwtOptions:RefreshTokenExpirationInDays"] ?? "7");
 
         return new RefreshTokenResult(
             token,
@@ -54,6 +54,12 @@ public sealed class TokenFactory : ITokenFactory
         string token,
         string tokenHash)
     {
-        return Hash(token) == tokenHash;
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(tokenHash))
+            return false;
+
+        var computedBytes = Encoding.UTF8.GetBytes(Hash(token));
+        var expectedBytes = Encoding.UTF8.GetBytes(tokenHash.Trim().ToUpperInvariant());
+
+        return CryptographicOperations.FixedTimeEquals(computedBytes, expectedBytes);
     }
 }

@@ -1,7 +1,10 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
+using DepartmentMemberEntity = EnterpriseTaskManagement.Domain.Entities.Organization.DepartmentMember;
 
 namespace EnterpriseTaskManagement.Application.Handle.Department.Queries.GetByIdDepartment;
 
@@ -10,19 +13,36 @@ public class GetByIdDepartmentQueriesHandler
 {
     private readonly IDepartmentRepository _departmentRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IDepartmentMemberRepository? _departmentMemberRepository;
+    private readonly IEmployeeProfileRepository? _employeeProfileRepository;
+    private readonly ICurrentUser? _currentUser;
 
     public GetByIdDepartmentQueriesHandler(
         IDepartmentRepository departmentRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IDepartmentMemberRepository? departmentMemberRepository = null,
+        IEmployeeProfileRepository? employeeProfileRepository = null,
+        ICurrentUser? currentUser = null)
     {
         _departmentRepository = departmentRepository;
         _unitOfWork = unitOfWork;
+        _departmentMemberRepository = departmentMemberRepository;
+        _employeeProfileRepository = employeeProfileRepository;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<DepartmentResponse>> Handle(
         GetByIdDepartmentQueries request,
         CancellationToken cancellationToken)
     {
+        if (_currentUser is not null && !_currentUser.IsAdmin)
+        {
+            return Result.Failure<DepartmentResponse>(
+                new Error(
+                    "Department.Forbidden",
+                    "Tài khoản Nhân viên không có quyền xem chi tiết quản lý Phòng ban.",
+                    ErrorType.Forbidden));
+        }
         var department = await _departmentRepository.GetByIdAsync(
             request.departmentId,
             cancellationToken);
@@ -33,17 +53,65 @@ public class GetByIdDepartmentQueriesHandler
                 new Error("NotFound", "Không tìm thấy phòng ban"));
         }
 
-        var response = new DepartmentResponse(
+        IReadOnlyList<EmployeeResponseDto> allEmployees = Array.Empty<EmployeeResponseDto>();
+        Dictionary<Guid, EmployeeResponseDto> employeesByUserId = new();
+        if (_employeeProfileRepository is not null)
+        {
+            allEmployees = await _employeeProfileRepository.GetAllAsync(
+                includeInactive: true,
+                cancellationToken: cancellationToken) ?? Array.Empty<EmployeeResponseDto>();
+
+            foreach (var emp in allEmployees)
+            {
+                if (emp.UserId != Guid.Empty && !employeesByUserId.ContainsKey(emp.UserId))
+                {
+                    employeesByUserId[emp.UserId] = emp;
+                }
+            }
+        }
+
+        List<DepartmentMemberEntity>? activeMembers = null;
+        var distinctMemberIds = new HashSet<Guid>();
+        foreach (var emp in allEmployees.Where(e => e.IsActive && e.DepartmentId == department.Id && e.UserId != Guid.Empty))
+        {
+            distinctMemberIds.Add(emp.UserId);
+        }
+
+        if (_departmentMemberRepository is not null)
+        {
+            var members = await _departmentMemberRepository.GetMembersByDepartmentIdAsync(
+                department.Id,
+                cancellationToken) ?? new List<DepartmentMemberEntity>();
+            activeMembers = members.Where(m => m.IsActive).ToList();
+            foreach (var m in activeMembers.Where(m => m.UserId != Guid.Empty))
+            {
+                distinctMemberIds.Add(m.UserId);
+            }
+        }
+
+        var (effectiveManagerId, managerName, managerEmail) =
+            DepartmentManagerSyncHelper.ResolveEffectiveManagerFromLoaded(
+                department,
+                activeMembers,
+                allEmployees,
+                employeesByUserId);
+
+        if (effectiveManagerId.HasValue && effectiveManagerId.Value != Guid.Empty)
+        {
+            distinctMemberIds.Add(effectiveManagerId.Value);
+        }
+
+        return Result.Success(new DepartmentResponse(
             department.Id,
             department.Code,
             department.Name,
             department.IsActive,
             department.Description,
-            department.ManagerUserId,
+            effectiveManagerId,
             department.CreatedAt,
-            department.UpdatedAt
-        );
-
-        return Result.Success(response);
+            department.UpdatedAt,
+            managerName,
+            managerEmail,
+            distinctMemberIds.Count));
     }
 }

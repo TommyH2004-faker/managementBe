@@ -2,13 +2,14 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
+using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
-using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.CreateProject;
@@ -24,6 +25,8 @@ public sealed class CreateProjectCommandHandler
     private readonly IActivityTrail _activity;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly IDepartmentMemberRepository? _departmentMemberRepository;
+    private readonly IEmployeeProfileRepository? _employeeProfileRepository;
 
     public CreateProjectCommandHandler(
         IProjectRepository projectRepository,
@@ -33,7 +36,9 @@ public sealed class CreateProjectCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IDepartmentMemberRepository? departmentMemberRepository = null,
+        IEmployeeProfileRepository? employeeProfileRepository = null)
     {
         _projectRepository = projectRepository;
         _departmentRepository = departmentRepository;
@@ -43,99 +48,104 @@ public sealed class CreateProjectCommandHandler
         _activity = activity;
         _currentUser = currentUser;
         _publisher = publisher;
+        _departmentMemberRepository = departmentMemberRepository;
+        _employeeProfileRepository = employeeProfileRepository;
     }
 
     public async Task<Result<ProjectDetail>> Handle(
         CreateProjectCommand request,
         CancellationToken cancellationToken)
     {
-        // ============================================================
-        // 0. Validate Department Active Status
-        // ============================================================
-
         var department = await _departmentRepository.GetByIdAsync(
             request.DepartmentId,
             cancellationToken);
 
         if (department is null || department.IsDeleted)
         {
-            return Result.Failure<ProjectDetail>(
-                DepartmentError.NotFound);
+            return Result.Failure<ProjectDetail>(DepartmentError.NotFound);
         }
 
         if (!department.IsActive)
         {
-            return Result.Failure<ProjectDetail>(
-                DepartmentError.Inactive);
+            return Result.Failure<ProjectDetail>(DepartmentError.Inactive);
         }
 
-        // ============================================================
-        // 1. Check duplicate project code
-        // ============================================================
-
-        if (await _projectRepository.ExistsByCodeAsync(
-                request.Code,
-                cancellationToken))
+        if (await _projectRepository.ExistsByCodeAsync(request.Code, cancellationToken))
         {
-            return Result.Failure<ProjectDetail>(
-                ProjectErrors.ProjectCodeDuplicate);
+            return Result.Failure<ProjectDetail>(ProjectErrors.ProjectCodeDuplicate);
         }
 
-        // ============================================================
-        // 2. Create Project
-        // ============================================================
-
-        var projectResult =
-            EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project.Create(
-                request.Code,
-                request.Name,
-                request.Description,
-                request.DepartmentId,
-                request.ManagerId,
-                request.StartDate,
-                request.EndDate,
-                request.Priority);
+        var projectResult = EnterpriseTaskManagement.Domain.Entities.ProjectManagement.Project.Create(
+            request.Code,
+            request.Name,
+            request.Description,
+            request.DepartmentId,
+            request.ManagerId,
+            request.StartDate,
+            request.EndDate,
+            request.Priority);
 
         if (projectResult.IsFailure)
         {
-            return Result.Failure<ProjectDetail>(
-                projectResult.Error);
+            return Result.Failure<ProjectDetail>(projectResult.Error);
         }
 
         var project = projectResult.Value!;
 
-        // ============================================================
-        // 3. Add Project Members + Tự động thêm ManagerId (PM) vào ProjectMembers
-        //
-        // MemberIds là User.Id.
-        // Project có thể chứa nhân viên thuộc nhiều phòng ban khác nhau.
-        // Không kiểm tra Department ở đây.
-        // ============================================================
-
+        // 1. BẮT BUỘC Quản lý dự án (Project.ManagerId) là thành viên dự án với vai trò ProjectManager
         var managerMemberResult = project.EnsureManagerMember(request.ManagerId);
         if (managerMemberResult.IsFailure)
         {
             return Result.Failure<ProjectDetail>(managerMemberResult.Error);
         }
 
-        foreach (var userId in request.MemberIds.Where(id => id != Guid.Empty && id != request.ManagerId).Distinct())
-        {
-            var memberResult = project.AddMember(userId);
+        // 2. BẮT BUỘC Trưởng phòng / Quản lý của phòng ban chủ quản (ManagerUserId / Head / Chức vụ Manager) là thành viên dự án
+        var mandatoryMemberIds = new HashSet<Guid>();
+        var (resolvedDeptMgrId, _) = await DepartmentManagerSyncHelper.GetExistingDepartmentManagerAsync(
+            department,
+            _departmentMemberRepository,
+            _employeeProfileRepository,
+            cancellationToken);
 
-            if (memberResult.IsFailure)
+        if (resolvedDeptMgrId.HasValue && resolvedDeptMgrId.Value != Guid.Empty)
+        {
+            mandatoryMemberIds.Add(resolvedDeptMgrId.Value);
+        }
+
+        if (department.ManagerUserId.HasValue && department.ManagerUserId.Value != Guid.Empty)
+        {
+            mandatoryMemberIds.Add(department.ManagerUserId.Value);
+        }
+
+        if (_departmentMemberRepository is not null)
+        {
+            var deptMembers = await _departmentMemberRepository.GetMembersByDepartmentIdAsync(
+                department.Id,
+                cancellationToken);
+            foreach (var head in deptMembers.Where(m => m.IsActive && m.Role == DepartmentMemberRole.Head))
             {
-                return Result.Failure<ProjectDetail>(
-                    memberResult.Error);
+                if (head.UserId != Guid.Empty)
+                    mandatoryMemberIds.Add(head.UserId);
             }
         }
 
-        await _projectRepository.AddAsync(
-            project,
-            cancellationToken);
+        // 3. Gộp danh sách thành viên bắt buộc + thành viên được chọn thêm
+        var allAdditionalUserIds = mandatoryMemberIds
+            .Concat(request.MemberIds ?? Array.Empty<Guid>())
+            .Where(id => id != Guid.Empty && id != request.ManagerId)
+            .Distinct()
+            .ToList();
 
-        // ============================================================
-        // 4. Create Default Kanban Board
-        // ============================================================
+        foreach (var userId in allAdditionalUserIds)
+        {
+            var memberResult = project.AddMember(userId);
+            if (memberResult.IsFailure)
+            {
+                return Result.Failure<ProjectDetail>(memberResult.Error);
+            }
+        }
+
+        await _projectRepository.AddAsync(project, cancellationToken);
 
         var boardResult = KanbanBoard.Create(
             project.Id,
@@ -143,54 +153,49 @@ public sealed class CreateProjectCommandHandler
             "Bảng Kanban mặc định của dự án.");
 
         if (boardResult.IsFailure)
-        {
-            return Result.Failure<ProjectDetail>(
-                boardResult.Error);
-        }
+            return Result.Failure<ProjectDetail>(boardResult.Error);
 
         var board = boardResult.Value!;
-
         var setDefaultResult = board.SetDefault();
-
         if (setDefaultResult.IsFailure)
-        {
-            return Result.Failure<ProjectDetail>(
-                setDefaultResult.Error);
-        }
-
-        // ============================================================
-        // 5. Create Default Kanban Columns
-        // ============================================================
+            return Result.Failure<ProjectDetail>(setDefaultResult.Error);
 
         var columnsResult = board.CreateDefaultColumns();
-
         if (columnsResult.IsFailure)
-        {
-            return Result.Failure<ProjectDetail>(
-                columnsResult.Error);
-        }
+            return Result.Failure<ProjectDetail>(columnsResult.Error);
 
-        await _boardRepository.AddAsync(
-            board,
-            cancellationToken);
+        await _boardRepository.AddAsync(board, cancellationToken);
+
         await _audit.RecordAsync(
-        AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.Create,
-        $"Tạo dự án '{request.Name}' (mã: {request.Code}).",
-        newValues: new { project.Id, request.Code, request.Name, request.DepartmentId, request.ManagerId, MemberCount = request.MemberIds.Count, request.StartDate, request.EndDate, request.Priority },
-        cancellationToken: cancellationToken);
+            AuditModule.ProjectManagement,
+            AuditEntityType.Project,
+            project.Id,
+            AuditAction.Create,
+            $"Tạo dự án '{request.Name}' (mã: {request.Code}).",
+            newValues: new
+            {
+                project.Id,
+                request.Code,
+                request.Name,
+                request.DepartmentId,
+                request.ManagerId,
+                MemberCount = project.Members.Count(m => m.IsActive),
+                request.StartDate,
+                request.EndDate,
+                request.Priority
+            },
+            cancellationToken: cancellationToken);
+
         await _activity.RecordAsync(
-        ActivityType.ProjectCreated, project.Id, $"Đã tạo dự án '{request.Name}'",
-        cancellationToken: cancellationToken);
-        // ============================================================
-        // 6. Commit Project + Members + Board + Columns
-        // ============================================================
+            ActivityType.ProjectCreated,
+            project.Id,
+            $"Đã tạo dự án '{request.Name}'",
+            cancellationToken: cancellationToken);
 
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Gửi thông báo PROJECT_MEMBER_ADDED tới từng thành viên (bao gồm PM nếu khác người tạo)
         var actorUserId = _currentUser.UserId ?? request.ManagerId;
-        var notifiedUserIds = request.MemberIds
+        var notifiedUserIds = allAdditionalUserIds
             .Append(request.ManagerId)
             .Where(id => id != Guid.Empty && id != actorUserId)
             .Distinct()
@@ -207,17 +212,9 @@ public sealed class CreateProjectCommandHandler
                 cancellationToken);
         }
 
-        // ============================================================
-        // 7. Load Project Detail
-        // ============================================================
-
-        var detail = await _projectRepository.GetDetailAsync(
-            project.Id,
-            cancellationToken);
-
+        var detail = await _projectRepository.GetDetailAsync(project.Id, cancellationToken);
         return detail is not null
             ? Result.Success(detail)
-            : Result.Failure<ProjectDetail>(
-                ProjectErrors.ProjectNotFound);
+            : Result.Failure<ProjectDetail>(ProjectErrors.ProjectNotFound);
     }
 }

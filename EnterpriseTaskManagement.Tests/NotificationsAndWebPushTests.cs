@@ -87,7 +87,7 @@ public sealed class NotificationsAndWebPushTests
 
         var notifService = new Mock<INotificationService>();
         var resolver = new Mock<ITaskNotificationRecipientResolver>();
-        resolver.Setup(r => r.ResolveAsync(taskId, actorId, It.IsAny<CancellationToken>()))
+        resolver.Setup(r => r.ResolveActiveAssigneesAsync(taskId, actorId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { recipientId });
 
         var handler = new TaskAssignmentNotificationHandler(

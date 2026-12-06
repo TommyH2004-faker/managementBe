@@ -10,5 +10,6 @@ public sealed record TaskActivityResponse(
     string Title,
     string Description,
     Guid CorrelationId,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    string? ActorName = null
 );

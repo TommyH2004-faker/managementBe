@@ -147,3 +147,4 @@ Bạn có thể copy trực tiếp các câu này vào khung Chat AI khi bảo v
    * Chỉ cho giảng viên thấy: AI trả lời ngay *"Bạn không có quyền truy cập dữ liệu này"*.
 5. **Bước 4: Chốt câu kết luận kỹ thuật:**
    > *"Thưa thầy cô, AI trong đồ án của em không đơn thuần là gọi API sinh chữ mà được tích hợp chặt chẽ với CSDL PostgreSQL bằng kiến trúc **Hybrid Dynamic Text-to-SQL**. Mọi truy vấn đều phải đi qua bộ lọc **Zero-Trust Data Scoping** tại Backend trước khi thực thi, đảm bảo chuẩn bảo mật dữ liệu doanh nghiệp."*
+

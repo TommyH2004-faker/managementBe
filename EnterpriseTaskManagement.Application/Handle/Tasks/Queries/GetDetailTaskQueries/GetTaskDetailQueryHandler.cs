@@ -1,3 +1,6 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Query.GetTaskDetail;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -11,14 +14,23 @@ public sealed class GetTaskDetailQueryHandler
     : IRequestHandler<GetTaskDetailQuery, Result<TaskDetailResponse>>
 {
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IProjectRepository _projectRepository;
+    private readonly IProjectAccessService _projectAccessService;
     private readonly IUserRepository _userRepository;
+    private readonly ICurrentUser _currentUser;
 
     public GetTaskDetailQueryHandler(
         ITaskItemRepository taskItemRepository,
-        IUserRepository userRepository)
+        IProjectRepository projectRepository,
+        IProjectAccessService projectAccessService,
+        IUserRepository userRepository,
+        ICurrentUser currentUser)
     {
         _taskItemRepository = taskItemRepository;
+        _projectRepository = projectRepository;
+        _projectAccessService = projectAccessService;
         _userRepository = userRepository;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<TaskDetailResponse>> Handle(
@@ -45,11 +57,103 @@ public sealed class GetTaskDetailQueryHandler
             task.ReporterId,
             cancellationToken);
 
+        var project = await _projectRepository.GetByIdAsync(
+            task.ProjectId,
+            cancellationToken);
+
+        var canAccessProject = await _projectAccessService.CanAccessAsync(
+            task.ProjectId,
+            ProjectAction.View,
+            cancellationToken);
+
+        if (!canAccessProject)
+        {
+            return Result.Failure<TaskDetailResponse>(ProjectErrors.ProjectAccessDenied);
+        }
+
+        var currentUserId = _currentUser.UserId;
+        bool isAdmin = _currentUser.IsAdmin;
+        bool isManager = project != null && currentUserId.HasValue
+            && await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
+        bool isReporter = currentUserId.HasValue && task.ReporterId == currentUserId.Value;
+        bool canManageAssignees = isAdmin || isManager || isReporter;
+        bool canManageSchedule = isAdmin || isManager || isReporter;
+        bool canApproveReview = isAdmin || isManager;
+        bool canReopenTask = (isAdmin || isManager) && task.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+        bool canDeleteTask = (isAdmin || isManager) && task.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+
+        var activeAssigneeIds = task.Assignees
+            .Where(a => a.IsActive)
+            .Select(a => a.EmployeeId)
+            .Distinct()
+            .ToList();
+
+        var activeMembers = await _projectRepository.GetMembersByProjectIdAsync(
+            task.ProjectId,
+            cancellationToken) ?? new List<Domain.Entities.ProjectManagement.ProjectMember>();
+
+        var activeParticipantIds = new HashSet<Guid>();
+        if (project is not null && project.ManagerId != Guid.Empty)
+            activeParticipantIds.Add(project.ManagerId);
+        foreach (var m in activeMembers.Where(x => x.IsActive))
+        {
+            activeParticipantIds.Add(m.EmployeeId);
+            if (m.User?.EmployeeProfile is not null)
+            {
+                activeParticipantIds.Add(m.User.EmployeeProfile.Id);
+                activeParticipantIds.Add(m.User.EmployeeProfile.UserId);
+            }
+        }
+
+        var assigneeCards = new List<TaskAssigneeCard>(activeAssigneeIds.Count);
+        foreach (var aid in activeAssigneeIds)
+        {
+            var matchedActiveMember = activeMembers.FirstOrDefault(m =>
+                m.EmployeeId == aid ||
+                (m.User?.EmployeeProfile is not null &&
+                 (m.User.EmployeeProfile.Id == aid || m.User.EmployeeProfile.UserId == aid)));
+
+            string fullName = matchedActiveMember?.User?.EmployeeProfile?.FullName
+                ?? matchedActiveMember?.User?.FullName
+                ?? string.Empty;
+            string username = matchedActiveMember?.User?.Username?.Value ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(fullName))
+            {
+                var u = await _userRepository.GetByIdAsync(aid, cancellationToken);
+                if (u is not null)
+                {
+                    fullName = u.EmployeeProfile?.FullName ?? u.FullName ?? string.Empty;
+                    username = u.Username?.Value ?? string.Empty;
+                }
+            }
+
+            assigneeCards.Add(new TaskAssigneeCard
+            {
+                Id = aid,
+                FullName = fullName,
+                Username = username,
+                IsFormerMember = !activeParticipantIds.Contains(aid)
+            });
+        }
+
         var response = new TaskDetailResponse
         {
             Id = task.Id,
 
             ProjectId = task.ProjectId,
+            ProjectName = project?.Name ?? string.Empty,
+            ProjectCode = project?.Code ?? string.Empty,
+            ProjectStartDate = project?.StartDate,
+            ProjectEndDate = project?.EndDate,
+            CanAccessProject = canAccessProject,
+            ProjectManagerId = project?.ManagerId,
+            IsProjectManager = isManager,
+            CanManageAssignees = canManageAssignees,
+            CanManageSchedule = canManageSchedule,
+            CanApproveReview = canApproveReview,
+            CanReopenTask = canReopenTask,
+            CanDeleteTask = canDeleteTask,
 
             BoardId = task.BoardId,
 
@@ -86,15 +190,17 @@ public sealed class GetTaskDetailQueryHandler
             DueDate = task.DueDate,
 
             CompletedDate = task.CompletedDate,
+            IsOverdue = task.IsOverdue,
+            DaysOverdue = task.DaysOverdue,
+            IsCompletedLate = task.IsCompletedLate,
+            DaysLate = task.DaysLate,
 
             IsArchived = task.IsArchived,
 
             CreatedAt = task.CreatedAt,
               // Người được giao task
-            AssigneeIds = task.Assignees
-                .Where(a => a.IsActive)
-                .Select(a => a.EmployeeId)
-                .ToList(),
+            AssigneeIds = activeAssigneeIds,
+            Assignees = assigneeCards,
 
             // Label của task
             LabelIds = task.TaskLabels

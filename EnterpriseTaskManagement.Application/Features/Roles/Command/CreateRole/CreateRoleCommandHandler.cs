@@ -33,7 +33,13 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
         {
             return Result.Failure<Guid>(RoleErrors.CodeAlreadyExists);
         }
-        var roleCodeResult = EnterpriseTaskManagement.Domain.Common.ValueObjects.RoleCode.Create(request.Name.ToUpper());
+
+        if (Role.SystemRoleCodes.Contains(request.Code.Trim()))
+        {
+            return Result.Failure<Guid>(RoleErrors.CannotModifySystemRole);
+        }
+
+        var roleCodeResult = EnterpriseTaskManagement.Domain.Common.ValueObjects.RoleCode.Create(request.Code);
         if (roleCodeResult.IsFailure) return Result.Failure<Guid>(roleCodeResult.Error);
 
         var roleResult = Role.Create(

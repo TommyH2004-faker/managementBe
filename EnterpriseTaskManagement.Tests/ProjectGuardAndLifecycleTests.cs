@@ -112,18 +112,18 @@ public sealed class ProjectGuardAndLifecycleTests
         Assert.True(moveResult.IsSuccess);
         Assert.True(extendResult.IsSuccess);
 
-        // S6: Completed / Cancelled chặn Admin kèm hướng dẫn Mở lại (Reopen)
+        // S6: Completed / Cancelled chặn chỉnh sửa kèm hướng dẫn Mở lại (Reopen)
         var completedProject = CreateProject(ProjectStatus.Completed);
         var completedCheck = ProjectGuard.EnsureAllowed(completedProject, ProjectOperation.UpdateProject, isAdminOrManager: true);
         Assert.True(completedCheck.IsFailure);
         Assert.Equal("Project.ClosedBlocked", completedCheck.Error.Code);
-        Assert.Contains("Admin vui lòng Mở lại", completedCheck.Error.Description);
+        Assert.Contains("Mở lại (Reopen)", completedCheck.Error.Description);
 
         var cancelledProject = CreateProject(ProjectStatus.Cancelled);
         var cancelledCheck = ProjectGuard.EnsureAllowed(cancelledProject, ProjectOperation.CreateOrImportTask, isAdminOrManager: true);
         Assert.True(cancelledCheck.IsFailure);
         Assert.Equal("Project.ClosedBlocked", cancelledCheck.Error.Code);
-        Assert.Contains("Admin vui lòng Mở lại", cancelledCheck.Error.Description);
+        Assert.Contains("Mở lại (Reopen)", cancelledCheck.Error.Description);
     }
 
     [Fact]
@@ -233,31 +233,49 @@ public sealed class ProjectGuardAndLifecycleTests
     }
 
     [Fact]
-    public async Task ChangeProjectStatus_ReopenByPm_ReturnsForbidden403_AndProjectAccessDeniedUsesNotFound404()
+    public async Task ChangeProjectStatus_ReopenByPmSucceeds_WhileEmployeeReturnsForbidden403()
     {
         var managerId = Guid.NewGuid();
-        var project = CreateProject(ProjectStatus.Completed, managerId: managerId);
+        var employeeId = Guid.NewGuid();
+        var project = CreateProject(ProjectStatus.Cancelled, managerId: managerId);
 
         var projectRepo = new Mock<IProjectRepository>();
         projectRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
 
-        var currentUser = new Mock<ICurrentUser>();
-        currentUser.Setup(u => u.UserId).Returns(managerId);
-        currentUser.Setup(u => u.IsAdmin).Returns(false);
+        // 1. Nhân viên thường (không phải PM / Trưởng phòng / Admin) mở lại dự án -> bị chặn 403
+        var empCurrentUser = new Mock<ICurrentUser>();
+        empCurrentUser.Setup(u => u.UserId).Returns(employeeId);
+        empCurrentUser.Setup(u => u.IsAdmin).Returns(false);
 
-        var handler = new ChangeProjectStatusCommandHandler(
+        var empHandler = new ChangeProjectStatusCommandHandler(
             projectRepo.Object, new Mock<ITaskItemRepository>().Object,
             new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
-            new Mock<IUnitOfWork>().Object, currentUser.Object, new Mock<IPublisher>().Object);
+            new Mock<IUnitOfWork>().Object, empCurrentUser.Object, new Mock<IPublisher>().Object);
 
-        var res = await handler.Handle(new ChangeProjectStatusCommand(project.Id, "reopen"), CancellationToken.None);
+        var empRes = await empHandler.Handle(new ChangeProjectStatusCommand(project.Id, "reopen"), CancellationToken.None);
+        Assert.True(empRes.IsFailure);
+        Assert.Equal("Project.StatusChangeForbidden", empRes.Error.Code);
+        Assert.Equal(Domain.Enums.ErrorType.Forbidden, empRes.Error.Type);
 
-        Assert.True(res.IsFailure);
-        Assert.Equal("Project.ReopenRequiresAdmin", res.Error.Code);
-        Assert.Equal(Domain.Enums.ErrorType.Forbidden, res.Error.Type);
+        // 2. Quản lý dự án (Manager) khởi động lại dự án đã Cancelled -> thành công chuyển về Active & AllowedActions có "reopen"
+        var allowedWhenCancelled = ProjectPolicy.GetAllowedActions(ProjectStatus.Cancelled, isAdmin: false, isManager: true);
+        Assert.Contains("reopen", allowedWhenCancelled);
 
-        // Xác nhận ProjectAccessDenied cố ý trả 404 NotFound (giữ code "Project.NotFound") để ẩn sự tồn tại dự án với người ngoài
-        Assert.Equal("Project.NotFound", Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Code);
-        Assert.Equal(Domain.Enums.ErrorType.NotFound, Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Type);
+        var pmCurrentUser = new Mock<ICurrentUser>();
+        pmCurrentUser.Setup(u => u.UserId).Returns(managerId);
+        pmCurrentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        var pmHandler = new ChangeProjectStatusCommandHandler(
+            projectRepo.Object, new Mock<ITaskItemRepository>().Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object, pmCurrentUser.Object, new Mock<IPublisher>().Object);
+
+        var pmRes = await pmHandler.Handle(new ChangeProjectStatusCommand(project.Id, "reopen"), CancellationToken.None);
+        Assert.True(pmRes.IsSuccess);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+
+        // Xác nhận ProjectAccessDenied trả chuẩn 403 Forbidden ("Project.AccessDenied") ngay lập tức khi không còn là thành viên dự án
+        Assert.Equal("Project.AccessDenied", Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Code);
+        Assert.Equal(Domain.Enums.ErrorType.Forbidden, Domain.Common.Results.Errors.ProjectErrors.ProjectAccessDenied.Type);
     }
 }

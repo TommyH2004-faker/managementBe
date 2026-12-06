@@ -17,7 +17,13 @@ public sealed record ProjectMemberRemovedEvent(
     Guid ProjectId,
     Guid RemovedUserId,
     Guid ActorUserId,
-    string ProjectName) : INotification;
+    string ProjectName,
+    Guid? ProjectManagerUserId = null,
+    string? RemovedMemberName = null,
+    string? TaskAction = null,
+    Guid? ReassignedToUserId = null,
+    string? ReassignedToName = null,
+    IReadOnlyList<string>? AffectedTaskTitles = null) : INotification;
 
 public sealed record ProjectStatusChangedEvent(
     Guid ProjectId,

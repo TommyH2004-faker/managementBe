@@ -365,11 +365,8 @@ public sealed class ReportRepository : IReportRepository
             {
                 if (p.ManagerId != Guid.Empty) participantKeys.Add(p.ManagerId);
             }
-            foreach (var a in assignments)
-            {
-                if (a.EmployeeId != Guid.Empty) participantKeys.Add(a.EmployeeId);
-            }
 
+            // Dropdown bộ lọc nhân viên chỉ liệt kê các thành viên đang hoạt động trong dự án (dữ liệu bảng lịch sử vẫn giữ tên người đã rời)
             employees = employees
                 .Where(e => participantKeys.Contains(e.Id) || participantKeys.Contains(e.UserId))
                 .ToList();

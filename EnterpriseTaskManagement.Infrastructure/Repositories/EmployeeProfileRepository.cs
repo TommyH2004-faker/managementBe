@@ -66,6 +66,7 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
                 DepartmentId = employee.DepartmentId,
                 DepartmentName = department.Name,
                 PositionId = employee.PositionId,
+                PositionCode = position.Code,
                 PositionName = position.Name,
                 JoinedDate = employee.JoinedDate,
                 IsActive = employee.IsActive,

@@ -15,6 +15,7 @@ using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectStat
 using EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetCountProject;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberByProjectId;
+using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberRemovalCheck;
 
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -100,7 +101,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     /// <summary>PUT/PATCH /api/v1/projects/{projectId}/activate — Mở lại project đã hoàn tất hoặc đã hủy.</summary>
     [HttpPut("{projectId:guid}/activate")]
     [HttpPatch("{projectId:guid}/activate")]
-    [Authorize(Policy = PermissionConstants.Project.Reopen)]
+    [Authorize(Policy = PermissionConstants.Project.Close)]
     public async Task<IActionResult> Reopen(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -286,20 +287,69 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
             return HandleResult(result);
         }
+        [HttpGet("{projectId:guid}/members/{userId:guid}/removal-check")]
+        [Authorize(Policy = PermissionConstants.ProjectMember.Remove)]
+        public async Task<IActionResult> GetMemberRemovalCheck(
+            Guid projectId,
+            Guid userId,
+            CancellationToken cancellationToken)
+        {
+            var result = await mediator.Send(
+                new GetProjectMemberRemovalCheckQuery(projectId, userId),
+                cancellationToken);
+            return HandleResult(result);
+        }
+
         [HttpDelete("{projectId:guid}/members/{userId:guid}")]
         [Authorize(Policy = PermissionConstants.ProjectMember.Remove)]
         public async Task<IActionResult> RemoveMember(
             Guid projectId,
             Guid userId,
-            CancellationToken cancellationToken)
+            [FromQuery] string? taskAction = null,
+            [FromQuery] Guid? reassignToUserId = null,
+            [FromBody] RemoveProjectMemberRequest? body = null,
+            CancellationToken cancellationToken = default)
         {
+            var effectiveAction = !string.IsNullOrWhiteSpace(body?.TaskAction)
+                ? body.TaskAction
+                : taskAction;
+            var effectiveTargetId = body?.ReassignToUserId ?? reassignToUserId;
+
             var command = new RemoveProjectMemberCommand(
                 projectId,
-                userId);
+                userId,
+                effectiveAction,
+                effectiveTargetId);
 
             var result = await mediator.Send(
                 command,
                 cancellationToken);
+
+            if (result.IsFailure &&
+                result.Error.Code == "ProjectMember.IncompleteTasksResolutionRequired")
+            {
+                var checkResult = await mediator.Send(
+                    new GetProjectMemberRemovalCheckQuery(projectId, userId),
+                    cancellationToken);
+
+                return Conflict(new
+                {
+                    isSuccess = false,
+                    statusCode = StatusCodes.Status409Conflict,
+                    traceId = HttpContext.TraceIdentifier,
+                    code = result.Error.Code,
+                    message = result.Error.Description,
+                    data = checkResult.IsSuccess ? checkResult.Value : null,
+                    errors = new[]
+                    {
+                        new
+                        {
+                            result.Error.Code,
+                            result.Error.Description
+                        }
+                    }
+                });
+            }
 
             return HandleResult(result);
         }
@@ -351,3 +401,8 @@ public sealed record UpdateProjectRequest(
 
 /// <summary>Body cho POST /api/v1/projects/{id}/change-manager</summary>
 public sealed record ChangeProjectManagerRequest(Guid NewManagerId);
+
+/// <summary>Body tùy chọn cho DELETE /api/v1/projects/{id}/members/{userId}</summary>
+public sealed record RemoveProjectMemberRequest(
+    string? TaskAction = null,
+    Guid? ReassignToUserId = null);

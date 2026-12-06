@@ -87,6 +87,17 @@ namespace EnterpriseTaskManagement.Infrastructure.Persistence.Repositories
                     cancellationToken);
         }
 
+        public async Task<Department?> GetByCodeAsync(
+            string code,
+            CancellationToken cancellationToken = default)
+        {
+            var normalizedCode = code.Trim().ToUpperInvariant();
+            return await _context.Departments
+                .FirstOrDefaultAsync(
+                    d => d.Code == normalizedCode,
+                    cancellationToken);
+        }
+
         public async Task AddAsync(
             Department entity,
             CancellationToken cancellationToken)

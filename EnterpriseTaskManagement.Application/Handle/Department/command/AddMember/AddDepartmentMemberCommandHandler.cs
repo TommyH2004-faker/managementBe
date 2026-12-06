@@ -22,6 +22,7 @@ public sealed class AddDepartmentMemberCommandHandler
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
+    private readonly IPositionRepository? _positionRepository;
 
     public AddDepartmentMemberCommandHandler(
         IDepartmentRepository departmentRepository,
@@ -30,7 +31,8 @@ public sealed class AddDepartmentMemberCommandHandler
         IUserRepository userRepository,
         IEmployeeProfileRepository employeeProfileRepository,
         IUnitOfWork unitOfWork,
-        IAuditTrail audit)
+        IAuditTrail audit,
+        IPositionRepository? positionRepository = null)
     {
         _departmentRepository = departmentRepository;
         _departmentMemberRepository = departmentMemberRepository;
@@ -39,6 +41,7 @@ public sealed class AddDepartmentMemberCommandHandler
         _employeeProfileRepository = employeeProfileRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
+        _positionRepository = positionRepository;
     }
 
     public async Task<Result<DepartmentMemberResponse>> Handle(
@@ -88,6 +91,23 @@ public sealed class AddDepartmentMemberCommandHandler
         if (employee is null)
         {
             return Result.Failure<DepartmentMemberResponse>(DepartmentMemberErrors.EmployeeProfileNotFound);
+        }
+
+        // Ràng buộc 1-1: Nếu thêm với vai trò Trưởng phòng (Head), kiểm tra không đang làm Quản lý ở phòng ban khác
+        if (request.Role == DepartmentMemberRole.Head)
+        {
+            var exclusiveCheck = await DepartmentManagerSyncHelper.EnsureUserNotManagingAnotherDepartmentAsync(
+                request.UserId,
+                request.DepartmentId,
+                _departmentRepository,
+                _departmentMemberRepository,
+                _employeeProfileRepository,
+                cancellationToken);
+
+            if (exclusiveCheck.IsFailure)
+            {
+                return Result.Failure<DepartmentMemberResponse>(exclusiveCheck.Error);
+            }
         }
 
         // 4. Kiểm tra thành viên hiện có trong phòng ban
@@ -157,6 +177,59 @@ public sealed class AddDepartmentMemberCommandHandler
                     Role = request.Role.ToString()
                 },
                 cancellationToken: cancellationToken);
+        }
+
+        // Đồng bộ ngay Chức vụ (PositionId) & Phòng ban (DepartmentId) trong bảng EmployeeProfiles cùng Transaction
+        await DepartmentManagerSyncHelper.SyncEmployeeProfileForDepartmentRoleAsync(
+            request.UserId,
+            request.DepartmentId,
+            request.Role,
+            _employeeProfileRepository,
+            _positionRepository,
+            _departmentMemberRepository,
+            cancellationToken);
+
+        if (request.Role == DepartmentMemberRole.Head)
+        {
+            var prevManagerUserId = department.ManagerUserId;
+            department.SetManager(request.UserId);
+            var activeMembers = await _departmentMemberRepository.GetMembersByDepartmentIdAsync(
+                request.DepartmentId,
+                cancellationToken);
+
+            var demotedUserIds = new HashSet<Guid>();
+            if (prevManagerUserId.HasValue &&
+                prevManagerUserId.Value != Guid.Empty &&
+                prevManagerUserId.Value != request.UserId)
+            {
+                demotedUserIds.Add(prevManagerUserId.Value);
+            }
+
+            foreach (var prevHeadSnapshot in activeMembers.Where(m =>
+                         m.IsActive &&
+                         m.Role == DepartmentMemberRole.Head &&
+                         m.UserId != request.UserId))
+            {
+                demotedUserIds.Add(prevHeadSnapshot.UserId);
+                var trackedPrevHead = await _departmentMemberRepository.GetMemberAsync(
+                    request.DepartmentId,
+                    prevHeadSnapshot.UserId,
+                    cancellationToken) ?? prevHeadSnapshot;
+                trackedPrevHead.ChangeRole(DepartmentMemberRole.Member);
+                _departmentMemberRepository.Update(trackedPrevHead);
+            }
+
+            foreach (var demotedId in demotedUserIds)
+            {
+                await DepartmentManagerSyncHelper.SyncEmployeeProfileForDepartmentRoleAsync(
+                    demotedId,
+                    request.DepartmentId,
+                    DepartmentMemberRole.Member,
+                    _employeeProfileRepository,
+                    _positionRepository,
+                    memberRepository: null,
+                    cancellationToken);
+            }
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

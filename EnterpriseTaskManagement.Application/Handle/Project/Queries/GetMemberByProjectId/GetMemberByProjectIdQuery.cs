@@ -18,8 +18,12 @@ public class GetMemberByProjectIdQuery : IRequest<Result<List<MemberDto>>>
 public class MemberDto
 {
     public Guid Id { get; set; }
-    public string Name { get; set; }
-    public string Email { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
     public string Role { get; set; } = string.Empty;
+    public string ProjectRole { get; set; } = string.Empty;
     public string Department { get; set; } = string.Empty;
+    public bool IsProjectManager { get; set; }
+    public bool IsDepartmentManager { get; set; }
+    public bool IsMandatoryMember => IsProjectManager || IsDepartmentManager;
 }

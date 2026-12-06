@@ -9,7 +9,7 @@ public static class ProjectErrors
     public static readonly Error ProjectMemberDepartmentMismatch = new Error("ProjectMember.DepartmentMismatch", "Phòng ban không khớp");
     public static readonly Error ProjectMemberAlreadyExists = new Error("ProjectMember.AlreadyExists", "Thành viên đã tồn tại trong dự án");
     public static readonly Error ProjectNotFound = new Error("Project.NotFound", "Dự án không tồn tại", Enums.ErrorType.NotFound);
-    public static readonly Error ProjectAccessDenied = new Error("Project.NotFound", "Dự án không tồn tại hoặc bạn chưa phải thành viên của dự án này. Vui lòng liên hệ Quản lý dự án để được thêm vào.", Enums.ErrorType.NotFound);
+    public static readonly Error ProjectAccessDenied = new Error("Project.AccessDenied", "Bạn không còn là thành viên hoặc không có quyền truy cập dự án này.", Enums.ErrorType.Forbidden);
     public static readonly Error ProjectAlreadyExists = new Error("Project.AlreadyExists", "Dự án đã tồn tại");
     public static readonly Error ProjectCodeDuplicate = new Error("Project.CodeDuplicate", "Mã dự án đã tồn tại");
     public static readonly Error InvalidProjectStatus = new Error("Project.InvalidStatus", "Trạng thái dự án không hợp lệ");

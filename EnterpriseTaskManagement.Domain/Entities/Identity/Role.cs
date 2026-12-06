@@ -45,6 +45,16 @@ public sealed class Role : AggregateRoot
 
     public string Description { get; private set; } = string.Empty;
 
+    public static readonly IReadOnlySet<string> SystemRoleCodes =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SUPER_ADMIN",
+            "ADMINS",
+            "EMPLOYEE"
+        };
+
+    public bool IsSystem => Code is not null && SystemRoleCodes.Contains(Code.Value);
+
     public IReadOnlyCollection<UserRole> UserRoles
         => _userRoles.AsReadOnly();
 

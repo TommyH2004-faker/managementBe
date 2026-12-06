@@ -75,6 +75,13 @@ public sealed class Department : AggregateRoot
         return Result.Success();
     }
 
+    public void SetManager(Guid? userId)
+    {
+        ManagerUserId = userId.HasValue && userId.Value != Guid.Empty
+            ? userId.Value
+            : null;
+    }
+
 
     public Result Activate()
     {

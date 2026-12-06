@@ -53,7 +53,9 @@ public sealed class User : AggregateRoot
     public string LastName { get; private set; } = default!;
 
     public string FullName
-        => $"{FirstName} {LastName}";
+        => string.IsNullOrWhiteSpace(LastName)
+            ? FirstName
+            : $"{FirstName} {LastName}";
 
     public Gender Gender { get; private set; }
 
@@ -220,7 +222,7 @@ public sealed class User : AggregateRoot
         Email = email;
         FirstName = nameParts[0];
         LastName = nameParts.Length == 1
-            ? nameParts[0]
+            ? string.Empty
             : string.Join(' ', nameParts.Skip(1));
 
         return Result.Success();
@@ -270,18 +272,19 @@ public sealed class User : AggregateRoot
 
         return Result.Success();
     }
-    /// Xử lý khi Đăng nhập thành công
+    /// <summary>
+    /// Xử lý khi Đăng nhập thành công: kiểm tra điều kiện đăng nhập, xóa bộ đếm khóa tạm thời,
+    /// không bao giờ tự ý ghi đè trạng thái quản trị tài khoản (Status).
     /// </summary>
-        public Result RecordSuccessfulLogin()
+    public Result RecordSuccessfulLogin()
     {
-        if (IsLockedOut())
+        var canLoginResult = CanLogin();
+        if (canLoginResult.IsFailure)
         {
-            return Result.Failure(
-                UserErrors.AccountLocked);
+            return canLoginResult;
         }
 
-        FailedLoginCount = 0;
-        LockoutEnd = null;
+        ResetFailedLogin();
         LastLoginAt = DateTime.UtcNow;
         LastSeenAt = DateTime.UtcNow;
 
@@ -289,9 +292,21 @@ public sealed class User : AggregateRoot
     }
 
     /// <summary>
-    /// Xử lý khi Đăng nhập thất bại (Cập nhật số lần thử & tự động khóa nếu quá giới hạn)
+    /// Đặt lại bộ đếm đăng nhập sai và trạng thái khóa tạm thời (không thay đổi Status quản trị).
     /// </summary>
-        public void RecordFailedLogin(
+    public void ResetFailedLogin()
+    {
+        FailedLoginCount = 0;
+        LockoutEnd = null;
+        LockedUntil = null;
+        IsTemporarilyLocked = false;
+    }
+
+    /// <summary>
+    /// Xử lý khi Đăng nhập thất bại: tăng số lần thử và chỉ bật khóa tạm thời (LockoutEnd),
+    /// tuyệt đối không ghi đè trạng thái quản trị tài khoản (UserStatus).
+    /// </summary>
+    public void RecordFailedLogin(
         int maxFailedAttempts = 5,
         int lockoutMinutes = 1)
     {
@@ -299,25 +314,30 @@ public sealed class User : AggregateRoot
 
         if (FailedLoginCount >= maxFailedAttempts)
         {
-            LockoutEnd = DateTime.UtcNow.AddMinutes(lockoutMinutes);
-            Status = UserStatus.Locked;
+            var lockoutUntil = DateTime.UtcNow.AddMinutes(lockoutMinutes);
+            LockoutEnd = lockoutUntil;
+            LockedUntil = lockoutUntil;
+            IsTemporarilyLocked = true;
         }
     }
+
     /// <summary>
-    /// Kiểm tra tài khoản có đang bị khóa hay không
+    /// Kiểm tra tài khoản có đang trong thời gian khóa đăng nhập tạm thời hay không.
+    /// Khi hết hạn khóa tạm thời, chỉ xóa các trường temporary lockout, không bao giờ đổi Status sang Active.
     /// </summary>
-        public bool IsLockedOut()
+    public bool IsLockedOut()
     {
-        if (LockoutEnd is null)
+        var effectiveLockoutEnd = LockoutEnd ?? LockedUntil;
+
+        if (effectiveLockoutEnd is null)
         {
+            IsTemporarilyLocked = false;
             return false;
         }
 
-        if (DateTime.UtcNow >= LockoutEnd)
+        if (DateTime.UtcNow >= effectiveLockoutEnd.Value)
         {
-            LockoutEnd = null;
-            FailedLoginCount = 0;
-
+            ResetFailedLogin();
             return false;
         }
 
@@ -325,30 +345,40 @@ public sealed class User : AggregateRoot
     }
 
     /// <summary>
-    /// Kiểm tra các điều kiện để có thể đăng nhập
+    /// Kiểm tra các điều kiện để có thể đăng nhập (phân tách rõ trạng thái quản trị và khóa tạm thời).
     /// </summary>
-     public Result CanLogin()
-{
-    if (IsDeleted)
+    public Result CanLogin()
     {
-        return Result.Failure(
-            UserErrors.UserDeleted);
-    }
+        if (IsDeleted || Status == UserStatus.Deleted)
+        {
+            return Result.Failure(
+                UserErrors.UserDeleted);
+        }
 
-    if (IsLockedOut())
-    {
-        return Result.Failure(
-            UserErrors.AccountLocked);
-    }
+        // Dọn trạng thái khóa tạm thời nếu đã hết hạn trước khi xét các điều kiện còn lại
+        var isTemporarilyLockedOut = IsLockedOut();
 
-    if (Status != UserStatus.Active)
-    {
-        return Result.Failure(
-            UserErrors.UserInactive);
-    }
+        // Khóa quản trị do Admin thiết lập: luôn bị chặn dù khóa tạm thời đã hết hạn
+        if (Status == UserStatus.Locked)
+        {
+            return Result.Failure(
+                UserErrors.AccountLocked);
+        }
 
-    return Result.Success();
-}
+        if (isTemporarilyLockedOut)
+        {
+            return Result.Failure(
+                UserErrors.AccountLocked);
+        }
+
+        if (Status != UserStatus.Active)
+        {
+            return Result.Failure(
+                UserErrors.UserInactive);
+        }
+
+        return Result.Success();
+    }
     /// Thay đổi mật khẩu của User.
     /// </summary>
         public Result ChangePassword(
@@ -496,8 +526,7 @@ public sealed class User : AggregateRoot
             ? null
             : phoneNumber.Trim();
 
-        if (string.IsNullOrWhiteSpace(firstName) ||
-            string.IsNullOrWhiteSpace(lastName))
+        if (string.IsNullOrWhiteSpace(firstName))
         {
             return Result.Failure(CommonErrors.Validation);
         }

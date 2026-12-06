@@ -487,18 +487,17 @@ public sealed class ScheduleWipAndBulkImportTests
 
         var repo = new CalendarRepository(db, access.Object);
 
-        // S15(a): Khoảng ngày bao phủ thời điểm tạo -> trả về task không ngày kèm CreatedAt
-        var inRange = await repo.GetCalendarTasksAsync(
+        // Task không có cả StartDate lẫn DueDate được tách sang GetUnscheduledTasksAsync (không dùng CreatedAt trong GetCalendarTasksAsync)
+        var inScheduled = await repo.GetCalendarTasksAsync(
             DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), null, onlyMine: false, managerId);
-        Assert.Single(inRange);
-        Assert.Equal(undatedTask.Id, inRange[0].Id);
-        Assert.Null(inRange[0].StartDate);
-        Assert.Null(inRange[0].DueDate);
-        Assert.Equal(undatedTask.CreatedAt, inRange[0].CreatedAt);
+        Assert.Empty(inScheduled);
 
-        // Khoảng ngày ngoài CreatedAt -> không trả về
-        var outOfRange = await repo.GetCalendarTasksAsync(
-            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(-10), null, onlyMine: false, managerId);
-        Assert.Empty(outOfRange);
+        var unscheduled = await repo.GetUnscheduledTasksAsync(
+            null, onlyMine: false, managerId);
+        Assert.Single(unscheduled);
+        Assert.Equal(undatedTask.Id, unscheduled[0].Id);
+        Assert.Null(unscheduled[0].StartDate);
+        Assert.Null(unscheduled[0].DueDate);
+        Assert.Equal(undatedTask.CreatedAt, unscheduled[0].CreatedAt);
     }
 }

@@ -25,9 +25,17 @@ public class RoleController : ApiController
 
     [HttpGet]
     [Authorize(Policy = PermissionConstants.Role.View)]
-    public async Task<IActionResult> GetRoles(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetRoles(
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? search = null,
+        [FromQuery] string? sortBy = "DisplayName",
+        [FromQuery] bool sortDescending = false,
+        CancellationToken cancellationToken = default)
     {
-        var result = await _mediator.Send(new GetRolesQuery(), cancellationToken);
+        var result = await _mediator.Send(
+            new GetRolesQuery(pageNumber, pageSize, search, sortBy, sortDescending),
+            cancellationToken);
         return HandleResult(result);
     }
 

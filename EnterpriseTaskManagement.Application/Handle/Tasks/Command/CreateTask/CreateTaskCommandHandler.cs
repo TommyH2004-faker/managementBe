@@ -97,7 +97,9 @@ public sealed class CreateTaskCommandHandler
         // 2.1. ProjectGuard + Kiểm tra người gọi phải là thành viên, PM hoặc Admin
         // =========================================================
 
-        var isAdminOrManager = _currentUser.IsAdmin || project.ManagerId == reporterId;
+        var isAdminOrManager = _currentUser.IsAdmin ||
+                               project.ManagerId == reporterId ||
+                               await _projectAccessService.IsProjectManagerAsync(project.Id, reporterId, cancellationToken);
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, isAdminOrManager);
         if (guardResult.IsFailure)
         {

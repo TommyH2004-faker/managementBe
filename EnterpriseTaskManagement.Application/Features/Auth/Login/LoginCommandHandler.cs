@@ -29,6 +29,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     private readonly IConfiguration _configuration;
     private readonly IAuditLogger _auditLogger;
     private readonly ICurrentRequestContext _currentRequestContext;
+    private readonly IUserSessionRepository? _userSessionRepository;
 
     public LoginCommandHandler(
         IUserRepository userRepository,
@@ -39,7 +40,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         IConfiguration configuration,
         ICurrentRequestContext currentRequestContext,
         ILoginHistoryRepository loginHistoryRepository,
-        IAuditLogger auditLogger)
+        IAuditLogger auditLogger,
+        IUserSessionRepository? userSessionRepository = null)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
@@ -50,6 +52,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         _configuration = configuration;
         _auditLogger = auditLogger;
         _currentRequestContext = currentRequestContext;
+        _userSessionRepository = userSessionRepository;
     }
 
     public async Task<Result<LoginResponse>> Handle(
@@ -81,9 +84,19 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         }
 
         // 2. Kiểm tra điều kiện đăng nhập
+        var hadExpiredTempLockout =
+            (user.LockoutEnd.HasValue && DateTime.UtcNow >= user.LockoutEnd.Value) ||
+            (user.LockedUntil.HasValue && DateTime.UtcNow >= user.LockedUntil.Value);
+
         var canLoginResult = user.CanLogin();
         if (canLoginResult.IsFailure)
         {
+            if (hadExpiredTempLockout)
+            {
+                await _userRepository.UpdateAsync(user, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
             await _auditLogger.LogAsync(
                 $"LOGIN_FAILED_{canLoginResult.Error.Code.Replace(".", "_").ToUpper()}",
                 $"Login failed for user: {user.Id} - Reason: {canLoginResult.Error.Description}",
@@ -103,7 +116,15 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
 
         if (!isPasswordValid)
         {
-            user.RecordFailedLogin();
+            var maxFailedAttempts = int.TryParse(_configuration["Security:MaxFailedLoginAttempts"], out var parsedMax) && parsedMax > 0
+                ? parsedMax
+                : 5;
+            var lockoutMinutes = int.TryParse(_configuration["Security:LockoutDurationMinutes"], out var parsedMins) && parsedMins > 0
+                ? parsedMins
+                : 1;
+
+            user.RecordFailedLogin(maxFailedAttempts, lockoutMinutes);
+            await _userRepository.UpdateAsync(user, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             await _auditLogger.LogAsync(
@@ -175,9 +196,54 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
 
         var session = sessionResult.Value;
 
-        // Quản lý số lượng Session đồng thời của User
-        var maxSessionsPerUser = int.Parse(_configuration["Security:MaxSessionsPerUser"] ?? "5");
-        user.AddSession(session, maxSessionsPerUser);
+        // Quản lý số lượng Session đồng thời của User qua IUserSessionRepository (Revoke thay vì Remove)
+        var maxSessionsPerUser = int.TryParse(_configuration["Security:MaxSessionsPerUser"], out var parsedMaxSessions) && parsedMaxSessions > 0
+            ? parsedMaxSessions
+            : 5;
+
+        if (_userSessionRepository is not null)
+        {
+            var activeCount = await _userSessionRepository.CountActiveSessionsByUserIdAsync(
+                user.Id,
+                cancellationToken);
+
+            if (activeCount >= maxSessionsPerUser)
+            {
+                if (activeCount == maxSessionsPerUser)
+                {
+                    var oldestSession = await _userSessionRepository.GetOldestActiveSessionByUserIdAsync(
+                        user.Id,
+                        cancellationToken);
+
+                    if (oldestSession is not null)
+                    {
+                        oldestSession.Revoke("Maximum concurrent sessions reached");
+                        _userSessionRepository.Update(oldestSession);
+                    }
+                }
+                else
+                {
+                    var excessCount = activeCount - maxSessionsPerUser + 1;
+                    var oldestSessions = (await _userSessionRepository.GetAllActiveSessionsByUserIdAsync(
+                            user.Id,
+                            cancellationToken))
+                        .OrderBy(s => s.CreatedAt)
+                        .Take(excessCount);
+
+                    foreach (var oldSession in oldestSessions)
+                    {
+                        oldSession.Revoke("Maximum concurrent sessions reached");
+                        _userSessionRepository.Update(oldSession);
+                    }
+                }
+            }
+
+            await _userSessionRepository.AddAsync(session, cancellationToken);
+        }
+        else
+        {
+            user.AddSession(session, maxSessionsPerUser);
+        }
 
         // 7. Sinh Access Token
         string accessToken = _jwtProvider.GenerateAccessToken(

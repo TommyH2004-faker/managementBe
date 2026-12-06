@@ -1,4 +1,5 @@
 
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
@@ -12,11 +13,14 @@ public sealed class TaskAttachmentRepository
     : ITaskAttachmentRepository
 {
     private readonly ApplicationDbContext _context;
+    private readonly IProjectAccessService _projectAccess;
 
     public TaskAttachmentRepository(
-        ApplicationDbContext context)
+        ApplicationDbContext context,
+        IProjectAccessService projectAccess)
     {
         _context = context;
+        _projectAccess = projectAccess;
     }
 
     public async Task<TaskAttachment?> GetByIdAsync(
@@ -51,13 +55,41 @@ public sealed class TaskAttachmentRepository
             attachment,
             cancellationToken);
     }
+
+    public async Task<long> GetTotalStorageByProjectIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        var taskIds = await _context.TaskItems
+            .AsNoTracking()
+            .Where(t => t.ProjectId == projectId && !t.IsDeleted)
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        if (taskIds.Count == 0) return 0;
+
+        return await _context.TaskAttachments
+            .AsNoTracking()
+            .Where(a => taskIds.Contains(a.TaskId) && !a.IsDeleted)
+            .SumAsync(a => (long?)a.FileSize, cancellationToken) ?? 0;
+    }
      public async Task<PagedList<TaskAttachmentResponse>> GetPagedAsync(
         AttachmentFilter f,
         CancellationToken cancellationToken = default)
     {
+        // Data Scoping: chỉ hiển thị tệp đính kèm thuộc các dự án người dùng có quyền truy cập
+        var scopedProjectIds = _projectAccess
+            .ApplyScope(_context.Projects)
+            .Select(project => project.Id);
+
+        var scopedTaskIds = _context.TaskItems
+            .AsNoTracking()
+            .Where(t => !t.IsDeleted && scopedProjectIds.Contains(t.ProjectId))
+            .Select(t => t.Id);
+
         var query = _context.TaskAttachments
             .AsNoTracking()
-            .Where(a => !a.IsDeleted);
+            .Where(a => !a.IsDeleted && scopedTaskIds.Contains(a.TaskId));
  
         if (!string.IsNullOrWhiteSpace(f.Keyword))
         {

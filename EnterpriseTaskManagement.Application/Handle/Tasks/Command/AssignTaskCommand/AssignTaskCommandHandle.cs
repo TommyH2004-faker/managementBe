@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -25,6 +26,7 @@ public sealed class AssignTaskCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public AssignTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -34,7 +36,8 @@ public sealed class AssignTaskCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IProjectAccessService? projectAccessService = null)
     {
         _taskItemRepository = taskItemRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
@@ -44,6 +47,7 @@ public sealed class AssignTaskCommandHandler
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -84,7 +88,9 @@ public sealed class AssignTaskCommandHandler
             return Result.Failure(CommonErrors.NotFound);
         }
 
-        bool isManager = project.ManagerId == assignedBy.Value;
+        bool isManager = project.ManagerId == assignedBy.Value ||
+                         (_projectAccessService is not null &&
+                          await _projectAccessService.IsProjectManagerAsync(project.Id, assignedBy.Value, cancellationToken));
         bool isReporter = task.ReporterId == assignedBy.Value;
         bool isAdmin = _currentUser.IsAdmin;
 

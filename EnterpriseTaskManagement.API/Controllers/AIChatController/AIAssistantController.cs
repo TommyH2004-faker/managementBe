@@ -1,0 +1,59 @@
+using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.BreakdownTask;
+using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.SummarizeTask;
+using EnterpriseTaskManagement.Application.Features.AIAssistant.Queries.ForecastProjectRisk;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EnterpriseTaskManagement.API.Controllers;
+
+public sealed record BreakdownTaskApiRequest(bool AutoApply = false);
+
+[Authorize]
+[ApiController]
+[Route("api/v1/ai")]
+public sealed class AIAssistantController(IMediator mediator) : ApiController
+{
+    /// <summary>
+    /// AI phân rã công việc thành checklist chi tiết.
+    /// POST /api/v1/ai/tasks/{taskId}/breakdown
+    /// </summary>
+    [HttpPost("tasks/{taskId:guid}/breakdown")]
+    public async Task<IActionResult> BreakdownTask(
+        Guid taskId,
+        [FromBody] BreakdownTaskApiRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var command = new BreakdownTaskCommand(taskId, request?.AutoApply ?? false);
+        var result = await mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// AI tóm tắt các cuộc thảo luận/bình luận trong công việc.
+    /// POST /api/v1/ai/tasks/{taskId}/summarize
+    /// </summary>
+    [HttpPost("tasks/{taskId:guid}/summarize")]
+    public async Task<IActionResult> SummarizeTask(
+        Guid taskId,
+        CancellationToken cancellationToken)
+    {
+        var command = new SummarizeTaskCommand(taskId);
+        var result = await mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// AI dự báo rủi ro trễ hạn và đề xuất giải pháp cho dự án.
+    /// GET /api/v1/ai/projects/{projectId}/risk-forecast
+    /// </summary>
+    [HttpGet("projects/{projectId:guid}/risk-forecast")]
+    public async Task<IActionResult> ForecastProjectRisk(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var query = new ForecastProjectRiskQuery(projectId);
+        var result = await mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+}

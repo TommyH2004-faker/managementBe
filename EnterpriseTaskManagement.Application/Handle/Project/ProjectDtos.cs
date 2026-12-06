@@ -226,6 +226,8 @@ public sealed class TaskAssigneeCard
     public string FullName { get; set; } = string.Empty;
 
     public string Username { get; set; } = string.Empty;
+
+    public bool IsFormerMember { get; set; }
 }
 public sealed class TaskLabelCard
 {

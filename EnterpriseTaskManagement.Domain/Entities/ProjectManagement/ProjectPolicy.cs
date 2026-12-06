@@ -60,8 +60,7 @@ public static class ProjectPolicy
                     break;
                 case ProjectStatus.Completed:
                 case ProjectStatus.Cancelled:
-                    if (isAdmin)
-                        actions.Add("reopen");
+                    actions.Add("reopen");
                     break;
             }
         }

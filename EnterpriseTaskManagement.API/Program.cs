@@ -368,6 +368,8 @@ builder.Services.AddCors(options =>
 // Rate Limiting chống Brute-Force mật khẩu & bảo vệ hạn mức gửi Gmail
 var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitLimit", 10);
 var authWindowSeconds = builder.Configuration.GetValue("RateLimiting:AuthWindowSeconds", 60);
+var refreshPermitLimit = builder.Configuration.GetValue("RateLimiting:RefreshPermitLimit", 60);
+var refreshWindowSeconds = builder.Configuration.GetValue("RateLimiting:RefreshWindowSeconds", 60);
 var emailPermitLimit = builder.Configuration.GetValue("RateLimiting:EmailPermitLimit", 3);
 var emailWindowSeconds = builder.Configuration.GetValue("RateLimiting:EmailWindowSeconds", 300);
 var globalPermitLimit = builder.Configuration.GetValue("RateLimiting:GlobalPermitLimit", 180);
@@ -399,6 +401,20 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = authPermitLimit,
                 Window = TimeSpan.FromSeconds(authWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
+    options.AddPolicy("auth-refresh", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: $"refresh:{ip}",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = refreshPermitLimit,
+                Window = TimeSpan.FromSeconds(refreshWindowSeconds),
                 QueueLimit = 0,
                 AutoReplenishment = true
             });
@@ -477,8 +493,20 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 
 app.UseCors("Frontend");
 
@@ -570,6 +598,202 @@ using (var scope = app.Services.CreateScope())
 
         logger.LogInformation("Đang áp dụng Database Migrations...");
         db.Database.Migrate();
+
+        // Đồng bộ tính nhất quán dữ liệu Phòng ban <-> Chức vụ Nhân viên trong 1 Transaction lúc khởi động
+        using (var tx = db.Database.BeginTransaction())
+        {
+            var allPositions = db.Positions.Where(p => p.IsActive).ToList();
+            var managerPosition = allPositions
+                .OrderByDescending(p => p.Code == "MANAGER")
+                .FirstOrDefault(p =>
+                    EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(p.Code, p.Name));
+
+            if (managerPosition is null)
+            {
+                var createdMgr = EnterpriseTaskManagement.Domain.Entities.Organization.Position.Create(
+                    "MANAGER",
+                    "Quản lý",
+                    "Quản lý / Trưởng phòng ban");
+                if (createdMgr.IsSuccess && createdMgr.Value is not null)
+                {
+                    managerPosition = createdMgr.Value;
+                    db.Positions.Add(managerPosition);
+                    allPositions.Add(managerPosition);
+                }
+            }
+
+            var fallbackStaffPosition = allPositions
+                .Where(p =>
+                    !EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(p.Code, p.Name) &&
+                    !EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsDeputyManagerPosition(p.Code, p.Name))
+                .OrderBy(p => p.Code.Contains("INTERN") || p.Name.ToLower().Contains("thực tập") ? 1 : 0)
+                .FirstOrDefault();
+
+            var activeDepartments = db.Departments.Where(d => d.IsActive).ToList();
+            var trackedEmployees = db.EmployeeProfiles.Include(e => e.Position).ToList();
+            var trackedMembers = db.DepartmentMembers.ToList();
+
+            foreach (var dept in activeDepartments)
+            {
+                var deptMembers = trackedMembers.Where(m => m.DepartmentId == dept.Id && m.IsActive).ToList();
+                Guid? authMgrUserId = dept.ManagerUserId;
+
+                if (!authMgrUserId.HasValue || authMgrUserId.Value == Guid.Empty)
+                {
+                    authMgrUserId = deptMembers
+                        .FirstOrDefault(m => m.Role == EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head)
+                        ?.UserId;
+                }
+
+                if (!authMgrUserId.HasValue || authMgrUserId.Value == Guid.Empty)
+                {
+                    authMgrUserId = trackedEmployees
+                        .FirstOrDefault(e =>
+                            e.IsActive &&
+                            e.DepartmentId == dept.Id &&
+                            EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(
+                                e.Position?.Code,
+                                e.Position?.Name))
+                        ?.UserId;
+                }
+
+                if (authMgrUserId.HasValue && authMgrUserId.Value != Guid.Empty)
+                {
+                    if (dept.ManagerUserId != authMgrUserId.Value)
+                    {
+                        dept.SetManager(authMgrUserId.Value);
+                    }
+
+                    var mgrProfile = trackedEmployees.FirstOrDefault(e => e.UserId == authMgrUserId.Value && e.IsActive);
+                    if (mgrProfile is not null && managerPosition is not null)
+                    {
+                        if (mgrProfile.DepartmentId != dept.Id)
+                        {
+                            mgrProfile.ChangeDepartment(dept.Id);
+                        }
+                        if (mgrProfile.PositionId != managerPosition.Id &&
+                            !EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(
+                                mgrProfile.Position?.Code,
+                                mgrProfile.Position?.Name))
+                        {
+                            mgrProfile.ChangePosition(managerPosition.Id);
+                        }
+                    }
+
+                    var mgrMember = trackedMembers.FirstOrDefault(m => m.DepartmentId == dept.Id && m.UserId == authMgrUserId.Value);
+                    if (mgrMember is null)
+                    {
+                        var createdMem = EnterpriseTaskManagement.Domain.Entities.Organization.DepartmentMember.Create(
+                            dept.Id,
+                            authMgrUserId.Value,
+                            EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head);
+                        if (createdMem.IsSuccess && createdMem.Value is not null)
+                        {
+                            db.DepartmentMembers.Add(createdMem.Value);
+                            trackedMembers.Add(createdMem.Value);
+                        }
+                    }
+                    else if (!mgrMember.IsActive)
+                    {
+                        mgrMember.Restore(EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head);
+                    }
+                    else if (mgrMember.Role != EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head)
+                    {
+                        mgrMember.ChangeRole(EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head);
+                    }
+
+                    // Các nhân viên khác trong cùng phòng không phải Trưởng phòng nhưng đang lệch vai trò Head / Position Manager -> chuẩn hóa về Member
+                    foreach (var otherMem in deptMembers.Where(m =>
+                                 m.UserId != authMgrUserId.Value &&
+                                 m.Role == EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head))
+                    {
+                        otherMem.ChangeRole(EnterpriseTaskManagement.Domain.Enums.OrganizationEnum.DepartmentMemberRole.Member);
+                    }
+
+                    if (fallbackStaffPosition is not null)
+                    {
+                        foreach (var otherEmp in trackedEmployees.Where(e =>
+                                     e.DepartmentId == dept.Id &&
+                                     e.UserId != authMgrUserId.Value &&
+                                     EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(
+                                         e.Position?.Code,
+                                         e.Position?.Name)))
+                        {
+                            otherEmp.ChangePosition(fallbackStaffPosition.Id);
+                        }
+                    }
+                }
+            }
+
+            // 4. Dọn sạch các TaskAssignment đang IsActive = true nhưng người được giao đã bị gỡ khỏi dự án (không còn là ProjectMember active và không phải Project.ManagerId)
+            var activeProjects = db.Projects
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted)
+                .Select(p => new { p.Id, p.ManagerId })
+                .ToList();
+            if (activeProjects.Count > 0)
+            {
+                var activeProjectMembers = db.ProjectMembers
+                    .AsNoTracking()
+                    .Where(pm => pm.IsActive)
+                    .Select(pm => new { pm.ProjectId, pm.EmployeeId })
+                    .ToList();
+
+                var profilePairs = trackedEmployees
+                    .Select(e => new { e.Id, e.UserId })
+                    .ToList();
+
+                var validParticipantIdsByProject = new Dictionary<Guid, HashSet<Guid>>();
+                foreach (var proj in activeProjects)
+                {
+                    var allowed = new HashSet<Guid>();
+                    if (proj.ManagerId != Guid.Empty)
+                    {
+                        allowed.Add(proj.ManagerId);
+                        foreach (var pair in profilePairs.Where(p => p.Id == proj.ManagerId || p.UserId == proj.ManagerId))
+                        {
+                            allowed.Add(pair.Id);
+                            allowed.Add(pair.UserId);
+                        }
+                    }
+
+                    foreach (var pm in activeProjectMembers.Where(m => m.ProjectId == proj.Id))
+                    {
+                        allowed.Add(pm.EmployeeId);
+                        foreach (var pair in profilePairs.Where(p => p.Id == pm.EmployeeId || p.UserId == pm.EmployeeId))
+                        {
+                            allowed.Add(pair.Id);
+                            allowed.Add(pair.UserId);
+                        }
+                    }
+
+                    allowed.Remove(Guid.Empty);
+                    validParticipantIdsByProject[proj.Id] = allowed;
+                }
+
+                var orphanAssignments = (
+                    from a in db.TaskAssignments
+                    join t in db.TaskItems.AsNoTracking() on a.TaskId equals t.Id
+                    where a.IsActive &&
+                          !t.IsDeleted &&
+                          t.Status != EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus.Done
+                    select new { Assignment = a, t.ProjectId }
+                ).ToList();
+
+                foreach (var row in orphanAssignments)
+                {
+                    if (validParticipantIdsByProject.TryGetValue(row.ProjectId, out var allowedSet) &&
+                        !allowedSet.Contains(row.Assignment.EmployeeId))
+                    {
+                        row.Assignment.Remove();
+                    }
+                }
+            }
+
+            db.SaveChanges();
+            tx.Commit();
+        }
+
         logger.LogInformation("Cơ sở dữ liệu đã sẵn sàng!");
     }
     catch (Exception ex)

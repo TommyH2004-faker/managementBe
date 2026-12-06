@@ -22,6 +22,8 @@ public enum ActivityType
     TaskMoved = 11,
     TaskAssigned = 12,
     TaskDeleted = 13,
+    TaskApproved = 24,
+    TaskRejected = 25,
 
     // ── Comment / Attachment / Label / Checklist ─────────────────
     CommentAdded = 14,

@@ -37,12 +37,22 @@ public class UpdateRoleHandle
             return Result.Failure(RoleErrors.NotFound);
         }
 
+        if (role.IsSystem)
+        {
+            return Result.Failure(RoleErrors.CannotModifySystemRole);
+        }
+
         // Convert string -> RoleCode
         var roleCodeResult = RoleCode.Create(request.Code);
 
         if (roleCodeResult.IsFailure)
         {
             return Result.Failure(roleCodeResult.Error);
+        }
+
+        if (EnterpriseTaskManagement.Domain.Entities.Identity.Role.SystemRoleCodes.Contains(roleCodeResult.Value.Value))
+        {
+            return Result.Failure(RoleErrors.CannotModifySystemRole);
         }
         var oldValues = new { Code = role.Code.Value, role.DisplayName, role.Description };
         var updateResult = role.Update(

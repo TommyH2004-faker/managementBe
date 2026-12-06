@@ -40,4 +40,10 @@ public static class EmployeeErrors
 
     public static readonly Error AccountLocked =
         new("Employee.Account.Locked", "Tài khoản gắn với email này đang bị khóa, không thể liên kết hồ sơ nhân sự.", ErrorType.Validation);
+
+    public static readonly Error HasManagedDepartments =
+        new("Employee.HasManagedDepartments", "Không thể xóa nhân viên đang là trưởng phòng. Vui lòng bàn giao vị trí quản lý phòng ban trước.", ErrorType.Validation);
+
+    public static readonly Error HasManagedProjects =
+        new("Employee.HasManagedProjects", "Không thể xóa nhân viên đang là quản lý dự án. Vui lòng bàn giao dự án trước.", ErrorType.Validation);
 }

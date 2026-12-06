@@ -16,19 +16,22 @@ public sealed class ChangePasswordCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ICurrentUser _currentUser;
+    private readonly IUserSessionRepository? _userSessionRepository;
 
     public ChangePasswordCommandHandler(
         IUserRepository userRepository,
         IUnitOfWork unitOfWork,
         IPasswordHasher passwordHasher,
         IAuditTrail audit,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IUserSessionRepository? userSessionRepository = null)
     {
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
         _passwordHasher = passwordHasher;
         _currentUser = currentUser;
         _audit = audit;
+        _userSessionRepository = userSessionRepository;
     }
 
     public async Task<Result> Handle(
@@ -114,14 +117,37 @@ public sealed class ChangePasswordCommandHandler
             return changePasswordResult;
         }
 
-        // 10. Update User
+        // 10. Update User & thu hồi toàn bộ phiên đang hoạt động khác (bỏ qua phiên hiện tại)
         await _userRepository.UpdateAsync(
             user,
             cancellationToken);
+
+        if (_userSessionRepository is not null)
+        {
+            var currentSessionToken = _currentUser.SessionToken;
+            var activeSessions = await _userSessionRepository.GetAllActiveSessionsByUserIdAsync(
+                user.Id,
+                cancellationToken);
+
+            foreach (var session in activeSessions)
+            {
+                if (currentSessionToken.HasValue &&
+                    currentSessionToken.Value != Guid.Empty &&
+                    session.SessionToken == currentSessionToken.Value)
+                {
+                    continue;
+                }
+
+                session.Revoke("Password changed");
+                _userSessionRepository.Update(session);
+            }
+        }
+
         await _audit.RecordAsync(
-        AuditModule.Authentication, AuditEntityType.User, user.Id, AuditAction.ChangePassword,
-        $"Người dùng '{user.Username.Value}' đổi mật khẩu.",
-        cancellationToken: cancellationToken);
+            AuditModule.Authentication, AuditEntityType.User, user.Id, AuditAction.ChangePassword,
+            $"Người dùng '{user.Username.Value}' đổi mật khẩu.",
+            cancellationToken: cancellationToken);
+
         // 11. Save database
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);

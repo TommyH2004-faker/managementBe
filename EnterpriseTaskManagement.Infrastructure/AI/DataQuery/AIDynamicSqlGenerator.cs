@@ -12,6 +12,16 @@ namespace EnterpriseTaskManagement.Infrastructure.AI.DataQuery;
 /// </summary>
 public sealed class AIDynamicSqlGenerator
 {
+    private static readonly HashSet<string> ValidMetricFunctions =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "COUNT",
+            "SUM",
+            "AVG",
+            "MIN",
+            "MAX"
+        };
+
     private readonly IAISchemaProvider _schemaProvider;
 
     public AIDynamicSqlGenerator(IAISchemaProvider schemaProvider)
@@ -140,12 +150,24 @@ public sealed class AIDynamicSqlGenerator
                 $"AS {QuoteIdentifier(field.Name)}");
         }
 
-        // Các phép tổng hợp.
+        // Các phép tổng hợp (defense-in-depth: tự kiểm tra lại hàm tổng hợp hợp lệ).
         for (var i = 0; i < plan.Metrics.Count; i++)
         {
             var metric = plan.Metrics[i];
 
+            if (string.IsNullOrWhiteSpace(metric.Function))
+            {
+                throw new InvalidOperationException(
+                    "Metric Function không được để trống.");
+            }
+
             var function = metric.Function.Trim().ToUpperInvariant();
+
+            if (!ValidMetricFunctions.Contains(function))
+            {
+                throw new InvalidOperationException(
+                    $"Hàm tổng hợp '{metric.Function}' không hợp lệ.");
+            }
 
             string expression;
 

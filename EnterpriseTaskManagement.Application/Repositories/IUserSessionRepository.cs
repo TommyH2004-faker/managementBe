@@ -7,9 +7,10 @@ public interface IUserSessionRepository
 {
     Task<UserSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
     Task<(int Active, int Expired, int Revoked)> GetStatusCountsForManagementAsync(
-    string? username,
-    DateTime now,
-    CancellationToken cancellationToken);
+        string? username,
+        DateTime now,
+        CancellationToken cancellationToken,
+        Guid? userId = null);
     
     Task<IReadOnlyList<UserSession>> GetAllActiveSessionsAsync(
         CancellationToken cancellationToken = default);
@@ -18,12 +19,13 @@ public interface IUserSessionRepository
         Guid userId,
         CancellationToken cancellationToken);
     Task<(
-    IReadOnlyList<UserSession> Items,
-    int TotalCount)> GetPagedForManagementAsync(
-        string? username,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken);
+        IReadOnlyList<UserSession> Items,
+        int TotalCount)> GetPagedForManagementAsync(
+            string? username,
+            int page,
+            int pageSize,
+            CancellationToken cancellationToken,
+            Guid? userId = null);
     Task<IEnumerable<UserSession>> GetByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken);

@@ -1,7 +1,9 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -11,15 +13,18 @@ public sealed class RevokeAllSessionsCommandHandler
     : IRequestHandler<RevokeAllSessionsCommand, Result<int>>
 {
     private readonly IUserSessionRepository _userSessionRepository;
+    private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
     private readonly IUnitOfWork _unitOfWork;
 
     public RevokeAllSessionsCommandHandler(
         IUserSessionRepository userSessionRepository,
+        ICurrentUser currentUser,
         IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _userSessionRepository = userSessionRepository;
+        _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _audit = audit;
     }
@@ -28,6 +33,12 @@ public sealed class RevokeAllSessionsCommandHandler
         RevokeAllSessionsCommand request,
         CancellationToken cancellationToken)
     {
+        // Chỉ có Admin mới có quyền thu hồi TOÀN BỘ phiên đăng nhập hệ thống
+        if (!_currentUser.IsAdmin)
+        {
+            return Result.Failure<int>(CommonErrors.Forbidden);
+        }
+
         var sessions =
             await _userSessionRepository.GetAllActiveSessionsAsync(
                 cancellationToken);

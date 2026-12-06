@@ -9,5 +9,7 @@ public sealed record MoveTaskCommand(
     Guid TaskId,
     Guid ColumnId,
     int Position,
-    bool SuppressMovedNotification = false
+    bool SuppressMovedNotification = false,
+    bool SuppressAuditAndActivity = false,
+    bool IsReviewDecisionTransition = false
 ) : IRequest<Result>;

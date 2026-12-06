@@ -134,7 +134,7 @@ public sealed class MoveTaskAndApprovalGateTests
     }
 
     [Fact]
-    public async Task MoveTask_ReviewToDone_ByReporterWhoIsNotAssignee_Succeeds()
+    public async Task MoveTask_ReviewToDone_ByReporterWhoIsNotPmOrAdmin_IsForbidden()
     {
         var managerId = Guid.NewGuid();
         var reporterId = Guid.NewGuid();
@@ -145,12 +145,14 @@ public sealed class MoveTaskAndApprovalGateTests
         var handler = BuildHandler(project, task, doneCol, reporterId, isAdmin: false);
         var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal(TaskStatusEnum.Done, task.Status);
+        Assert.True(result.IsFailure);
+        Assert.Equal("Task.ReviewApprovalRequired", result.Error.Code);
+        Assert.Equal(ErrorType.Forbidden, result.Error.Type);
+        Assert.Equal(TaskStatusEnum.Review, task.Status);
     }
 
     [Fact]
-    public async Task MoveTask_ReviewToDone_ReporterSelfApproval_IsBlockedWithSelfApprovalForbidden()
+    public async Task MoveTask_ReviewToDone_ReporterSelfApproval_IsBlockedWithReviewApprovalRequired()
     {
         var managerId = Guid.NewGuid();
         var employeeId = Guid.NewGuid(); // tự tạo (Reporter) + tự giao (Assignee), KHÔNG phải Admin/PM
@@ -161,7 +163,8 @@ public sealed class MoveTaskAndApprovalGateTests
         var result = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
 
         Assert.True(result.IsFailure);
-        Assert.Equal("Task.SelfApprovalForbidden", result.Error.Code);
+        Assert.Equal("Task.ReviewApprovalRequired", result.Error.Code);
+        Assert.Equal(ErrorType.Forbidden, result.Error.Type);
     }
 
     [Fact]
@@ -289,7 +292,7 @@ public sealed class MoveTaskAndApprovalGateTests
             .ReturnsAsync(Result.Success());
 
         var resolver = new Mock<ITaskNotificationRecipientResolver>();
-        resolver.Setup(r => r.ResolveAsync(task.Id, managerId, It.IsAny<CancellationToken>()))
+        resolver.Setup(r => r.ResolveActiveAssigneesAsync(task.Id, managerId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { assigneeId });
 
         var notifService = new Mock<INotificationService>();

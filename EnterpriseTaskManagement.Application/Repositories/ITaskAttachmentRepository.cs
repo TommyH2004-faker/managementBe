@@ -16,6 +16,11 @@ public interface ITaskAttachmentRepository
     Task AddAsync(
         TaskAttachment attachment,
         CancellationToken cancellationToken = default);
+
+    Task<long> GetTotalStorageByProjectIdAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Lấy danh sách tệp phân trang cho trang "Tệp".</summary>
     Task<PagedList<TaskAttachmentResponse>> GetPagedAsync(
         AttachmentFilter filter,

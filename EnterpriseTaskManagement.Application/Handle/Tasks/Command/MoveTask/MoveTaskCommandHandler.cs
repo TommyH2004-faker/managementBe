@@ -103,8 +103,8 @@ public sealed class MoveTaskCommandHandler
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        bool isManager = project.ManagerId == currentUserId;
-        bool isReporter = before.ReporterId == currentUserId;
+        bool isManager = project.ManagerId == currentUserId ||
+                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, isAdmin || isManager);
@@ -197,40 +197,62 @@ public sealed class MoveTaskCommandHandler
                     ErrorType.Validation));
             }
 
-            // 8d. Người duyệt phải là Admin, PM hoặc Reporter
-            if (!isManager && !isReporter && !isAdmin)
+            // 8d. Chỉ Admin hoặc PM của dự án mới có quyền phê duyệt hoàn thành (không cấp quyền theo Reporter)
+            if (!isManager && !isAdmin)
             {
                 return Result.Failure(new Error(
                     "Task.ReviewApprovalRequired",
-                    "Chỉ Quản lý dự án, Người giao việc hoặc Quản trị viên mới có quyền phê duyệt hoàn thành công việc từ bước Kiểm duyệt (Review).",
+                    "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền phê duyệt hoàn thành công việc từ bước Kiểm duyệt (Review).",
                     ErrorType.Forbidden));
             }
 
-            // 8e. Chống tự duyệt: Nếu người duyệt đồng thời là Assignee đang active của task
+            // 8e. Ghi nhận nếu Admin/PM tự duyệt công việc có tên mình trong Assignees
             bool isActiveAssignee = before.Assignees.Any(a => a.IsActive && a.EmployeeId == currentUserId);
             if (isActiveAssignee)
             {
-                if (!isAdmin && !isManager)
-                {
-                    return Result.Failure(new Error(
-                        "Task.SelfApprovalForbidden",
-                        "Người thực hiện công việc không được tự phê duyệt hoàn thành công việc của chính mình. Vui lòng nhờ Quản lý dự án hoặc Quản trị viên nghiệm thu.",
-                        ErrorType.Forbidden));
-                }
-
                 isSelfApprovalByAdminOrPm = true;
             }
         }
 
-        // 9. Rời khỏi Done (mở lại công việc đã hoàn thành): Chỉ Admin / PM / Reporter
+        // 8.5. Khóa rời khỏi Review (Employee không được tự rút khỏi Review; PM/Admin phải dùng chức năng Reject về InProgress)
+        if (oldStatus == TaskStatusEnum.Review &&
+            newStatus != TaskStatusEnum.Review &&
+            newStatus != TaskStatusEnum.Done)
+        {
+            if (!isAdmin && !isManager)
+            {
+                return Result.Failure(new Error(
+                    "Task.ReviewWithdrawForbidden",
+                    "Công việc đang chờ kiểm duyệt (Review). Nhân viên không được tự ý rút công việc ra khỏi bước Kiểm duyệt.",
+                    ErrorType.Forbidden));
+            }
+
+            if (newStatus != TaskStatusEnum.InProgress || !request.IsReviewDecisionTransition)
+            {
+                return Result.Failure(new Error(
+                    "Task.ReviewMustUseReject",
+                    "Vui lòng sử dụng chức năng Từ chối kiểm duyệt (Reject) kèm lý do để trả công việc về Đang thực hiện (InProgress).",
+                    ErrorType.Validation));
+            }
+        }
+
+        // 9. Rời khỏi Done (mở lại công việc đã hoàn thành): Chỉ Admin / PM và mặc định chỉ về InProgress
         if (oldStatus == TaskStatusEnum.Done && newStatus != TaskStatusEnum.Done)
         {
-            if (!isAdmin && !isManager && !isReporter)
+            if (!isAdmin && !isManager)
             {
                 return Result.Failure(new Error(
                     "Task.ReopenFromDoneForbidden",
-                    "Chỉ Quản lý dự án, Người giao việc hoặc Quản trị viên mới có quyền mở lại công việc đã hoàn thành.",
+                    "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền mở lại công việc đã hoàn thành.",
                     ErrorType.Forbidden));
+            }
+
+            if (newStatus != TaskStatusEnum.InProgress)
+            {
+                return Result.Failure(new Error(
+                    "Task.ReopenMustReturnToInProgress",
+                    "Khi mở lại công việc đã hoàn thành (Reopen), công việc phải được chuyển về trạng thái Đang thực hiện (InProgress).",
+                    ErrorType.Validation));
             }
         }
 
@@ -245,7 +267,7 @@ public sealed class MoveTaskCommandHandler
         if (task is null)
             return Result.Failure(CommonErrors.NotFound);
 
-        if (isChangingColumn)
+        if (isChangingColumn && !request.SuppressAuditAndActivity)
         {
             await _audit.RecordAsync(
                 AuditModule.ProjectManagement, AuditEntityType.Task, task.Id, AuditAction.ChangeStatus,
@@ -256,7 +278,11 @@ public sealed class MoveTaskCommandHandler
 
             var activityTitle = isSelfApprovalByAdminOrPm
                 ? $"Tự duyệt hoàn thành công việc (Admin/PM) sang cột '{column.Name}'"
-                : $"Chuyển task sang cột '{column.Name}'";
+                : oldStatus == TaskStatusEnum.Done && task.Status == TaskStatusEnum.InProgress
+                    ? $"Đã mở lại công việc (Reopen) về cột '{column.Name}'"
+                    : task.Status == TaskStatusEnum.Review && oldStatus != TaskStatusEnum.Review
+                        ? $"Đã gửi công việc sang Kiểm duyệt ({column.Name})"
+                        : $"Chuyển task sang cột '{column.Name}'";
 
             var activityDescription = newStatus == TaskStatusEnum.Done && incompleteChecklistItemCount > 0
                 ? $"Trạng thái: {oldStatus} → {task.Status} (còn {incompleteChecklistItemCount} mục checklist chưa hoàn thành)"
@@ -270,17 +296,23 @@ public sealed class MoveTaskCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 11. Phát sự kiện thông báo
-        if (isChangingColumn)
+        // 11. Phát sự kiện thông báo theo đúng hành động nghiệp vụ (KHÔNG gửi Notification cho Todo <-> InProgress)
+        if (isChangingColumn && !request.SuppressMovedNotification)
         {
-            if (!request.SuppressMovedNotification)
+            if (task.Status == TaskStatusEnum.Review && oldStatus != TaskStatusEnum.Review)
             {
+                var reviewCycleId = _activity.LastRecordedActivityId ?? Guid.NewGuid();
                 await _publisher.Publish(
-                    new TaskMovedEvent(task.Id, task.Title, oldStatus, task.Status, column.Name, currentUserId, task.ProjectId, task.BoardId),
+                    new TaskSubmittedForReviewEvent(
+                        task.Id,
+                        task.ProjectId,
+                        task.BoardId,
+                        task.Title,
+                        currentUserId,
+                        reviewCycleId),
                     cancellationToken);
             }
-
-            if (task.Status == TaskStatusEnum.Done && oldStatus == TaskStatusEnum.Review)
+            else if (task.Status == TaskStatusEnum.Done && oldStatus == TaskStatusEnum.Review)
             {
                 await _publisher.Publish(
                     new TaskCompletedEvent(
@@ -290,6 +322,17 @@ public sealed class MoveTaskCommandHandler
                         task.Title,
                         currentUserId,
                         IsApproved: true),
+                    cancellationToken);
+            }
+            else if (oldStatus == TaskStatusEnum.Done && task.Status == TaskStatusEnum.InProgress)
+            {
+                await _publisher.Publish(
+                    new TaskReopenedEvent(
+                        task.Id,
+                        task.ProjectId,
+                        task.BoardId,
+                        task.Title,
+                        currentUserId),
                     cancellationToken);
             }
         }

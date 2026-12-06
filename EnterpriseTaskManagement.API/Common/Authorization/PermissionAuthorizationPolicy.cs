@@ -101,26 +101,8 @@ public sealed class CustomAuthorizationMiddlewareResultHandler : IAuthorizationM
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            string message;
-            string detail;
-
-            if (requiredPermissions.Length > 0)
-            {
-                var permText = string.Join(", ", requiredPermissions);
-                message = $"Bạn không có quyền truy cập chức năng này (yêu cầu quyền: {permText}).";
-                detail = $"Tài khoản hiện tại chưa được cấp quyền '{permText}'. Vui lòng liên hệ quản trị viên nếu bạn cần được cấp quyền.";
-            }
-            else if (requiredRoles.Length > 0)
-            {
-                var roleText = string.Join(", ", requiredRoles);
-                message = $"Bạn không có quyền truy cập chức năng này (yêu cầu vai trò: {roleText}).";
-                detail = $"Chức năng này chỉ dành cho các vai trò: {roleText}. Vui lòng liên hệ quản trị viên để biết thêm chi tiết.";
-            }
-            else
-            {
-                message = "Bạn không có quyền truy cập tài nguyên hoặc thực hiện thao tác này.";
-                detail = "Tài khoản của bạn không đáp ứng điều kiện phân quyền của hệ thống.";
-            }
+            string message = "Bạn không có quyền truy cập tài nguyên hoặc thực hiện thao tác này.";
+            string detail = "Tài khoản của bạn không đáp ứng điều kiện phân quyền của hệ thống. Vui lòng liên hệ quản trị viên nếu cần hỗ trợ.";
 
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             context.Response.ContentType = "application/json; charset=utf-8";

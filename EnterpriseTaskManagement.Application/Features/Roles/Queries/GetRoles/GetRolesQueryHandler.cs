@@ -76,7 +76,10 @@ public class GetRolesQueryHandler
                 Id = role.Id,
                 Code = role.Code.Value,
                 DisplayName = role.DisplayName,
-                Description = role.Description
+                Description = role.Description,
+                IsSystem = role.IsSystem,
+                PermissionCount = role.RolePermissions.Count,
+                UserCount = role.UserRoles.Count
             })
             .ToList();
 

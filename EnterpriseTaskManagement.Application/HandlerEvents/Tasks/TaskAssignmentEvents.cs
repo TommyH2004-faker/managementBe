@@ -19,3 +19,18 @@ public sealed record TaskCompletedEvent(
     string TaskTitle,
     Guid ActorUserId,
     bool IsApproved = false) : INotification;
+
+public sealed record TaskSubmittedForReviewEvent(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid BoardId,
+    string TaskTitle,
+    Guid SubmittedByUserId,
+    Guid ReviewCycleId) : INotification;
+
+public sealed record TaskReopenedEvent(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid BoardId,
+    string TaskTitle,
+    Guid ReopenedByUserId) : INotification;

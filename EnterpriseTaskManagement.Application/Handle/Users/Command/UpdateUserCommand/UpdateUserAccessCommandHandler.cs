@@ -61,6 +61,17 @@ public sealed class UpdateUserAccessCommandHandler
         if (updateResult.IsFailure)
             return updateResult;
 
+        if (user.EmployeeProfile is not null)
+        {
+            var syncEmpResult = user.EmployeeProfile.UpdateDetails(
+                user.EmployeeProfile.EmployeeCode,
+                user.FullName,
+                user.Email.Value);
+
+            if (syncEmpResult.IsFailure)
+                return syncEmpResult;
+        }
+
         // ==========================================
         // 2. Validate Roles
         // ==========================================
@@ -117,6 +128,7 @@ public sealed class UpdateUserAccessCommandHandler
         // 6. Save
         // ==========================================
 
+        await _userRepository.UpdateAsync(user, cancellationToken);
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);
 

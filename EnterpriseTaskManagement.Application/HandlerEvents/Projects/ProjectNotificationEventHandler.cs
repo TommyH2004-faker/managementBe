@@ -39,17 +39,58 @@ public sealed class ProjectNotificationEventHandler :
             "PROJECT_MEMBER_ADDED",
             cancellationToken);
 
-    public Task Handle(
+    public async Task Handle(
         ProjectMemberRemovedEvent notification,
         CancellationToken cancellationToken)
-        => SendToUserAsync(
+    {
+        var taskCount = notification.AffectedTaskTitles?.Count ?? 0;
+        var taskPreview = taskCount > 0
+            ? string.Join(", ", notification.AffectedTaskTitles!.Take(5)) +
+              (taskCount > 5 ? $" (+{taskCount - 5} công việc khác)" : "")
+            : string.Empty;
+
+        var removedUserMessage = taskCount == 0
+            ? $"Bạn đã được gỡ khỏi dự án '{notification.ProjectName}'."
+            : string.Equals(notification.TaskAction, "Reassign", StringComparison.OrdinalIgnoreCase)
+                ? $"Bạn đã được gỡ khỏi dự án '{notification.ProjectName}'. {taskCount} công việc chưa hoàn thành của bạn đã được chuyển giao cho {notification.ReassignedToName ?? "thành viên khác"}."
+                : $"Bạn đã được gỡ khỏi dự án '{notification.ProjectName}'. {taskCount} công việc chưa hoàn thành của bạn đã được hủy phân công.";
+
+        await SendToUserAsync(
             notification.ProjectId,
             notification.RemovedUserId,
             notification.ActorUserId,
-            "Bạn đã bị gỡ khỏi dự án",
-            $"Bạn đã bị gỡ khỏi dự án '{notification.ProjectName}'.",
+            "Bạn đã được gỡ khỏi dự án",
+            removedUserMessage,
             "PROJECT_MEMBER_REMOVED",
-            cancellationToken);
+            cancellationToken,
+            excludeSender: false);
+
+        // Gửi thông báo tổng kết cho Quản lý dự án (PM) kèm danh sách task đã chuyển giao / bỏ gán
+        if (notification.ProjectManagerUserId.HasValue &&
+            notification.ProjectManagerUserId.Value != Guid.Empty &&
+            notification.ProjectManagerUserId.Value != notification.RemovedUserId)
+        {
+            var memberDisplay = !string.IsNullOrWhiteSpace(notification.RemovedMemberName)
+                ? notification.RemovedMemberName
+                : "Một thành viên";
+
+            var pmMessage = taskCount == 0
+                ? $"{memberDisplay} đã được gỡ khỏi dự án '{notification.ProjectName}' (không có công việc chưa hoàn thành)."
+                : string.Equals(notification.TaskAction, "Reassign", StringComparison.OrdinalIgnoreCase)
+                    ? $"{memberDisplay} đã được gỡ khỏi dự án '{notification.ProjectName}'. Đã chuyển giao {taskCount} công việc cho {notification.ReassignedToName ?? "thành viên dự án"}: {taskPreview}."
+                    : $"{memberDisplay} đã được gỡ khỏi dự án '{notification.ProjectName}'. Đã bỏ gán {taskCount} công việc chưa hoàn thành: {taskPreview}.";
+
+            await SendToUserAsync(
+                notification.ProjectId,
+                notification.ProjectManagerUserId.Value,
+                notification.ActorUserId,
+                "Đã gỡ thành viên khỏi dự án",
+                pmMessage,
+                "PROJECT_MEMBER_REMOVED_PM",
+                cancellationToken,
+                excludeSender: false);
+        }
+    }
 
     public async Task Handle(
         ProjectStatusChangedEvent notification,
@@ -125,7 +166,8 @@ public sealed class ProjectNotificationEventHandler :
         string title,
         string content,
         string code,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool excludeSender = true)
     {
         try
         {
@@ -138,6 +180,7 @@ public sealed class ProjectNotificationEventHandler :
                 new[] { recipientUserId },
                 projectId: projectId,
                 notificationCode: code,
+                excludeSender: excludeSender,
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex)

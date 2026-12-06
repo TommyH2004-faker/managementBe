@@ -46,9 +46,7 @@ public class KanbanController : ApiController
             new ProjectTasksQuery(projectId),
             cancellationToken);
 
-        return result.IsSuccess
-            ? Ok(result)
-            : BadRequest(result);
+        return HandleResult(result);
     }
 
 

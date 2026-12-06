@@ -61,7 +61,27 @@ public static class RoleErrors
     public static readonly Error CannotModifySystemRole =
         new(
             "Role.System.Modify",
-            "System role cannot be modified.", ErrorType.Forbidden);
+            "Không thể chỉnh sửa vai trò hệ thống mặc định.", ErrorType.Forbidden);
+
+    public static readonly Error CannotDeleteSystemRole =
+        new(
+            "Role.System.Delete",
+            "Không thể xóa vai trò hệ thống mặc định.", ErrorType.Forbidden);
+
+    public static readonly Error CannotModifySystemRolePermissions =
+        new(
+            "Role.System.Permissions",
+            "Không thể thay đổi quyền của vai trò hệ thống mặc định.", ErrorType.Forbidden);
+
+    public static readonly Error RoleInUse =
+        new(
+            "Role.InUse",
+            "Không thể xóa vai trò đang được gán cho người dùng. Vui lòng chuyển vai trò của người dùng trước.", ErrorType.Conflict);
+
+    public static readonly Error CannotGrantExceedingPermissions =
+        new(
+            "Role.Permission.ExceedsCallerScope",
+            "Không thể cấp quyền vượt quá phạm vi quyền hạn hiện có của tài khoản.", ErrorType.Forbidden);
 
     public static readonly Error PermissionAlreadyAssigned =
         new(

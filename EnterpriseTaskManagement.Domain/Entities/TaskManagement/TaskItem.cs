@@ -543,6 +543,18 @@ public sealed class TaskItem : AggregateRoot
 
     public DateTime? CompletedDate { get; private set; }
 
+    /// <summary>Task có đang bị quá hạn hay không (chưa hoàn thành và đã qua ngày DueDate).</summary>
+    public bool IsOverdue => DueDate.HasValue && DateTime.UtcNow > DueDate.Value && Status != Enums.TaskManagementEnum.TaskStatus.Done;
+
+    /// <summary>Số ngày quá hạn hiện tại.</summary>
+    public int DaysOverdue => IsOverdue ? (int)Math.Ceiling((DateTime.UtcNow - DueDate!.Value).TotalDays) : 0;
+
+    /// <summary>Task đã hoàn thành nhưng bị trễ hạn (CompletedDate > DueDate).</summary>
+    public bool IsCompletedLate => CompletedDate.HasValue && DueDate.HasValue && CompletedDate.Value > DueDate.Value;
+
+    /// <summary>Số ngày hoàn thành trễ hạn.</summary>
+    public int DaysLate => (IsCompletedLate && CompletedDate.HasValue && DueDate.HasValue) ? (int)Math.Ceiling((CompletedDate.Value - DueDate.Value).TotalDays) : 0;
+
     public bool IsArchived { get; private set; }
 
     private readonly List<Checklist> _checklists = new();

@@ -29,10 +29,21 @@ public sealed class TaskMovedEventHandler : INotificationHandler<TaskMovedEvent>
     {
         try
         {
-            // Nếu chuyển sang cột Done thì TaskCompletedEvent đã gửi thông báo hoàn thành,
-            // tránh bắn trùng 2 thông báo cùng lúc cho 1 thao tác kéo thả.
-            if (notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Done &&
-                notification.OldStatus != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            // Chặn toàn bộ các chuyển trạng thái thuộc Workflow chuẩn để không bao giờ phát TASK_MOVED spam/trùng:
+            // - Todo <-> InProgress: chỉ ghi ActivityLog, không gửi Notification
+            // - * -> Review: dùng TASK_SUBMITTED_FOR_REVIEW
+            // - Review -> Done: dùng TASK_APPROVED
+            // - Done -> InProgress: dùng TASK_REOPENED
+            var isTodoInProgressToggle =
+                (notification.OldStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Todo &&
+                 notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.InProgress) ||
+                (notification.OldStatus == Domain.Enums.TaskManagementEnum.TaskStatus.InProgress &&
+                 notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Todo);
+
+            if (isTodoInProgressToggle ||
+                notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Done ||
+                notification.NewStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Review ||
+                notification.OldStatus == Domain.Enums.TaskManagementEnum.TaskStatus.Done)
             {
                 return;
             }

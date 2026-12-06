@@ -163,7 +163,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
 
                     FullName =
                         _db.EmployeeProfiles
-                            .Where(e => e.UserId == a.EmployeeId)
+                            .Where(e => e.UserId == a.EmployeeId || e.Id == a.EmployeeId)
                             .Select(e => e.FullName)
                             .FirstOrDefault()
                         ?? _db.Users
@@ -175,7 +175,22 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                     Username = _db.Users
                         .Where(u => u.Id == a.EmployeeId)
                         .Select(u => u.Username.Value)
-                        .FirstOrDefault() ?? string.Empty
+                        .FirstOrDefault() ?? string.Empty,
+
+                    IsFormerMember =
+                        !_db.Projects.Any(p =>
+                            p.Id == t.ProjectId &&
+                            (p.ManagerId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == p.ManagerId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == p.ManagerId && ep.Id == a.EmployeeId)))) &&
+                        !_db.ProjectMembers.Any(pm =>
+                            pm.ProjectId == t.ProjectId &&
+                            pm.IsActive &&
+                            (pm.EmployeeId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == pm.EmployeeId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == pm.EmployeeId && ep.Id == a.EmployeeId))))
                 })
                 .ToList(),
 
@@ -419,7 +434,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
 
                     FullName =
                         _db.EmployeeProfiles
-                            .Where(e => e.UserId == a.EmployeeId)
+                            .Where(e => e.UserId == a.EmployeeId || e.Id == a.EmployeeId)
                             .Select(e => e.FullName)
                             .FirstOrDefault()
                         ?? _db.Users
@@ -431,7 +446,22 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                     Username = _db.Users
                         .Where(u => u.Id == a.EmployeeId)
                         .Select(u => u.Username.Value)
-                        .FirstOrDefault() ?? string.Empty
+                        .FirstOrDefault() ?? string.Empty,
+
+                    IsFormerMember =
+                        !_db.Projects.Any(p =>
+                            p.Id == t.ProjectId &&
+                            (p.ManagerId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == p.ManagerId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == p.ManagerId && ep.Id == a.EmployeeId)))) &&
+                        !_db.ProjectMembers.Any(pm =>
+                            pm.ProjectId == t.ProjectId &&
+                            pm.IsActive &&
+                            (pm.EmployeeId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == pm.EmployeeId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == pm.EmployeeId && ep.Id == a.EmployeeId))))
                 })
                 .ToList(),
 
@@ -552,7 +582,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                     Id = a.EmployeeId,
                     FullName =
                         _db.EmployeeProfiles
-                            .Where(e => e.UserId == a.EmployeeId)
+                            .Where(e => e.UserId == a.EmployeeId || e.Id == a.EmployeeId)
                             .Select(e => e.FullName)
                             .FirstOrDefault()
                         ?? _db.Users
@@ -563,7 +593,21 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                     Username = _db.Users
                         .Where(u => u.Id == a.EmployeeId)
                         .Select(u => u.Username.Value)
-                        .FirstOrDefault() ?? string.Empty
+                        .FirstOrDefault() ?? string.Empty,
+                    IsFormerMember =
+                        !_db.Projects.Any(p =>
+                            p.Id == t.ProjectId &&
+                            (p.ManagerId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == p.ManagerId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == p.ManagerId && ep.Id == a.EmployeeId)))) &&
+                        !_db.ProjectMembers.Any(pm =>
+                            pm.ProjectId == t.ProjectId &&
+                            pm.IsActive &&
+                            (pm.EmployeeId == a.EmployeeId ||
+                             _db.EmployeeProfiles.Any(ep =>
+                                 (ep.Id == pm.EmployeeId && ep.UserId == a.EmployeeId) ||
+                                 (ep.UserId == pm.EmployeeId && ep.Id == a.EmployeeId))))
                 })
                 .ToList(),
 

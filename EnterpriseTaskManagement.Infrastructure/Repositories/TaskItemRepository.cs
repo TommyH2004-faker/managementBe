@@ -455,12 +455,25 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
     var employees = await _db.EmployeeProfiles
         .AsNoTracking()
-        .Where(e => employeeIds.Contains(e.UserId))
+        .Where(e => employeeIds.Contains(e.UserId) || employeeIds.Contains(e.Id))
         .Select(e => new
         {
+            e.Id,
             e.UserId,
             e.FullName,
         })
+        .ToListAsync(cancellationToken);
+
+    var taskProjectIds = tasks.Select(t => t.ProjectId).Distinct().ToList();
+    var projectManagersByProject = await _db.Projects
+        .AsNoTracking()
+        .Where(p => taskProjectIds.Contains(p.Id))
+        .ToDictionaryAsync(p => p.Id, p => p.ManagerId, cancellationToken);
+
+    var activeMembersRaw = await _db.ProjectMembers
+        .AsNoTracking()
+        .Where(pm => taskProjectIds.Contains(pm.ProjectId) && pm.IsActive)
+        .Select(pm => new { pm.ProjectId, pm.EmployeeId })
         .ToListAsync(cancellationToken);
 
     var usernames = await _db.Users
@@ -559,13 +572,39 @@ public sealed class TaskItemRepository : ITaskItemRepository
     // 19. LOOKUP EMPLOYEE
     // =========================================================
 
-    var employeeLookup = employees
-        .ToDictionary(
-            x => x.UserId,
-            x => new
-            {
-                FullName = x.FullName ?? string.Empty
-            });
+    var employeeLookup = new Dictionary<Guid, string>();
+    var pairedIdLookup = new Dictionary<Guid, HashSet<Guid>>();
+    foreach (var e in employees)
+    {
+        var name = e.FullName ?? string.Empty;
+        if (e.UserId != Guid.Empty) employeeLookup[e.UserId] = name;
+        if (e.Id != Guid.Empty) employeeLookup[e.Id] = name;
+
+        var pair = new HashSet<Guid>();
+        if (e.UserId != Guid.Empty) pair.Add(e.UserId);
+        if (e.Id != Guid.Empty) pair.Add(e.Id);
+        if (e.UserId != Guid.Empty) pairedIdLookup[e.UserId] = pair;
+        if (e.Id != Guid.Empty) pairedIdLookup[e.Id] = pair;
+    }
+
+    var activeParticipantIdsByProject = new Dictionary<Guid, HashSet<Guid>>();
+    foreach (var pid in taskProjectIds)
+    {
+        var activeSet = new HashSet<Guid>();
+        if (projectManagersByProject.TryGetValue(pid, out var mgrId) && mgrId != Guid.Empty)
+        {
+            activeSet.Add(mgrId);
+            if (pairedIdLookup.TryGetValue(mgrId, out var mgrPairs))
+                foreach (var x in mgrPairs) activeSet.Add(x);
+        }
+        foreach (var m in activeMembersRaw.Where(x => x.ProjectId == pid))
+        {
+            activeSet.Add(m.EmployeeId);
+            if (pairedIdLookup.TryGetValue(m.EmployeeId, out var memPairs))
+                foreach (var x in memPairs) activeSet.Add(x);
+        }
+        activeParticipantIdsByProject[pid] = activeSet;
+    }
 
 
     // =========================================================
@@ -589,23 +628,30 @@ public sealed class TaskItemRepository : ITaskItemRepository
             // Assignees
             // -------------------------
 
+            var activeSetForProject = activeParticipantIdsByProject.TryGetValue(task.ProjectId, out var pSet)
+                ? pSet
+                : null;
+
             var assigneeCards = assignments
                 .Where(a => a.TaskId == task.Id)
-                .Where(a => employeeLookup.ContainsKey(a.EmployeeId))
                 .Select(a =>
                 {
-                    var employee =
-                        employeeLookup[a.EmployeeId];
+                    var fullName = employeeLookup.TryGetValue(a.EmployeeId, out var empName)
+                        ? empName
+                        : usernames.TryGetValue(a.EmployeeId, out var uNameFallback)
+                            ? uNameFallback
+                            : string.Empty;
 
                     return new TaskAssigneeCard
                     {
                         Id = a.EmployeeId,
-                        FullName = employee.FullName,
+                        FullName = fullName,
                         Username = usernames.TryGetValue(
                             a.EmployeeId,
                             out var username)
                             ? username
-                            : string.Empty
+                            : string.Empty,
+                        IsFormerMember = activeSetForProject is not null && !activeSetForProject.Contains(a.EmployeeId)
                     };
                 })
                 .ToList();
@@ -670,8 +716,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
                 ReporterName = employeeLookup.TryGetValue(
                     task.ReporterId,
-                    out var reporter)
-                    ? reporter.FullName
+                    out var reporterName)
+                    ? reporterName
                     : string.Empty,
 
                 IsArchived = task.IsArchived,

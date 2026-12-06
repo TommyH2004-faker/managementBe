@@ -224,20 +224,24 @@ public sealed class LiveChecklistAndGroupCVerificationTests
             db.TaskItems.Add(undatedTask);
             await db.SaveChangesAsync();
 
-            // S15: CalendarRepository trên PostgreSQL thật trả task không ngày kèm CreatedAt
+            // S15 (đã nâng cấp): Task không ngày được tách sang GetUnscheduledTasksAsync (không trộn vào lịch có ngày theo CreatedAt)
             var calRepo = new CalendarRepository(db, access);
-            var calList = await calRepo.GetCalendarTasksAsync(
+            var scheduledCalList = await calRepo.GetCalendarTasksAsync(
                 DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), expiredProj.Id, onlyMine: false, pmId);
-            var found = Assert.Single(calList, x => x.Id == undatedTask.Id);
+            Assert.DoesNotContain(scheduledCalList, x => x.Id == undatedTask.Id);
+
+            var unscheduledList = await calRepo.GetUnscheduledTasksAsync(
+                expiredProj.Id, onlyMine: false, pmId);
+            var found = Assert.Single(unscheduledList, x => x.Id == undatedTask.Id);
             Assert.True((found.CreatedAt - undatedTask.CreatedAt).Duration() < TimeSpan.FromMilliseconds(1));
 
-            // Giữ nguyên #3: Người ngoài dự án (outsiderId) không thấy dự án qua ApplyScope -> ProjectAccessDenied = 404 Project.NotFound
+            // Người ngoài dự án / thành viên đã bị gỡ không được truy cập dự án qua ApplyScope -> ProjectAccessDenied = 403 Forbidden
             currentUserMock.Setup(u => u.UserId).Returns(outsiderId);
             currentUserMock.Setup(u => u.IsAdmin).Returns(false);
             var outsiderAccess = new ProjectAccessService(db, currentUserMock.Object);
             Assert.False(await outsiderAccess.CanAccessAsync(expiredProj.Id, ProjectAction.View));
-            Assert.Equal("Project.NotFound", ProjectErrors.ProjectAccessDenied.Code);
-            Assert.Equal(ErrorType.NotFound, ProjectErrors.ProjectAccessDenied.Type);
+            Assert.Equal("Project.AccessDenied", ProjectErrors.ProjectAccessDenied.Code);
+            Assert.Equal(ErrorType.Forbidden, ProjectErrors.ProjectAccessDenied.Type);
 
             // S7 trên PostgreSQL thật: Complete dự án khi còn 1 task chưa Done -> chặn nếu force=false, thành công nếu force=true
             currentUserMock.Setup(u => u.UserId).Returns(pmId);

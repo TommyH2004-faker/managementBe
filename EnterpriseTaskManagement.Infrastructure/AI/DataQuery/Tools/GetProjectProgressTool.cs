@@ -27,9 +27,15 @@ public sealed class GetProjectProgressTool : ITool
 
         IQueryable<Guid> allowedProjectQuery = context.IsAdmin
             ? dbContext.Projects.Where(p => !p.IsDeleted).Select(p => p.Id)
-            : dbContext.ProjectMembers
-                .Where(m => (m.EmployeeId == context.UserId || (context.EmployeeId.HasValue && m.EmployeeId == context.EmployeeId.Value)) && m.IsActive)
-                .Select(m => m.ProjectId);
+            : dbContext.Projects
+                .Where(p => !p.IsDeleted &&
+                    (p.ManagerId == context.UserId ||
+                     (context.EmployeeId.HasValue && p.ManagerId == context.EmployeeId.Value) ||
+                     dbContext.ProjectMembers.Any(m =>
+                        m.ProjectId == p.Id &&
+                        m.IsActive &&
+                        (m.EmployeeId == context.UserId || (context.EmployeeId.HasValue && m.EmployeeId == context.EmployeeId.Value)))))
+                .Select(p => p.Id);
 
         var project = await dbContext.Projects
             .Where(p => allowedProjectQuery.Contains(p.Id) && !p.IsDeleted)

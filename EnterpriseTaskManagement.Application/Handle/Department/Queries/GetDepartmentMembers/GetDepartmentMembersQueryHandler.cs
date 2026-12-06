@@ -1,8 +1,10 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
 
@@ -14,21 +16,32 @@ public sealed class GetDepartmentMembersQueryHandler
     private readonly IDepartmentRepository _departmentRepository;
     private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IDepartmentAccessService _departmentAccessService;
+    private readonly ICurrentUser? _currentUser;
 
     public GetDepartmentMembersQueryHandler(
         IDepartmentRepository departmentRepository,
         IDepartmentMemberRepository departmentMemberRepository,
-        IDepartmentAccessService departmentAccessService)
+        IDepartmentAccessService departmentAccessService,
+        ICurrentUser? currentUser = null)
     {
         _departmentRepository = departmentRepository;
         _departmentMemberRepository = departmentMemberRepository;
         _departmentAccessService = departmentAccessService;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<List<DepartmentMemberResponse>>> Handle(
         GetDepartmentMembersQuery request,
         CancellationToken cancellationToken)
     {
+        if (_currentUser is not null && !_currentUser.IsAdmin)
+        {
+            return Result.Failure<List<DepartmentMemberResponse>>(
+                new Error(
+                    "Department.Forbidden",
+                    "Tài khoản Nhân viên không có quyền truy cập quản lý thành viên Phòng ban.",
+                    ErrorType.Forbidden));
+        }
         // Kiểm tra quyền xem phòng ban (Admin hoặc Thành viên phòng ban)
         var canView = await _departmentAccessService.CanViewDepartmentAsync(
             request.DepartmentId,
@@ -52,9 +65,33 @@ public sealed class GetDepartmentMembersQueryHandler
             request.DepartmentId,
             cancellationToken);
 
+        Guid? effectiveHeadUserId = department.ManagerUserId;
+        if (!effectiveHeadUserId.HasValue || effectiveHeadUserId.Value == Guid.Empty)
+        {
+            effectiveHeadUserId = members
+                .FirstOrDefault(m => m.IsActive && m.Role == DepartmentMemberRole.Head)
+                ?.UserId;
+        }
+        if (!effectiveHeadUserId.HasValue || effectiveHeadUserId.Value == Guid.Empty)
+        {
+            effectiveHeadUserId = members
+                .FirstOrDefault(m =>
+                    m.IsActive &&
+                    m.User?.EmployeeProfile is not null &&
+                    m.User.EmployeeProfile.IsActive &&
+                    m.User.EmployeeProfile.DepartmentId == department.Id &&
+                    DepartmentManagerSyncHelper.IsManagerPosition(
+                        m.User.EmployeeProfile.Position?.Code,
+                        m.User.EmployeeProfile.Position?.Name))
+                ?.UserId;
+        }
+
         var response = members.Select(m =>
         {
             var emp = m.User?.EmployeeProfile;
+            var displayRole = (effectiveHeadUserId.HasValue && m.UserId == effectiveHeadUserId.Value)
+                ? DepartmentMemberRole.Head
+                : m.Role;
             return new DepartmentMemberResponse
             {
                 Id = m.Id,
@@ -64,14 +101,17 @@ public sealed class GetDepartmentMembersQueryHandler
                 FullName = emp?.FullName ?? (m.User != null ? $"{m.User.FirstName} {m.User.LastName}".Trim() : string.Empty),
                 Email = emp?.Email ?? m.User?.Email?.Value ?? string.Empty,
                 AvatarUrl = m.User?.AvatarUrl,
-                Role = m.Role,
-                RoleName = GetRoleDisplayName(m.Role),
+                Role = displayRole,
+                RoleName = GetRoleDisplayName(displayRole),
                 PositionName = emp?.Position?.Name,
                 JoinedDate = m.JoinedDate,
                 LeftDate = m.LeftDate,
                 IsActive = m.IsActive
             };
-        }).ToList();
+        })
+        .OrderBy(r => r.Role)
+        .ThenBy(r => r.FullName)
+        .ToList();
 
         return Result.Success(response);
     }

@@ -88,6 +88,94 @@ public sealed class TaskNotificationRecipientResolver : ITaskNotificationRecipie
             .ToArray();
     }
 
+    public async Task<IReadOnlyCollection<Guid>> ResolveActiveAssigneesAsync(
+        Guid taskId,
+        Guid actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var task = await _db.TaskItems
+            .AsNoTracking()
+            .Where(x => x.Id == taskId)
+            .Select(x => new { x.ProjectId })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (task is null)
+            return Array.Empty<Guid>();
+
+        var project = await _db.Projects
+            .AsNoTracking()
+            .Where(x => x.Id == task.ProjectId && !x.IsDeleted)
+            .Select(x => new { x.ManagerId })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (project is null)
+            return Array.Empty<Guid>();
+
+        var assigneeIds = new HashSet<Guid>(
+            await _db.TaskAssignments
+                .AsNoTracking()
+                .Where(x => x.TaskId == taskId && x.IsActive && x.EmployeeId != Guid.Empty)
+                .Select(x => x.EmployeeId)
+                .Distinct()
+                .ToListAsync(cancellationToken));
+
+        if (assigneeIds.Count == 0)
+            return Array.Empty<Guid>();
+
+        var activeProjectCandidateIds = new HashSet<Guid>(
+            await _db.ProjectMembers
+                .AsNoTracking()
+                .Where(x => x.ProjectId == task.ProjectId && x.IsActive && x.EmployeeId != Guid.Empty)
+                .Select(x => x.EmployeeId)
+                .Distinct()
+                .ToListAsync(cancellationToken));
+
+        if (project.ManagerId != Guid.Empty)
+            activeProjectCandidateIds.Add(project.ManagerId);
+
+        if (activeProjectCandidateIds.Count == 0)
+            return Array.Empty<Guid>();
+
+        var resolvedAssignees = await ResolveToUserIdsAsync(assigneeIds, cancellationToken);
+        var activeProjectUserIds = await ResolveToUserIdsAsync(activeProjectCandidateIds, cancellationToken);
+
+        return resolvedAssignees
+            .Where(x => x != Guid.Empty && x != actorUserId && activeProjectUserIds.Contains(x))
+            .Distinct()
+            .ToArray();
+    }
+
+    public async Task<Guid?> ResolveProjectManagerUserIdAsync(
+        Guid taskId,
+        Guid actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var projectId = await _db.TaskItems
+            .AsNoTracking()
+            .Where(x => x.Id == taskId)
+            .Select(x => (Guid?)x.ProjectId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (!projectId.HasValue || projectId.Value == Guid.Empty)
+            return null;
+
+        var managerId = await _db.Projects
+            .AsNoTracking()
+            .Where(x => x.Id == projectId.Value && !x.IsDeleted)
+            .Select(x => x.ManagerId)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (managerId == Guid.Empty)
+            return null;
+
+        var resolved = await ResolveToUserIdsAsync(new HashSet<Guid> { managerId }, cancellationToken);
+        var managerUserId = resolved.FirstOrDefault(id => id != Guid.Empty);
+        if (managerUserId == Guid.Empty || managerUserId == actorUserId)
+            return null;
+
+        return managerUserId;
+    }
+
     private async Task<HashSet<Guid>> ResolveToUserIdsAsync(
         HashSet<Guid> ids,
         CancellationToken cancellationToken)

@@ -23,6 +23,12 @@ public sealed class ProjectMemberConfiguration
         builder.Property(x => x.JoinedDate)
             .IsRequired();
 
+        builder.Property(x => x.LeftDate);
+
+        builder.Property(x => x.RemovedAt);
+
+        builder.Property(x => x.RemovedByUserId);
+
         builder.Property(x => x.IsActive)
             .IsRequired();
 

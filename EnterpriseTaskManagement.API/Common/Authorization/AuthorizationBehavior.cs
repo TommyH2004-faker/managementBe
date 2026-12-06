@@ -59,7 +59,7 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
             {
                 var error = new EnterpriseTaskManagement.Domain.Common.Results.Error(
                     "Auth.Forbidden",
-                    $"Bạn không có quyền thực hiện thao tác này (thiếu quyền: {attr.Permission}).",
+                    "Bạn không có quyền thực hiện thao tác này.",
                     ErrorType.Forbidden);
                 return CreateFailureResponse<TResponse>(error);
             }

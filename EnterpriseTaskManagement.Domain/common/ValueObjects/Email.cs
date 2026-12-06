@@ -1,11 +1,27 @@
-
-
+using System.Text.RegularExpressions;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Enums;
 
 namespace EnterpriseTaskManagement.Domain.Common.ValueObjects;
 
 public sealed class Email : ValueObject
 {
+    private static readonly Regex StrictEmailRegex = new(
+        @"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly HashSet<string> CommonGmailTypos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "gmai.com",
+        "gmial.com",
+        "gamil.com",
+        "gnail.com",
+        "gmail.con",
+        "gmail.co",
+        "gmail.cm",
+        "gmail.vn"
+    };
+
     private Email()
     {
     }
@@ -20,27 +36,53 @@ public sealed class Email : ValueObject
     public static Result<Email> Create(string email)
     {
         if (string.IsNullOrWhiteSpace(email))
-            return Result.Failure<Email>(new Error("Email.Empty", "Email không được để trống"));
+        {
+            return Result.Failure<Email>(
+                new Error("Email.Empty", "Email không được để trống.", ErrorType.Validation));
+        }
 
         email = email.Trim().ToLowerInvariant();
+
+        if (email.Contains("..", StringComparison.Ordinal) || !StrictEmailRegex.IsMatch(email))
+        {
+            return Result.Failure<Email>(
+                new Error("Email.Invalid", "Địa chỉ Email không đúng định dạng (ví dụ: ten@gmail.com).", ErrorType.Validation));
+        }
+
+        var parts = email.Split('@');
+        if (parts.Length != 2 ||
+            parts[0].StartsWith('.') ||
+            parts[0].EndsWith('.'))
+        {
+            return Result.Failure<Email>(
+                new Error("Email.Invalid", "Địa chỉ Email không đúng định dạng (ví dụ: ten@gmail.com).", ErrorType.Validation));
+        }
+
+        var domain = parts[1];
+        if (CommonGmailTypos.Contains(domain) ||
+            (domain.StartsWith("gmail.", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(domain, "gmail.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return Result.Failure<Email>(
+                new Error("Email.InvalidGmail", "Tên miền Gmail chưa chính xác (vui lòng dùng @gmail.com).", ErrorType.Validation));
+        }
 
         try
         {
             var address = new System.Net.Mail.MailAddress(email);
-
-            if (address.Address != email)
-                // Sửa: Đổi Result<Email>.Failure thành Result.Failure<Email>
-                return Result.Failure<Email>(new Error("Email.Invalid", "Email không hợp lệ")); 
+            if (!string.Equals(address.Address, email, StringComparison.OrdinalIgnoreCase))
+            {
+                return Result.Failure<Email>(
+                    new Error("Email.Invalid", "Địa chỉ Email không hợp lệ.", ErrorType.Validation));
+            }
         }
         catch
         {
-            // Sửa: Đổi Result<Email>.Failure thành Result.Failure<Email>
-            return Result.Failure<Email>(new Error("Email.Invalid", "Email không hợp lệ"));
+            return Result.Failure<Email>(
+                new Error("Email.Invalid", "Địa chỉ Email không hợp lệ.", ErrorType.Validation));
         }
 
-        // Sửa: Đổi Result<Email>.Success thành Result.Success 
-        // (C# sẽ tự hiểu <Email> dựa vào tham số truyền vào)
-        return Result.Success(new Email(email)); 
+        return Result.Success(new Email(email));
     }
 
     protected override IEnumerable<object> GetEqualityComponents()
@@ -52,5 +94,4 @@ public sealed class Email : ValueObject
     {
         return Value;
     }
-    
 }

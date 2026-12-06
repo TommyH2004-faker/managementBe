@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.ChangeProjectStatus;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -22,6 +23,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public ChangeProjectStatusCommandHandler(
         IProjectRepository projectRepository,
@@ -30,7 +32,8 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _taskItemRepository = taskItemRepository;
@@ -39,6 +42,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         _activity = activity;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -55,18 +59,18 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         }
 
         var currentUserId = _currentUser.UserId;
-        bool isManager = currentUserId.HasValue && project.ManagerId == currentUserId.Value;
+        bool isManager = currentUserId.HasValue &&
+            (project.ManagerId == currentUserId.Value ||
+             (_projectAccessService is not null &&
+              await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)));
         bool isAdmin = _currentUser.IsAdmin;
 
         var action = request.Action.Trim().ToLowerInvariant();
-        if (action == "reopen" && !isAdmin)
-            return Result.Failure(ProjectErrors.ReopenRequiresAdmin);
-
         if (!isAdmin && !isManager)
         {
             return Result.Failure(new Error(
                 "Project.StatusChangeForbidden",
-                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền thay đổi trạng thái dự án.",
+                "Chỉ Quản lý dự án, Trưởng phòng chủ quản hoặc Quản trị viên mới có quyền thay đổi trạng thái dự án.",
                 ErrorType.Forbidden));
         }
 

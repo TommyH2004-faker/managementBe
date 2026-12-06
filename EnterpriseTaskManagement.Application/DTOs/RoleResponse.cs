@@ -5,4 +5,7 @@ public class RoleResponse
 
     public string DisplayName { get; set; } = default!;
     public string Description { get; set; } = default!;
+    public bool IsSystem { get; set; }
+    public int PermissionCount { get; set; }
+    public int UserCount { get; set; }
 }

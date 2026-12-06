@@ -44,6 +44,10 @@ public sealed class ProjectMember : BaseEntity
 
     public DateTime? LeftDate { get; private set; }
 
+    public DateTime? RemovedAt { get; private set; }
+
+    public Guid? RemovedByUserId { get; private set; }
+
     public bool IsActive { get; private set; }
 
     public static Result<ProjectMember> Create(
@@ -78,9 +82,12 @@ public sealed class ProjectMember : BaseEntity
         return Result.Success();
     }
 
-    public Result Remove()
+    public Result Remove(Guid? removedByUserId = null, DateTime? removedAtUtc = null)
     {
-        LeftDate = DateTime.UtcNow;
+        var now = removedAtUtc ?? DateTime.UtcNow;
+        LeftDate = now;
+        RemovedAt = now;
+        RemovedByUserId = removedByUserId is { } uid && uid != Guid.Empty ? uid : null;
         IsActive = false;
 
         return Result.Success();
@@ -89,6 +96,8 @@ public sealed class ProjectMember : BaseEntity
     public Result Restore()
     {
         LeftDate = null;
+        RemovedAt = null;
+        RemovedByUserId = null;
         IsActive = true;
 
         return Result.Success();

@@ -83,7 +83,7 @@ public static class ProjectGuard
                 var statusLabel = project.Status == ProjectStatus.Completed ? "Đã hoàn thành" : "Đã hủy";
                 return Result.Failure(new Error(
                     "Project.ClosedBlocked",
-                    $"Dự án đang ở trạng thái {statusLabel}. Mọi thao tác công việc, thành viên và cập nhật đều bị khóa; Admin vui lòng Mở lại (Reopen) dự án trước nếu cần thay đổi.",
+                    $"Dự án đang ở trạng thái {statusLabel}. Mọi thao tác công việc, thành viên và cập nhật đều bị khóa; Quản lý dự án hoặc Quản trị viên vui lòng Mở lại (Reopen) dự án trước nếu cần thay đổi.",
                     ErrorType.Validation));
 
             default:

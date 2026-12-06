@@ -88,7 +88,8 @@ public sealed class UpdateTaskCommandHandler
         if (project is null || project.IsDeleted)
             return Result.Failure<UpdateTaskResult>(ProjectErrors.ProjectNotFound);
 
-        bool isManager = project.ManagerId == currentUserId;
+        bool isManager = project.ManagerId == currentUserId ||
+                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
         bool isReporter = task.ReporterId == currentUserId;
         bool isAdmin = _currentUser.IsAdmin;
         bool canEditTaskFields = TaskFieldAuthorization.CanManageContentAndSchedule(isAdmin, isManager, isReporter);

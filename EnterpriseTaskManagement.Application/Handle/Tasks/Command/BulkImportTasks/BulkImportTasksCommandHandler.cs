@@ -74,7 +74,9 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         if (project is null || project.IsDeleted)
             return Result.Failure<BulkImportResultDto>(ProjectErrors.ProjectNotFound);
 
-        var isAdminOrManager = _currentUser.IsAdmin || project.ManagerId == currentUserId.Value;
+        var isAdminOrManager = _currentUser.IsAdmin ||
+                               project.ManagerId == currentUserId.Value ||
+                               await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, isAdminOrManager);
         if (guardResult.IsFailure)
             return Result.Failure<BulkImportResultDto>(guardResult.Error);

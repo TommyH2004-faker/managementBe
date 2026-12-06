@@ -43,9 +43,25 @@ public sealed class ChatHub : Hub
     public static string ProjectGroup(Guid projectId) => $"project:{projectId}";
     public const string ProjectsListGroup = "projects:list";
 
+    private Guid? ResolveCurrentUserId()
+    {
+        if (_currentUser.UserId is Guid currentId && currentId != Guid.Empty)
+            return currentId;
+
+        if (Guid.TryParse(Context.UserIdentifier, out var identifierId) && identifierId != Guid.Empty)
+            return identifierId;
+
+        var rawClaim = Context.User?.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
+                       ?? Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        return Guid.TryParse(rawClaim, out var claimId) && claimId != Guid.Empty
+            ? claimId
+            : null;
+    }
+
     public override async Task OnConnectedAsync()
     {
-        if (_currentUser.UserId is Guid userId && userId != Guid.Empty)
+        if (ResolveCurrentUserId() is Guid userId && userId != Guid.Empty)
         {
             var isFirst = _tracker.Add(userId, Context.ConnectionId);
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
@@ -77,7 +93,7 @@ public sealed class ChatHub : Hub
             await BroadcastProjectViewersAsync(projectId, CancellationToken.None);
         }
 
-        if (_currentUser.UserId is Guid userId && userId != Guid.Empty)
+        if (ResolveCurrentUserId() is Guid userId && userId != Guid.Empty)
         {
             var isLast = _tracker.Remove(userId, Context.ConnectionId);
             if (isLast)

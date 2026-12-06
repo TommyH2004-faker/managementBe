@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Auth.Sessions.Command.RevokeSession;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -10,15 +11,18 @@ public sealed class RevokeSessionCommandHandler
     : IRequestHandler<RevokeSessionCommand, Result>
 {
     private readonly IUserSessionRepository _userSessionRepository;
+    private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
 
     public RevokeSessionCommandHandler(
         IUserSessionRepository userSessionRepository,
+        ICurrentUser currentUser,
         IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _userSessionRepository = userSessionRepository;
+        _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _audit = audit;
     }
@@ -33,7 +37,13 @@ public sealed class RevokeSessionCommandHandler
 
         if (session is null)
         {
-            return Result.Failure(CommonErrors.Validation);
+            return Result.Failure(CommonErrors.NotFound);
+        }
+
+        // Kiểm tra quyền: Người dùng thông thường chỉ có thể thu hồi session của chính mình
+        if (!_currentUser.IsAdmin && session.UserId != _currentUser.UserId)
+        {
+            return Result.Failure(CommonErrors.Forbidden);
         }
 
         if (!session.IsActive)
@@ -41,7 +51,11 @@ public sealed class RevokeSessionCommandHandler
             return Result.Failure(CommonErrors.Validation);
         }
 
-        var revokeResult = session.End("Revoked by administrator");
+        var revokedReason = _currentUser.IsAdmin && session.UserId != _currentUser.UserId
+            ? "Revoked by administrator"
+            : "Revoked by user";
+
+        var revokeResult = session.End(revokedReason);
 
         if (revokeResult.IsFailure)
         {

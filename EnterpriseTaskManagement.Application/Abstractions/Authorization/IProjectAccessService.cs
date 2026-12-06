@@ -38,6 +38,15 @@ public interface IProjectAccessService
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Kiểm tra thống nhất xem userId có phải Quản lý dự án (PM) của đúng projectId không
+    /// (hỗ trợ cả trường hợp Projects.ManagerId lưu UserId hoặc EmployeeProfile.Id).
+    /// </summary>
+    Task<bool> IsProjectManagerAsync(
+        Guid projectId,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
     Task<Guid?> GetTaskProjectIdAsync(
         Guid taskId,
         CancellationToken cancellationToken = default);

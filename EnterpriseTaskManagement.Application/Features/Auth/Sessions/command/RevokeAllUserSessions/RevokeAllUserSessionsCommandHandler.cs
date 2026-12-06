@@ -1,6 +1,8 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -10,15 +12,18 @@ public sealed class RevokeAllUserSessionsCommandHandler
     : IRequestHandler<RevokeAllUserSessionsCommand, Result<int>>
 {
     private readonly IUserSessionRepository _userSessionRepository;
+    private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
     private readonly IUnitOfWork _unitOfWork;
 
     public RevokeAllUserSessionsCommandHandler(
         IUserSessionRepository userSessionRepository,
+        ICurrentUser currentUser,
         IAuditTrail audit,
         IUnitOfWork unitOfWork)
     {
         _userSessionRepository = userSessionRepository;
+        _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _audit = audit;
     }
@@ -27,6 +32,12 @@ public sealed class RevokeAllUserSessionsCommandHandler
         RevokeAllUserSessionsCommand request,
         CancellationToken cancellationToken)
     {
+        // Kiểm tra quyền: Người dùng chỉ được thu hồi các session của chính mình, Admin có thể thu hồi của bất kỳ user nào
+        if (!_currentUser.IsAdmin && request.UserId != _currentUser.UserId)
+        {
+            return Result.Failure<int>(CommonErrors.Forbidden);
+        }
+
         var sessions =
             await _userSessionRepository.GetAllActiveSessionsByUserIdAsync(
                 request.UserId,
@@ -34,9 +45,13 @@ public sealed class RevokeAllUserSessionsCommandHandler
 
         var sessionList = sessions.ToList();
 
+        var revokeReason = _currentUser.IsAdmin && request.UserId != _currentUser.UserId
+            ? "All sessions revoked by administrator"
+            : "All sessions revoked by user";
+
         foreach (var session in sessionList)
         {
-            session.End("All sessions revoked by administrator");
+            session.End(revokeReason);
             _userSessionRepository.Update(session);
         }
 

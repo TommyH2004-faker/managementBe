@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Application.Handle.Position.Command.DeletePositio
 using EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.CheckPositionCodeExistQueries;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetAllPosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPagedPositions;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPositionByCode;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPositionById;
 using MediatR;
@@ -30,6 +31,16 @@ public sealed class PositionController : ApiController
     [Authorize(Policy = PermissionConstants.Position.View)]
     public async Task<IActionResult> GetAll(
         [FromQuery] GetAllPositionsQuery query,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpGet("paged")]
+    [Authorize(Policy = PermissionConstants.Position.View)]
+    public async Task<IActionResult> GetPaged(
+        [FromQuery] GetPagedPositionsQuery query,
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(query, cancellationToken);

@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -25,6 +26,7 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
     private readonly IActivityTrail _activity;
     private readonly IMediator _mediator;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public ApproveTaskReviewCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -34,7 +36,8 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         IAuditTrail audit,
         IActivityTrail activity,
         IMediator mediator,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IProjectAccessService? projectAccessService = null)
     {
         _taskItemRepository = taskItemRepository;
         _columnRepository = columnRepository;
@@ -44,10 +47,14 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         _activity = activity;
         _mediator = mediator;
         _unitOfWork = unitOfWork;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(ApproveTaskReviewCommand request, CancellationToken cancellationToken)
     {
+        if (_currentUser.UserId is not Guid currentUserId || currentUserId == Guid.Empty)
+            return Result.Failure(CommonErrors.Unauthorized);
+
         var task = await _taskItemRepository.GetByIdAsync(request.TaskId, cancellationToken);
         if (task is null || task.IsDeleted)
             return Result.Failure(CommonErrors.NotFound);
@@ -59,19 +66,19 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        var currentUserId = _currentUser.UserId;
-        bool isManager = currentUserId.HasValue && project.ManagerId == currentUserId.Value;
-        bool isReporter = currentUserId.HasValue && task.ReporterId == currentUserId.Value;
+        bool isManager = project.ManagerId == currentUserId ||
+                         (_projectAccessService is not null &&
+                          await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken));
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, isAdmin || isManager);
         if (guardResult.IsFailure)
             return guardResult;
 
-        if (!isManager && !isReporter && !isAdmin)
+        if (!isManager && !isAdmin)
         {
             return Result.Failure(
-                new Error("Task.ReviewApprovalRequired", "Chỉ Quản lý dự án hoặc người giao việc mới có quyền phê duyệt hoàn thành công việc từ bước Kiểm duyệt (Review).", ErrorType.Forbidden));
+                new Error("Task.ReviewApprovalRequired", "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền phê duyệt hoàn thành công việc từ bước Kiểm duyệt (Review).", ErrorType.Forbidden));
         }
 
         // Find Done column via TaskStatusMapper
@@ -84,8 +91,16 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         if (doneCol is null)
             return Result.Failure(new Error("Board.DoneColumnNotFound", "Không tìm thấy cột 'Hoàn thành' trong bảng Kanban này.", Domain.Enums.ErrorType.NotFound));
 
-        // Use MoveTaskCommand to enforce all checks (checklists, predecessors)
-        var moveResult = await _mediator.Send(new MoveTaskCommand(task.Id, doneCol.Id, 0), cancellationToken);
+        // Use MoveTaskCommand to enforce all checks (WIP, predecessors, subtasks)
+        // Tắt Audit/Activity trong MoveTask nội bộ để chỉ ghi ĐÚNG 1 ActivityLog TaskApproved
+        var moveResult = await _mediator.Send(
+            new MoveTaskCommand(
+                task.Id,
+                doneCol.Id,
+                0,
+                SuppressAuditAndActivity: true,
+                IsReviewDecisionTransition: true),
+            cancellationToken);
         if (moveResult.IsFailure)
             return moveResult;
 
@@ -101,6 +116,7 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
             ActivityType.TaskApproved,
             task.Id,
             $"Đã phê duyệt hoàn thành công việc '{task.Title}'",
+            "Trạng thái: Review → Done",
             cancellationToken: cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

@@ -580,7 +580,7 @@ public sealed class ProjectRepository : IProjectRepository
 
         var members = await _db.ProjectMembers
             .AsNoTracking()
-            .Where(m => m.ProjectId == projectId)
+            .Where(m => m.ProjectId == projectId && m.IsActive)
             .Select(m => new ProjectMemberSummary(
                 m.EmployeeId,
                 m.Role.ToString(),
@@ -616,6 +616,9 @@ public sealed class ProjectRepository : IProjectRepository
                     !t.IsDeleted)))
             .ToListAsync(cancellationToken);
 
+        var isCurrentUserProjectManager = _currentUser.UserId.HasValue &&
+            await _access.IsProjectManagerAsync(project.Id, _currentUser.UserId.Value, cancellationToken);
+
         return new ProjectDetail
         {
             Id = project.Id,
@@ -643,7 +646,8 @@ public sealed class ProjectRepository : IProjectRepository
                 : 0,
             AllowedActions = ProjectPolicy.GetAllowedActions(
                 project.Status,
-                _currentUser.IsAdmin),
+                _currentUser.IsAdmin,
+                isCurrentUserProjectManager),
             CreatedAt = project.CreatedAt,
             UpdatedAt = project.UpdatedAt,
             Members = members,
@@ -822,12 +826,100 @@ public sealed class ProjectRepository : IProjectRepository
             ))
             .ToListAsync(cancellationToken);
 
-        items = items
-            .Select(item => item with
+        var candidateManagerIds = new HashSet<Guid>();
+        var managedDepartmentIds = new HashSet<Guid>();
+        var pmManagedProjectIds = new HashSet<Guid>();
+        if (_currentUser.UserId is Guid curUid && curUid != Guid.Empty)
+        {
+            candidateManagerIds.Add(curUid);
+            if (_currentUser.EmployeeId is Guid curEid && curEid != Guid.Empty)
+                candidateManagerIds.Add(curEid);
+
+            var empInfo = await _db.EmployeeProfiles
+                .AsNoTracking()
+                .Where(e => e.IsActive && e.UserId == curUid)
+                .Select(e => new { e.Id, e.DepartmentId, e.PositionId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (empInfo is not null)
+                candidateManagerIds.Add(empInfo.Id);
+
+            var pmRoleProjectIds = await _db.ProjectMembers
+                .AsNoTracking()
+                .Where(pm =>
+                    pm.IsActive &&
+                    pm.Role == ProjectMemberRole.ProjectManager &&
+                    candidateManagerIds.Contains(pm.EmployeeId))
+                .Select(pm => pm.ProjectId)
+                .ToListAsync(cancellationToken);
+            foreach (var pid in pmRoleProjectIds)
+                pmManagedProjectIds.Add(pid);
+
+            var deptIdsByMgr = await _db.Departments
+                .AsNoTracking()
+                .Where(d => d.IsActive && d.ManagerUserId.HasValue && candidateManagerIds.Contains(d.ManagerUserId.Value))
+                .Select(d => d.Id)
+                .ToListAsync(cancellationToken);
+            foreach (var did in deptIdsByMgr)
+                managedDepartmentIds.Add(did);
+
+            var deptIdsByHead = await _db.DepartmentMembers
+                .AsNoTracking()
+                .Where(dm => dm.IsActive && dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head && dm.UserId == curUid)
+                .Select(dm => dm.DepartmentId)
+                .ToListAsync(cancellationToken);
+            foreach (var did in deptIdsByHead)
+                managedDepartmentIds.Add(did);
+
+            if (empInfo is not null && empInfo.DepartmentId != Guid.Empty && empInfo.PositionId != Guid.Empty)
             {
-                AllowedActions = ProjectPolicy.GetAllowedActions(
-                    Enum.Parse<ProjectStatus>(item.Status),
-                    _currentUser.IsAdmin)
+                var pos = await _db.Positions
+                    .AsNoTracking()
+                    .Where(p => p.Id == empInfo.PositionId && p.IsActive)
+                    .Select(p => new { p.Code, p.Name })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (pos is not null &&
+                    Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(pos.Code, pos.Name))
+                {
+                    var deptHasOtherManager = await _db.Departments
+                        .AsNoTracking()
+                        .AnyAsync(d => d.Id == empInfo.DepartmentId && d.IsActive && d.ManagerUserId.HasValue && !candidateManagerIds.Contains(d.ManagerUserId.Value), cancellationToken);
+                    if (!deptHasOtherManager)
+                        managedDepartmentIds.Add(empInfo.DepartmentId);
+                }
+            }
+        }
+
+        var today = DateTime.UtcNow.Date;
+        items = items
+            .Select(item =>
+            {
+                var isOverdue = item.EndDate.HasValue &&
+                                item.EndDate.Value.Date < today &&
+                                Enum.TryParse<ProjectStatus>(item.Status, out var st) &&
+                                st is ProjectStatus.Planning or ProjectStatus.Active;
+
+                var overdueDays = isOverdue
+                    ? (today - item.EndDate!.Value.Date).Days
+                    : 0;
+
+                var isItemManager =
+                    pmManagedProjectIds.Contains(item.Id) ||
+                    (item.ManagerId.HasValue && candidateManagerIds.Contains(item.ManagerId.Value)) ||
+                    (item.DepartmentId.HasValue &&
+                     item.DepartmentId.Value != Guid.Empty &&
+                     managedDepartmentIds.Contains(item.DepartmentId.Value));
+
+                return item with
+                {
+                    IsOverdue = isOverdue,
+                    OverdueDays = overdueDays,
+                    AllowedActions = ProjectPolicy.GetAllowedActions(
+                        Enum.Parse<ProjectStatus>(item.Status),
+                        _currentUser.IsAdmin,
+                        isItemManager)
+                };
             })
             .ToList();
 
@@ -857,15 +949,12 @@ public sealed class ProjectRepository : IProjectRepository
         if (project is null)
             return null;
 
-        var totalMembers = await _db.ProjectMembers
-            .CountAsync(
-                m => m.ProjectId == projectId,
-                cancellationToken);
-
         var activeMembers = await _db.ProjectMembers
             .CountAsync(
                 m => m.ProjectId == projectId && m.IsActive,
                 cancellationToken);
+
+        var totalMembers = activeMembers;
 
         var totalMilestones = await _db.ProjectMilestones
             .CountAsync(
@@ -1049,12 +1138,23 @@ public sealed class ProjectRepository : IProjectRepository
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var relatedIds = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(e => e.UserId == userId || e.Id == userId)
+            .Select(e => new { e.Id, e.UserId })
+            .ToListAsync(cancellationToken);
+
+        var candidateIds = new HashSet<Guid> { userId };
+        foreach (var item in relatedIds)
+        {
+            if (item.Id != Guid.Empty) candidateIds.Add(item.Id);
+            if (item.UserId != Guid.Empty) candidateIds.Add(item.UserId);
+        }
+
         return await _db.ProjectMembers
-            .FirstOrDefaultAsync(
-                x =>
-                    x.ProjectId == projectId &&
-                    x.EmployeeId == userId,
-                cancellationToken);
+            .Where(x => x.ProjectId == projectId && candidateIds.Contains(x.EmployeeId))
+            .OrderByDescending(x => x.IsActive)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task AddMemberAsync(
@@ -1063,6 +1163,15 @@ public sealed class ProjectRepository : IProjectRepository
     {
         await _db.ProjectMembers.AddAsync(
             member,
+            cancellationToken);
+    }
+
+    public async Task<bool> HasProjectsManagedByUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.Projects.AnyAsync(
+            p => p.ManagerId == userId,
             cancellationToken);
     }
 

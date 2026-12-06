@@ -159,7 +159,8 @@ public sealed partial class UserSessionRepository : IUserSessionRepository
             string? username,
             int page,
             int pageSize,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Guid? userId = null)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -168,6 +169,11 @@ public sealed partial class UserSessionRepository : IUserSessionRepository
             .AsNoTracking()
             .Include(s => s.User)
             .AsQueryable();
+
+        if (userId.HasValue)
+        {
+            query = query.Where(s => s.UserId == userId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(username))
         {
@@ -190,12 +196,16 @@ public sealed partial class UserSessionRepository : IUserSessionRepository
     public async Task<(int Active, int Expired, int Revoked)> GetStatusCountsForManagementAsync(
         string? username,
         DateTime now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? userId = null)
     {
-        // TODO 1: đổi "_context" và "UserSessions" cho đúng với file gốc của bạn.
         var query = _dbContext.UserSessions.AsNoTracking().AsQueryable();
+
+        if (userId.HasValue)
+        {
+            query = query.Where(s => s.UserId == userId.Value);
+        }
  
-        // TODO 2: bộ lọc username PHẢI giống hệt trong GetPagedForManagementAsync.
         if (!string.IsNullOrWhiteSpace(username))
         {
             var keyword = username.Trim().ToLower();

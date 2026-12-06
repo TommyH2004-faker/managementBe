@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -37,10 +38,20 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePos
                     _logger.LogWarning($"Position with ID '{request.Id}' not found");
                     return Result.Failure(PositionErrors.NotFound);
                 }
+                if (!string.Equals(position.Name.Trim(), (request.Name ?? string.Empty).Trim(), StringComparison.Ordinal))
+                {
+                    _logger.LogWarning("Attempted to rename locked Position '{PositionId}' from '{OldName}' to '{NewName}'",
+                        position.Id, position.Name, request.Name);
+                    return Result.Failure(new Error(
+                        "Position.NameLocked",
+                        "Tên chức vụ được khóa cứng, không thể chỉnh sửa vì gắn với nghiệp vụ phân quyền và quản lý phòng ban.",
+                        ErrorType.Validation));
+                }
+
                 var oldValues = new { position.Code, position.Name, position.Description, position.IsActive };
-                // Cập nhật Position aggregate
+                // Cập nhật Position aggregate (giữ nguyên tên chức vụ)
                 var updateResult = position.Update(
-                    request.Name,
+                    position.Name,
                     request.Code,
                     request.Description,
                     request.IsActive);

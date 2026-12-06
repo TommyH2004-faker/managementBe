@@ -48,6 +48,15 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<User>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var idList = ids.Distinct().ToList();
+        return await _context.Users
+            .Include(u => u.EmployeeProfile)
+            .Where(u => idList.Contains(u.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
@@ -88,15 +97,17 @@ public class UserRepository : IUserRepository
     public Task UpdateAsync(User user, CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Cập nhật user: {UserId}", user.Id);
-        
+
         var entry = _context.Entry(user);
-        entry.State = EntityState.Modified;
-        
-        // Force tracking of owned value objects.
-        entry.Reference(u => u.PasswordHash).TargetEntry!.State = EntityState.Modified;
-        entry.Reference(u => u.Email).TargetEntry!.State = EntityState.Modified;
-        entry.Reference(u => u.Username).TargetEntry!.State = EntityState.Modified;
-        
+        if (entry.State == EntityState.Detached)
+        {
+            _context.Users.Update(user);
+        }
+        else
+        {
+            _context.ChangeTracker.DetectChanges();
+        }
+
         return Task.CompletedTask;
     }
     public async Task DeleteAsync(
@@ -127,6 +138,7 @@ public class UserRepository : IUserRepository
     public async Task<User?> GetByIdWithRolesAndPermissionsAsync(Guid userId, CancellationToken cancellationToken)
     {
         return await _context.Users
+            .Include(u => u.EmployeeProfile)
             .Include(u => u.UserRoles)
             .ThenInclude(ur => ur.Role)
             .ThenInclude(r => r.RolePermissions)

@@ -80,7 +80,10 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         if (project is null || project.IsDeleted)
             return Result.Failure<AddTaskDependencyResult>(ProjectErrors.ProjectNotFound);
 
-        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, _currentUser.IsAdmin || project.ManagerId == currentUserId.Value);
+        bool isAdminOrManager = _currentUser.IsAdmin ||
+                                project.ManagerId == currentUserId.Value ||
+                                await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdminOrManager);
         if (guardResult.IsFailure)
             return Result.Failure<AddTaskDependencyResult>(guardResult.Error);
 

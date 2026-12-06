@@ -4,6 +4,6 @@ using MediatR;
 namespace EnterpriseTaskManagement.Application.Features.Auth.Refresh;
 
 public sealed record RefreshTokenCommand(
-    string AccessToken,
-    string RefreshToken)
+    string RefreshToken,
+    string? AccessToken = null)
     : IRequest<Result<RefreshTokenResponse>>;

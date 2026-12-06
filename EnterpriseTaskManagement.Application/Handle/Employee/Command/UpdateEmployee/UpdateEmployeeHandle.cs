@@ -1,9 +1,11 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
@@ -100,6 +102,30 @@ public sealed class UpdateEmployeeCommandHandler
         if (!position.IsActive)
             return Result.Failure(EmployeeErrors.PositionInactive);
 
+        var isManagerPosition = DepartmentManagerSyncHelper.IsManagerPosition(position.Code, position.Name);
+        var effectiveActive = request.IsActive ?? employee.IsActive;
+
+        if (isManagerPosition && effectiveActive)
+        {
+            var (existingMgrId, existingMgrName) =
+                await DepartmentManagerSyncHelper.GetExistingDepartmentManagerAsync(
+                    department,
+                    _departmentMemberRepository,
+                    _employeeRepository,
+                    cancellationToken);
+
+            if (existingMgrId.HasValue &&
+                existingMgrId.Value != Guid.Empty &&
+                existingMgrId.Value != employee.UserId)
+            {
+                var mgrDisplay = string.IsNullOrWhiteSpace(existingMgrName) ? "nhân sự hiện tại" : existingMgrName;
+                return Result.Failure(new Error(
+                    "Department.ManagerAlreadyExists",
+                    $"Phòng ban '{department.Name}' đã có Quản lý ({mgrDisplay}). Mỗi phòng ban chỉ được có 1 Quản lý duy nhất.",
+                    ErrorType.Validation));
+            }
+        }
+
         var user = await _userRepository.GetByIdAsync(
             employee.UserId,
             cancellationToken);
@@ -128,6 +154,13 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (isDepartmentChanged)
         {
+            // Nếu nhân sự rời phòng ban cũ mà đang đứng tên Manager phòng cũ thì gỡ ManagerUserId ở phòng cũ
+            var oldDepartment = await _departmentRepository.GetByIdAsync(oldDepartmentId, cancellationToken);
+            if (oldDepartment is not null && oldDepartment.ManagerUserId == employee.UserId)
+            {
+                oldDepartment.SetManager(null);
+            }
+
             // 1. Thu hồi quyền/rời khỏi phòng ban cũ
             var oldMember = await _departmentMemberRepository.GetMemberAsync(
                 oldDepartmentId,
@@ -141,6 +174,10 @@ public sealed class UpdateEmployeeCommandHandler
             }
 
             // 2. Thêm hoặc khôi phục thành viên trong phòng ban mới
+            var targetRole = effectiveActive
+                ? DepartmentManagerSyncHelper.MapPositionToDepartmentRole(position.Code, position.Name)
+                : DepartmentMemberRole.Member;
+
             var newMember = await _departmentMemberRepository.GetMemberAsync(
                 request.DepartmentId,
                 employee.UserId,
@@ -148,7 +185,7 @@ public sealed class UpdateEmployeeCommandHandler
 
             if (newMember != null)
             {
-                newMember.Restore(DepartmentMemberRole.Member);
+                newMember.Restore(targetRole);
                 _departmentMemberRepository.Update(newMember);
             }
             else
@@ -156,9 +193,49 @@ public sealed class UpdateEmployeeCommandHandler
                 var createdMemberResult = DepartmentMember.Create(
                     request.DepartmentId,
                     employee.UserId,
-                    DepartmentMemberRole.Member,
+                    targetRole,
                     DateTime.UtcNow);
 
+                if (createdMemberResult.IsSuccess)
+                {
+                    await _departmentMemberRepository.AddAsync(createdMemberResult.Value!, cancellationToken);
+                }
+            }
+        }
+
+        // Đồng bộ 2 chiều cùng Transaction giữa Chức vụ bảng Nhân viên <-> Vai trò & Quản lý bảng Phòng ban
+        var desiredDeptRole = effectiveActive
+            ? DepartmentManagerSyncHelper.MapPositionToDepartmentRole(position.Code, position.Name)
+            : DepartmentMemberRole.Member;
+
+        if (desiredDeptRole == DepartmentMemberRole.Head && effectiveActive)
+        {
+            department.SetManager(employee.UserId);
+        }
+        else if (department.ManagerUserId == employee.UserId)
+        {
+            department.SetManager(null);
+        }
+
+        if (!isDepartmentChanged)
+        {
+            var deptMember = await _departmentMemberRepository.GetMemberAsync(
+                request.DepartmentId,
+                employee.UserId,
+                cancellationToken);
+
+            if (deptMember is not null && deptMember.IsActive && deptMember.Role != desiredDeptRole)
+            {
+                deptMember.ChangeRole(desiredDeptRole);
+                _departmentMemberRepository.Update(deptMember);
+            }
+            else if (deptMember is null && effectiveActive)
+            {
+                var createdMemberResult = DepartmentMember.Create(
+                    request.DepartmentId,
+                    employee.UserId,
+                    desiredDeptRole,
+                    DateTime.UtcNow);
                 if (createdMemberResult.IsSuccess)
                 {
                     await _departmentMemberRepository.AddAsync(createdMemberResult.Value!, cancellationToken);

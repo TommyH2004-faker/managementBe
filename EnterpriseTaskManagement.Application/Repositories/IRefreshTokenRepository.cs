@@ -13,5 +13,9 @@ public interface IRefreshTokenRepository
         string tokenHash,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<RefreshToken>> GetActiveBySessionIdAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
     void Update(RefreshToken refreshToken);
 }

@@ -42,6 +42,9 @@ public interface IProjectRepository
 
     /// <summary>Tiến độ hoàn thành project (tasks + milestones).</summary>
     Task<ProjectProgress?> GetProgressAsync(Guid projectId, CancellationToken cancellationToken = default);
+    /// <summary>Kiểm tra user có đang là quản lý của dự án nào không.</summary>
+    Task<bool> HasProjectsManagedByUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
     Task AddMemberAsync(ProjectMember member, CancellationToken cancellationToken);
     Task<int> CountAsync(CancellationToken cancellationToken);
 }

@@ -62,7 +62,10 @@ public sealed class RemoveTaskDependencyCommandHandler : IRequestHandler<RemoveT
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, _currentUser.IsAdmin || project.ManagerId == currentUserId.Value);
+        bool isAdminOrManager = _currentUser.IsAdmin ||
+                                project.ManagerId == currentUserId.Value ||
+                                await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdminOrManager);
         if (guardResult.IsFailure)
             return guardResult;
 

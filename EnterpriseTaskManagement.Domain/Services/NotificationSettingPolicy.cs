@@ -18,6 +18,8 @@ public static class NotificationSettingPolicy
         "TASK_UNASSIGNED",
         "TASK_APPROVED",
         "TASK_REJECTED",
+        "TASK_SUBMITTED_FOR_REVIEW",
+        "TASK_REOPENED",
         "TASK_IMPORTED",
         "PROJECT_MEMBER_ADDED",
         "PROJECT_MEMBER_REMOVED"

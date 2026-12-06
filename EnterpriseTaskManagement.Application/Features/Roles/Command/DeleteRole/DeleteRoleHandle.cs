@@ -21,11 +21,21 @@ public class DeleteRoleHandle : IRequestHandler<DeleteRoleCommand, Result>
 
     public async Task<Result> Handle(DeleteRoleCommand request, CancellationToken cancellationToken)
     {
-        var role = await _roleRepository.GetByIdAsync(request.RoleId);
+        var role = await _roleRepository.GetByIdAsync(request.RoleId, cancellationToken);
 
         if (role == null)
         {
             return Result.Failure(RoleErrors.NotFound);
+        }
+
+        if (role.IsSystem)
+        {
+            return Result.Failure(RoleErrors.CannotDeleteSystemRole);
+        }
+
+        if (role.UserRoles.Any())
+        {
+            return Result.Failure(RoleErrors.RoleInUse);
         }
         await _audit.RecordAsync(
         AuditModule.Security, AuditEntityType.Role, role.Id, AuditAction.Delete,

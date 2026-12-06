@@ -34,9 +34,14 @@ public sealed class JwtProvider : IJwtProvider
             new Claim("session_token", sessionToken.ToString()),    
         };
 
-        if (user.EmployeeProfile is not null)
+        if (user.EmployeeProfile is not null &&
+            !user.EmployeeProfile.IsDeleted &&
+            user.EmployeeProfile.IsActive &&
+            user.EmployeeProfile.Id != Guid.Empty)
         {
-            claims.Add(new Claim("employee_id", user.Id.ToString()));
+            claims.Add(new Claim(
+                "employee_id",
+                user.EmployeeProfile.Id.ToString()));
             claims.Add(new Claim(
                 "department_id",
                 user.EmployeeProfile.DepartmentId.ToString()));
@@ -65,7 +70,7 @@ public sealed class JwtProvider : IJwtProvider
         var expires =
             DateTime.UtcNow.AddMinutes(
                 int.Parse(
-                    _configuration["JwtOptions:ExpirationInMinutes"]!));
+                    _configuration["JwtOptions:ExpirationInMinutes"] ?? "60"));
 
         var token =
             new JwtSecurityToken(

@@ -34,7 +34,7 @@ public sealed class CurrentUser : ICurrentUser
         }
     }
 
-    public Guid? EmployeeId => GetGuidClaim("employee_id") ?? UserId;
+    public Guid? EmployeeId => GetGuidClaim("employee_id");
 
     public Guid? DepartmentId => GetGuidClaim("department_id");
 

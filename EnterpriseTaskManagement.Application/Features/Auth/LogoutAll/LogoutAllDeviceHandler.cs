@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -14,17 +15,23 @@ public sealed class LogoutAllDevicesCommandHandler
     private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUserRepository _userRepository;
     private readonly IAuditTrail _auditTrail;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
+    private readonly ICurrentRequestContext? _currentRequestContext;
 
     public LogoutAllDevicesCommandHandler(
         IUnitOfWork unitOfWork,
         IUserSessionRepository userSessionRepository,
         IUserRepository userRepository,
-        IAuditTrail auditTrail)
+        IAuditTrail auditTrail,
+        IRefreshTokenRepository? refreshTokenRepository = null,
+        ICurrentRequestContext? currentRequestContext = null)
     {
         _unitOfWork = unitOfWork;
         _userSessionRepository = userSessionRepository;
         _userRepository = userRepository;
         _auditTrail = auditTrail;
+        _refreshTokenRepository = refreshTokenRepository;
+        _currentRequestContext = currentRequestContext;
     }
 
     public async Task<Result> Handle(
@@ -50,6 +57,10 @@ public sealed class LogoutAllDevicesCommandHandler
             ? "User initiated logout all devices"
             : request.Reason.Trim();
 
+        var ipAddress = string.IsNullOrWhiteSpace(_currentRequestContext?.IpAddress)
+            ? "unknown"
+            : _currentRequestContext.IpAddress;
+
         foreach (var session in sessions)
         {
             var revokeResult = session.Revoke(reason);
@@ -60,6 +71,19 @@ public sealed class LogoutAllDevicesCommandHandler
             }
 
             _userSessionRepository.Update(session);
+
+            if (_refreshTokenRepository is not null)
+            {
+                var activeTokens = await _refreshTokenRepository.GetActiveBySessionIdAsync(
+                    session.Id,
+                    cancellationToken);
+
+                foreach (var token in activeTokens)
+                {
+                    token.Revoke(ipAddress, reason);
+                    _refreshTokenRepository.Update(token);
+                }
+            }
         }
 
         await _auditTrail.RecordAsync(

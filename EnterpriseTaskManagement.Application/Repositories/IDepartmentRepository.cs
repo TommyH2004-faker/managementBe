@@ -46,6 +46,10 @@ namespace EnterpriseTaskManagement.Application.Repositories
             Guid id,
             CancellationToken cancellationToken);
 
+        Task<Department?> GetByCodeAsync(
+            string code,
+            CancellationToken cancellationToken = default);
+
         /// <summary>
         /// Thêm department
         /// </summary>

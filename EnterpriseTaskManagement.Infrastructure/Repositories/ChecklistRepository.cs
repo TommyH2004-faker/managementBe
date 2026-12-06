@@ -1,52 +1,4 @@
-// using EnterpriseTaskManagement.Application.Repositories;
-// using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
-// using EnterpriseTaskManagement.Infrastructure.Persistence;
-// using Microsoft.EntityFrameworkCore;
 
-// namespace EnterpriseTaskManagement.Infrastructure.Repositories;
-
-// public sealed class ChecklistRepository : IChecklistRepository
-// {
-//     private readonly ApplicationDbContext _context;
-
-//     public ChecklistRepository(ApplicationDbContext context)
-//     {
-//         _context = context;
-//     }
-
-//     public async Task<Checklist?> GetByIdAsync(
-//         Guid id,
-//         CancellationToken cancellationToken = default)
-//     {
-//         return await _context.Checklists
-//             .FirstOrDefaultAsync(
-//                 x => x.Id == id && !x.IsDeleted,
-//                 cancellationToken);
-//     }
-
-//     public async Task<IReadOnlyList<Checklist>> GetByTaskIdAsync(
-//         Guid taskId,
-//         CancellationToken cancellationToken = default)
-//     {
-//         return await _context.Checklists
-//             .Where(x =>
-//                 x.TaskId == taskId &&
-//                 !x.IsDeleted)
-//             .Include(x => x.Items
-//                 .Where(i => !i.IsDeleted))
-//             .OrderBy(x => x.Id)
-//             .ToListAsync(cancellationToken);
-//     }
-
-//     public async Task AddAsync(
-//         Checklist checklist,
-//         CancellationToken cancellationToken = default)
-//     {
-//         await _context.Checklists.AddAsync(
-//             checklist,
-//             cancellationToken);
-//     }
-// }
 
 using System.Linq;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -202,6 +154,22 @@ public sealed class ChecklistRepository : IChecklistRepository
                 progress = (int)Math.Round(
                     (double)completedItems / totalItems * 100,
                     MidpointRounding.AwayFromZero);
+            }
+            var activeChecklists = await _context.Checklists
+                .Include(c => c.Items.Where(i => !i.IsDeleted))
+                .Where(c => c.TaskId == task.Id && !c.IsDeleted)
+                .ToListAsync(cancellationToken);
+
+            foreach (var c in activeChecklists)
+            {
+                if (c.Items.Count > 0 && c.Items.All(i => i.IsCompleted))
+                {
+                    c.Complete();
+                }
+                else if (c.Items.Any(i => !i.IsCompleted))
+                {
+                    c.Reopen();
+                }
             }
         }
 

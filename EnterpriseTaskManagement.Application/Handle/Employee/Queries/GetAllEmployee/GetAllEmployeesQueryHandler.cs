@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -12,13 +13,16 @@ public sealed class GetAllEmployeesQueryHandler
 {
     private readonly IEmployeeProfileRepository _employeeRepository;
     private readonly ILogger<GetAllEmployeesQueryHandler> _logger;
+    private readonly ICurrentUser? _currentUser;
 
     public GetAllEmployeesQueryHandler(
         IEmployeeProfileRepository employeeRepository,
-        ILogger<GetAllEmployeesQueryHandler> logger)
+        ILogger<GetAllEmployeesQueryHandler> logger,
+        ICurrentUser? currentUser = null)
     {
         _employeeRepository = employeeRepository;
         _logger = logger;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<IReadOnlyList<EmployeeResponseDto>>> Handle(
@@ -27,11 +31,16 @@ public sealed class GetAllEmployeesQueryHandler
     {
         try
         {
+            var effectiveIncludeInactive =
+                _currentUser is not null && !_currentUser.IsAdmin
+                    ? false
+                    : request.IncludeInactive;
+
             var employees = await _employeeRepository.GetAllAsync(
                 request.Search,
                 request.DepartmentId,
                 request.PositionId,
-                request.IncludeInactive,
+                effectiveIncludeInactive,
                 cancellationToken);
 
             return Result.Success(employees);

@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -8,7 +9,9 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
+using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.DeleteTask;
 
@@ -16,6 +19,8 @@ public sealed class DeleteTaskCommandHandler
     : IRequestHandler<DeleteTaskCommand, Result>
 {
     private readonly ITaskItemRepository _taskItemRepository;
+    private readonly IProjectRepository _projectRepository;
+    private readonly IProjectAccessService _projectAccessService;
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly ICurrentUser _currentUser;
@@ -25,6 +30,8 @@ public sealed class DeleteTaskCommandHandler
 
     public DeleteTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
+        IProjectRepository projectRepository,
+        IProjectAccessService projectAccessService,
         IUnitOfWork unitOfWork,
         IAuditTrail audit,
         IActivityTrail activity,
@@ -33,6 +40,8 @@ public sealed class DeleteTaskCommandHandler
         IPublisher publisher)
     {
         _taskItemRepository = taskItemRepository;
+        _projectRepository = projectRepository;
+        _projectAccessService = projectAccessService;
         _unitOfWork = unitOfWork;
         _audit = audit;
         _activity = activity;
@@ -45,10 +54,15 @@ public sealed class DeleteTaskCommandHandler
         DeleteTaskCommand request,
         CancellationToken cancellationToken)
     {
-        // 1. Validate TaskId.
+        // 1. Validate TaskId & User.
         if (request.TaskId == Guid.Empty)
         {
             return Result.Failure(CommonErrors.Validation);
+        }
+
+        if (_currentUser.UserId is not Guid currentUserId || currentUserId == Guid.Empty)
+        {
+            return Result.Failure(CommonErrors.Unauthorized);
         }
 
         // 2. Lấy task cần xóa.
@@ -56,9 +70,43 @@ public sealed class DeleteTaskCommandHandler
             request.TaskId,
             cancellationToken);
 
-        if (task is null)
+        if (task is null || task.IsDeleted)
         {
             return Result.Failure(CommonErrors.NotFound);
+        }
+
+        // 2.1. Kiểm tra dự án & quyền xóa: Chỉ Admin hoặc PM của đúng dự án mới được xóa Task.
+        var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
+        if (project is null || project.IsDeleted)
+        {
+            return Result.Failure(ProjectErrors.ProjectNotFound);
+        }
+
+        bool isAdmin = _currentUser.IsAdmin;
+        bool isManager = project.ManagerId == currentUserId ||
+                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
+
+        var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdmin || isManager);
+        if (guardResult.IsFailure)
+        {
+            return guardResult;
+        }
+
+        if (!isAdmin && !isManager)
+        {
+            return Result.Failure(new Error(
+                "Task.DeleteForbidden",
+                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền xóa công việc.",
+                ErrorType.Forbidden));
+        }
+
+        // 2.2. Chặn xóa Task đang ở trạng thái Done (phải Reopen về InProgress trước khi xóa).
+        if (task.Status == TaskStatusEnum.Done)
+        {
+            return Result.Failure(new Error(
+                "Task.CannotDeleteDoneTask",
+                "Không thể xóa công việc đã hoàn thành (Done). Vui lòng mở lại (Reopen) công việc về Đang thực hiện trước khi xóa.",
+                ErrorType.Validation));
         }
 
         // 3. Lưu dữ liệu trước khi xóa để ghi Audit.
@@ -77,21 +125,13 @@ public sealed class DeleteTaskCommandHandler
             task.IsArchived
         };
 
-        // 4. Xác định người thực hiện.
-        var currentUserId = _currentUser.UserId;
-
-        if (!currentUserId.HasValue || currentUserId.Value == Guid.Empty)
-        {
-            return Result.Failure(CommonErrors.Unauthorized);
-        }
-
         var recipientUserIds = await _recipientResolver.ResolveAsync(
             task.Id,
-            currentUserId.Value,
+            currentUserId,
             cancellationToken);
 
         // 5. Thực hiện nghiệp vụ xóa.
-        var deleteResult = task.Delete(currentUserId.Value);
+        var deleteResult = task.Delete(currentUserId);
 
         if (deleteResult.IsFailure)
         {
@@ -129,7 +169,7 @@ public sealed class DeleteTaskCommandHandler
                 task.ProjectId,
                 task.BoardId,
                 task.Title,
-                currentUserId.Value,
+                currentUserId,
                 recipientUserIds),
             cancellationToken);
 

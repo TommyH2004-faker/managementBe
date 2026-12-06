@@ -9,7 +9,9 @@ namespace EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 
 public sealed class TaskAssignmentNotificationHandler :
     INotificationHandler<TaskUnassignedEvent>,
-    INotificationHandler<TaskCompletedEvent>
+    INotificationHandler<TaskCompletedEvent>,
+    INotificationHandler<TaskSubmittedForReviewEvent>,
+    INotificationHandler<TaskReopenedEvent>
 {
     private readonly INotificationService _notificationService;
     private readonly ITaskNotificationRecipientResolver _taskRecipientResolver;
@@ -104,7 +106,8 @@ public sealed class TaskAssignmentNotificationHandler :
             if (!notification.IsApproved)
                 return;
 
-            var recipients = await _taskRecipientResolver.ResolveAsync(
+            // Chỉ gửi TASK_APPROVED cho các Assignee đang active của công việc (trừ người duyệt)
+            var recipients = await _taskRecipientResolver.ResolveActiveAssigneesAsync(
                 notification.TaskId,
                 notification.ActorUserId,
                 cancellationToken);
@@ -128,6 +131,75 @@ public sealed class TaskAssignmentNotificationHandler :
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to notify task completion for {TaskId}", notification.TaskId);
+        }
+    }
+
+    public async Task Handle(
+        TaskSubmittedForReviewEvent notification,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var managerUserId = await _taskRecipientResolver.ResolveProjectManagerUserIdAsync(
+                notification.TaskId,
+                notification.SubmittedByUserId,
+                cancellationToken);
+
+            if (!managerUserId.HasValue || managerUserId.Value == Guid.Empty)
+                return;
+
+            var deduplicationKey = $"TASK:{notification.TaskId}:SUBMIT_REVIEW:{notification.ReviewCycleId}";
+
+            await _notificationService.SendToUsersAsync(
+                "Công việc chờ kiểm duyệt",
+                $"Công việc '{notification.TaskTitle}' đã được gửi sang bước Kiểm duyệt (Review) và đang chờ bạn phê duyệt.",
+                NotificationType.Task,
+                NotificationPriority.High,
+                notification.SubmittedByUserId,
+                new[] { managerUserId.Value },
+                notification.TaskId,
+                projectId: notification.ProjectId,
+                boardId: notification.BoardId,
+                notificationCode: "TASK_SUBMITTED_FOR_REVIEW",
+                deduplicationKey: deduplicationKey,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to notify submit review for {TaskId}", notification.TaskId);
+        }
+    }
+
+    public async Task Handle(
+        TaskReopenedEvent notification,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var recipients = await _taskRecipientResolver.ResolveActiveAssigneesAsync(
+                notification.TaskId,
+                notification.ReopenedByUserId,
+                cancellationToken);
+
+            if (recipients.Count == 0)
+                return;
+
+            await _notificationService.SendToUsersAsync(
+                "Công việc đã được mở lại",
+                $"Công việc '{notification.TaskTitle}' đã được mở lại (Reopen) và chuyển về Đang thực hiện.",
+                NotificationType.Task,
+                NotificationPriority.High,
+                notification.ReopenedByUserId,
+                recipients,
+                notification.TaskId,
+                projectId: notification.ProjectId,
+                boardId: notification.BoardId,
+                notificationCode: "TASK_REOPENED",
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to notify task reopen for {TaskId}", notification.TaskId);
         }
     }
 }

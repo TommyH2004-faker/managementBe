@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.UpdateProject;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
@@ -28,6 +29,7 @@ public sealed class UpdateProjectCommandHandler
     private readonly IActivityTrail _activity;
     private readonly IPublisher _publisher;
     private readonly NotificationOptions _notificationOptions;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public UpdateProjectCommandHandler(
         IProjectRepository projectRepository,
@@ -37,7 +39,8 @@ public sealed class UpdateProjectCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         IPublisher publisher,
-        IOptions<NotificationOptions>? notificationOptions = null)
+        IOptions<NotificationOptions>? notificationOptions = null,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _taskItemRepository = taskItemRepository;
@@ -47,6 +50,7 @@ public sealed class UpdateProjectCommandHandler
         _unitOfWork = unitOfWork;
         _publisher = publisher;
         _notificationOptions = notificationOptions?.Value ?? new NotificationOptions();
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -62,9 +66,12 @@ public sealed class UpdateProjectCommandHandler
             return Result.Failure(ProjectErrors.ProjectNotFound);
         }
 
-        // Kiểm tra quyền hạn & trạng thái dự án qua ProjectGuard (Planning/Active/OnHold: Admin/PM; Completed/Cancelled: chặn)
+        // Kiểm tra quyền hạn & trạng thái dự án qua ProjectGuard (Planning/Active/OnHold: Admin/PM/Trưởng phòng; Completed/Cancelled: chặn)
         var currentUserId = _currentUser.UserId;
-        bool isManager = currentUserId.HasValue && project.ManagerId == currentUserId.Value;
+        bool isManager = currentUserId.HasValue &&
+            (project.ManagerId == currentUserId.Value ||
+             (_projectAccessService is not null &&
+              await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)));
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.UpdateProject, isAdmin || isManager);

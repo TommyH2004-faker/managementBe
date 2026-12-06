@@ -1,11 +1,12 @@
-
-
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Http;
+using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using RefreshTokenEntity =
@@ -16,6 +17,8 @@ namespace EnterpriseTaskManagement.Application.Features.Auth.Refresh;
 public sealed class RefreshCommandHandler
     : IRequestHandler<RefreshTokenCommand, Result<RefreshTokenResponse>>
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> RotationLocks = new();
+
     private readonly IJwtProvider _jwtProvider;
     private readonly ITokenFactory _tokenFactory;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
@@ -24,6 +27,7 @@ public sealed class RefreshCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentRequestContext _currentRequestContext;
     private readonly IConfiguration _configuration;
+    private readonly IAuditLogger? _auditLogger;
 
     public RefreshCommandHandler(
         IJwtProvider jwtProvider,
@@ -33,7 +37,8 @@ public sealed class RefreshCommandHandler
         IUserRepository userRepository,
         IUnitOfWork unitOfWork,
         ICurrentRequestContext currentRequestContext,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IAuditLogger? auditLogger = null)
     {
         _jwtProvider = jwtProvider;
         _tokenFactory = tokenFactory;
@@ -43,257 +48,333 @@ public sealed class RefreshCommandHandler
         _unitOfWork = unitOfWork;
         _currentRequestContext = currentRequestContext;
         _configuration = configuration;
+        _auditLogger = auditLogger;
     }
 
     public async Task<Result<RefreshTokenResponse>> Handle(
         RefreshTokenCommand request,
         CancellationToken cancellationToken)
     {
-        // 1. Validate request
-        if (string.IsNullOrWhiteSpace(request.AccessToken))
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.InvalidAccessToken",
-                    "Access token is required."));
-        }
-
+        // 1. Validate Refresh Token từ HttpOnly Cookie
         if (string.IsNullOrWhiteSpace(request.RefreshToken))
         {
             return Result.Failure<RefreshTokenResponse>(
                 new Error(
                     "Auth.InvalidRefreshToken",
-                    "Refresh token is required."));
+                    "Refresh token is required.",
+                    ErrorType.Authentication));
         }
 
-        // 2. Lấy ClaimsPrincipal từ Access Token
-        // Access Token có thể đã hết hạn
-        var principal =
-            _jwtProvider.GetPrincipalFromExpiredToken(
-                request.AccessToken);
+        var refreshTokenHash = _tokenFactory.Hash(request.RefreshToken);
+        var ipAddress = string.IsNullOrWhiteSpace(_currentRequestContext.IpAddress)
+            ? "unknown"
+            : _currentRequestContext.IpAddress;
 
-        if (principal is null)
+        // Tuần tự hóa các request đồng thời dùng cùng một RefreshToken để đảm bảo single-use rotation
+        var tokenLock = RotationLocks.GetOrAdd(refreshTokenHash, static _ => new SemaphoreSlim(1, 1));
+        await tokenLock.WaitAsync(cancellationToken);
+
+        try
         {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.InvalidAccessToken",
-                    "Access token is invalid."));
-        }
-
-        // 3. Lấy UserId từ claim "sub"
-        var userIdValue =
-            principal.FindFirst("sub")?.Value
-            ?? principal.FindFirst(
-                ClaimTypes.NameIdentifier)?.Value;
-
-        if (!Guid.TryParse(userIdValue, out var userId))
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.InvalidAccessToken",
-                    "User identifier is invalid."));
-        }
-
-        // 4. Lấy SessionId từ claim
-        var sessionIdValue =
-            principal.FindFirst("session_id")?.Value;
-
-        if (!Guid.TryParse(sessionIdValue, out var sessionId))
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.InvalidAccessToken",
-                    "Session identifier is invalid."));
-        }
-
-        // 5. Hash Raw Refresh Token
-        var refreshTokenHash =
-            _tokenFactory.Hash(request.RefreshToken);
-
-        // 6. Tìm Refresh Token trong DB
-        var currentRefreshToken =
-            await _refreshTokenRepository
-                .GetByTokenHashAsync(
-                    refreshTokenHash,
-                    cancellationToken);
-
-        if (currentRefreshToken is null)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.InvalidRefreshToken",
-                    "Refresh token is invalid."));
-        }
-
-        // 7. Kiểm tra token thuộc User và Session
-        if (currentRefreshToken.UserId != userId)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.RefreshTokenMismatch",
-                    "Refresh token does not belong to this user."));
-        }
-
-        if (currentRefreshToken.UserSessionId != sessionId)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.RefreshTokenMismatch",
-                    "Refresh token does not belong to this session."));
-        }
-
-        // 8. Kiểm tra Refresh Token còn active
-        if (!currentRefreshToken.IsActive)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.RefreshTokenInactive",
-                    "Refresh token is expired or revoked."));
-        }
-
-        // 9. Lấy UserSession
-        var session =
-            await _userSessionRepository.GetByIdAsync(
-                sessionId,
+            // 2. Tìm Refresh Token trong DB theo SHA-256 hash
+            var currentRefreshToken = await _refreshTokenRepository.GetByTokenHashAsync(
+                refreshTokenHash,
                 cancellationToken);
 
-        if (session is null)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.SessionNotFound",
-                    "Session not found."));
-        }
+            if (currentRefreshToken is null)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        "Auth.InvalidRefreshToken",
+                        "Refresh token is invalid.",
+                        ErrorType.Authentication));
+            }
 
-        // 10. Validate Session
-        if (session.UserId != userId)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.SessionMismatch",
-                    "Session does not belong to this user."));
-        }
+            // 3. Nếu client có gửi kèm AccessToken cũ thì đối chiếu thêm chữ ký và định danh
+            if (!string.IsNullOrWhiteSpace(request.AccessToken))
+            {
+                var principal = _jwtProvider.GetPrincipalFromExpiredToken(request.AccessToken);
+                if (principal is null)
+                {
+                    return Result.Failure<RefreshTokenResponse>(
+                        new Error(
+                            "Auth.InvalidAccessToken",
+                            "Access token is invalid.",
+                            ErrorType.Authentication));
+                }
 
-        if (!session.IsActive)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                new Error(
-                    "Auth.SessionInactive",
-                    "Session is no longer active."));
-        }
+                var subValue = principal.FindFirst("sub")?.Value
+                               ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var sessionClaimValue = principal.FindFirst("session_id")?.Value;
 
-        // 11. Load User + Roles + Permissions
-        var user =
-            await _userRepository
-                .GetByIdWithRolesAndPermissionsAsync(
-                    userId,
+                if (!Guid.TryParse(subValue, out var tokenUserId) ||
+                    tokenUserId != currentRefreshToken.UserId ||
+                    !Guid.TryParse(sessionClaimValue, out var tokenSessionId) ||
+                    tokenSessionId != currentRefreshToken.UserSessionId)
+                {
+                    return Result.Failure<RefreshTokenResponse>(
+                        new Error(
+                            "Auth.RefreshTokenMismatch",
+                            "Refresh token does not match access token claims.",
+                            ErrorType.Authentication));
+                }
+            }
+
+            var userId = currentRefreshToken.UserId;
+            var sessionId = currentRefreshToken.UserSessionId;
+            var tokenToRotate = currentRefreshToken;
+
+            // 4. Phát hiện Reuse / Replay (có hỗ trợ Grace Window cho trường hợp vừa rotate nhưng tab/request chưa kịp nhận cookie mới)
+            if (currentRefreshToken.IsRevoked)
+            {
+                var graceSeconds = int.TryParse(_configuration["Security:RefreshReuseGraceSeconds"], out var parsedGrace) && parsedGrace >= 0
+                    ? parsedGrace
+                    : 10;
+
+                RefreshTokenEntity? activeReplacementToken = null;
+
+                if (graceSeconds > 0 &&
+                    !string.IsNullOrWhiteSpace(currentRefreshToken.ReplacedByTokenHash) &&
+                    currentRefreshToken.RevokedAt.HasValue)
+                {
+                    var elapsedSeconds = (DateTime.UtcNow - currentRefreshToken.RevokedAt.Value).TotalSeconds;
+                    if (elapsedSeconds <= graceSeconds)
+                    {
+                        var candidate = await _refreshTokenRepository.GetByTokenHashAsync(
+                            currentRefreshToken.ReplacedByTokenHash,
+                            cancellationToken);
+
+                        if (candidate is not null &&
+                            candidate.IsActive &&
+                            candidate.UserId == userId &&
+                            candidate.UserSessionId == sessionId)
+                        {
+                            activeReplacementToken = candidate;
+                        }
+                    }
+                }
+
+                if (activeReplacementToken is not null)
+                {
+                    // Trong grace window và token thay thế chưa bị dùng/revoke -> rotate tiếp từ token thay thế
+                    tokenToRotate = activeReplacementToken;
+                }
+                else
+                {
+                    var compromisedSession = currentRefreshToken.UserSession
+                        ?? await _userSessionRepository.GetByIdAsync(sessionId, cancellationToken);
+
+                    if (compromisedSession is not null && !compromisedSession.IsRevoked)
+                    {
+                        compromisedSession.Revoke("Refresh token reuse detected");
+                        _userSessionRepository.Update(compromisedSession);
+                    }
+
+                    var activeSessionTokens = await _refreshTokenRepository.GetActiveBySessionIdAsync(
+                        sessionId,
+                        cancellationToken);
+
+                    foreach (var activeToken in activeSessionTokens)
+                    {
+                        activeToken.Revoke(ipAddress, "Revoked due to refresh token reuse");
+                        _refreshTokenRepository.Update(activeToken);
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                    if (_auditLogger is not null)
+                    {
+                        await _auditLogger.LogAsync(
+                            "REFRESH_TOKEN_REUSE_DETECTED",
+                            $"Detected reuse of revoked refresh token on session {sessionId}",
+                            ipAddress,
+                            userId);
+                    }
+
+                    return Result.Failure<RefreshTokenResponse>(
+                        new Error(
+                            "Auth.RefreshTokenReuse",
+                            "Refresh token has already been used or revoked.",
+                            ErrorType.Authentication));
+                }
+            }
+
+            // 5. Kiểm tra hạn Refresh Token sẽ dùng để rotate
+            if (tokenToRotate.IsExpired)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        "Auth.RefreshTokenExpired",
+                        "Refresh token has expired.",
+                        ErrorType.Authentication));
+            }
+
+            // 6. Kiểm tra UserSession gắn với Refresh Token
+            var session = currentRefreshToken.UserSession
+                ?? await _userSessionRepository.GetByIdAsync(sessionId, cancellationToken);
+
+            if (session is null)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        "Auth.SessionNotFound",
+                        "Session not found.",
+                        ErrorType.Authentication));
+            }
+
+            if (session.UserId != userId)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        "Auth.SessionMismatch",
+                        "Session does not belong to this user.",
+                        ErrorType.Authentication));
+            }
+
+            if (!session.IsActive)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        "Auth.SessionInactive",
+                        "Session is no longer active.",
+                        ErrorType.Authentication));
+            }
+
+            // 7. Load User (kèm EmployeeProfile, Roles, Permissions) & kiểm tra trạng thái tài khoản
+            var user = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+                userId,
+                cancellationToken);
+
+            if (user is null)
+            {
+                session.Revoke("User not found during token refresh");
+                _userSessionRepository.Update(session);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        UserErrors.NotFound.Code,
+                        UserErrors.NotFound.Description,
+                        ErrorType.Authentication));
+            }
+
+            var canLoginResult = user.CanLogin();
+            if (canLoginResult.IsFailure)
+            {
+                session.Revoke($"User cannot refresh session: {canLoginResult.Error.Code}");
+                _userSessionRepository.Update(session);
+
+                var activeTokens = await _refreshTokenRepository.GetActiveBySessionIdAsync(
+                    session.Id,
                     cancellationToken);
+                foreach (var token in activeTokens)
+                {
+                    token.Revoke(ipAddress, $"User status invalid: {canLoginResult.Error.Code}");
+                    _refreshTokenRepository.Update(token);
+                }
 
-        if (user is null)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                UserErrors.NotFound);
-        }
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 12. Lấy Roles
-        var roles = user.UserRoles
-            .Where(ur => ur.Role is not null)
-            .Select(ur => ur.Role)
-            .Distinct()
-            .ToList();
+                return Result.Failure<RefreshTokenResponse>(
+                    new Error(
+                        canLoginResult.Error.Code,
+                        canLoginResult.Error.Description,
+                        ErrorType.Authentication));
+            }
 
-        // 13. Lấy Permissions
-        var permissions = roles
-            .SelectMany(role => role.RolePermissions)
-            .Where(rp => rp.Permission is not null)
-            .Select(rp => rp.Permission)
-            .Distinct()
-            .ToList();
+            // 8. Trích xuất Roles & Permissions mới nhất
+            var roles = user.UserRoles
+                .Where(ur => ur.Role is not null)
+                .Select(ur => ur.Role)
+                .Distinct()
+                .ToList();
 
-        // 14. Lấy IP hiện tại
-        var ipAddress =
-            _currentRequestContext.IpAddress;
+            var permissions = roles
+                .SelectMany(role => role.RolePermissions)
+                .Where(rp => rp.Permission is not null)
+                .Select(rp => rp.Permission)
+                .Distinct()
+                .ToList();
 
-        // 15. Sinh Refresh Token mới
-        var newRefreshTokenResult =
-            _tokenFactory.GenerateRefreshToken(
+            var roleCodes = roles
+                .Select(role => role.Code.ToString())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            var permissionCodes = permissions
+                .Select(permission => permission.Code.ToString())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            // 9. Sinh Refresh Token mới & thực hiện Rotation
+            var newRefreshTokenResult = _tokenFactory.GenerateRefreshToken(
                 user.Id,
                 session.Id,
                 ipAddress);
 
-        // 16. Tạo RefreshToken Entity mới
-        var newRefreshTokenEntityResult =
-            RefreshTokenEntity.Create(
+            var newRefreshTokenEntityResult = RefreshTokenEntity.Create(
                 user.Id,
                 session.Id,
                 newRefreshTokenResult.TokenHash,
                 newRefreshTokenResult.ExpiresAt,
                 ipAddress);
 
-        if (newRefreshTokenEntityResult.IsFailure)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                newRefreshTokenEntityResult.Error);
-        }
+            if (newRefreshTokenEntityResult.IsFailure)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    newRefreshTokenEntityResult.Error);
+            }
 
-        var newRefreshTokenEntity =
-            newRefreshTokenEntityResult.Value;
+            var newRefreshTokenEntity = newRefreshTokenEntityResult.Value;
 
-        // 17. Revoke Refresh Token cũ
-        var revokeResult =
-            currentRefreshToken.Revoke(
+            var revokeResult = tokenToRotate.Revoke(
                 ipAddress,
                 "Refresh token rotated",
                 newRefreshTokenEntity.TokenHash);
 
-        if (revokeResult.IsFailure)
-        {
-            return Result.Failure<RefreshTokenResponse>(
-                revokeResult.Error);
-        }
+            if (revokeResult.IsFailure)
+            {
+                return Result.Failure<RefreshTokenResponse>(
+                    revokeResult.Error);
+            }
 
-        // 18. Cập nhật hoạt động Session
-        session.UpdateActivity();
+            session.UpdateActivity();
 
-        // 19. Lưu Refresh Token mới
-        await _refreshTokenRepository.AddAsync(
-            newRefreshTokenEntity,
-            cancellationToken);
+            _refreshTokenRepository.Update(tokenToRotate);
+            await _refreshTokenRepository.AddAsync(newRefreshTokenEntity, cancellationToken);
+            _userSessionRepository.Update(session);
 
-        // 20. Update Session
-        _userSessionRepository.Update(session);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 21. Lưu DB
-        // currentRefreshToken đã được EF tracking sau khi query.
-        // Nếu repository dùng tracking bình thường thì không cần Update().
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
-
-        // 22. Sinh Access Token mới
-        var accessToken =
-            _jwtProvider.GenerateAccessToken(
+            // 10. Sinh Access Token mới (Users.Id cho sub, EmployeeProfiles.Id cho employee_id nếu có)
+            var accessToken = _jwtProvider.GenerateAccessToken(
                 user,
                 roles,
                 permissions,
                 session.Id,
                 session.SessionToken);
 
-        // 23. Access Token Expiration
-        var accessTokenExpMinutes =
-            int.Parse(
-                _configuration[
-                    "JwtOptions:ExpirationInMinutes"]
-                ?? "60");
+            var accessTokenExpMinutes = int.Parse(
+                _configuration["JwtOptions:ExpirationInMinutes"] ?? "60");
+            var accessTokenExpiresAt = DateTime.UtcNow.AddMinutes(accessTokenExpMinutes);
 
-        var accessTokenExpiresAt =
-            DateTime.UtcNow.AddMinutes(
-                accessTokenExpMinutes);
-
-        // 24. Trả token mới
-        return Result.Success(
-            new RefreshTokenResponse(
-                accessToken,
-                accessTokenExpiresAt,
-                newRefreshTokenResult.Token));
+            return Result.Success(
+                new RefreshTokenResponse(
+                    accessToken,
+                    accessTokenExpiresAt,
+                    newRefreshTokenResult.Token,
+                    roleCodes,
+                    permissionCodes,
+                    user.PasswordHash.MustChangePassword));
+        }
+        finally
+        {
+            tokenLock.Release();
+            if (tokenLock.CurrentCount == 1)
+            {
+                RotationLocks.TryRemove(
+                    new KeyValuePair<string, SemaphoreSlim>(refreshTokenHash, tokenLock));
+            }
+        }
     }
 }

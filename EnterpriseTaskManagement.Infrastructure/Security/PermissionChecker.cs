@@ -82,6 +82,20 @@ public class PermissionChecker : IPermissionChecker
             return true;
         }
 
+        // Contextual: Mọi nhân viên đang hoạt động đều được phép xem danh sách đồng nghiệp (Handler sẽ tự giới hạn phạm vi phòng ban của họ)
+        if (string.Equals(permission, "EMPLOYEE.VIEW", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "EMPLOYEE.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase))
+        {
+            var hasActiveProfile = await _context.EmployeeProfiles
+                .AsNoTracking()
+                .AnyAsync(ep => ep.UserId == dbUser.Id && ep.IsActive);
+
+            if (hasActiveProfile)
+            {
+                return true;
+            }
+        }
+
         // Contextual: Nếu là quyền quản lý thành viên phòng ban, cho phép nếu user là Trưởng/Phó phòng của ít nhất 1 phòng ban
         if (permission.StartsWith("DEPARTMENT_MEMBER.", StringComparison.OrdinalIgnoreCase))
         {
@@ -96,30 +110,62 @@ public class PermissionChecker : IPermissionChecker
             }
         }
 
-        // Contextual: Nếu là quyền quản trị dự án/thành viên dự án, cho phép nếu user là Quản lý dự án (PM) của ít nhất 1 dự án.
-        // Handler sẽ tiếp tục kiểm tra chặt chẽ quyền sở hữu trên đúng ProjectId cụ thể.
-        if (string.Equals(permission, "PROJECT.UPDATE", StringComparison.OrdinalIgnoreCase) ||
+        // Contextual: Nếu là quyền quản trị dự án/thành viên dự án/xóa công việc, cho phép nếu user là Quản lý dự án (PM) hoặc Trưởng phòng ban chủ quản.
+        // Handler sẽ tiếp tục kiểm tra chặt chẽ quyền sở hữu trên đúng ProjectId / DepartmentId cụ thể.
+        if (string.Equals(permission, "PROJECT.CREATE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.UPDATE", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT.CLOSE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.REOPEN", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.ARCHIVE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "PROJECT.RESTORE", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT.DELETE", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT_MEMBER.ADD", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(permission, "PROJECT_MEMBER.REMOVE", StringComparison.OrdinalIgnoreCase))
+            string.Equals(permission, "PROJECT_MEMBER.REMOVE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "TASK.DELETE", StringComparison.OrdinalIgnoreCase))
         {
-            var isProjectManager = await _context.Projects
+            var isProjectOrDeptManager = await _context.Projects
                 .AsNoTracking()
                 .AnyAsync(p => !p.IsDeleted && (p.ManagerId == dbUser.Id ||
-                    _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == p.ManagerId)));
+                    _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == p.ManagerId)))
+                || await _context.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(pm => pm.IsActive &&
+                    pm.Role == Domain.Enums.ProjectManagementEnum.ProjectMemberRole.ProjectManager &&
+                    (pm.EmployeeId == dbUser.Id ||
+                     _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == pm.EmployeeId)))
+                || await _context.Departments
+                .AsNoTracking()
+                .AnyAsync(d => d.IsActive && d.ManagerUserId == dbUser.Id)
+                || await _context.DepartmentMembers
+                .AsNoTracking()
+                .AnyAsync(dm => dm.IsActive && dm.UserId == dbUser.Id && dm.Role == DepartmentMemberRole.Head);
+            if (!isProjectOrDeptManager)
+            {
+                var empPositions = await (
+                    from ep in _context.EmployeeProfiles.AsNoTracking()
+                    join pos in _context.Positions.AsNoTracking() on ep.PositionId equals pos.Id
+                    join dept in _context.Departments.AsNoTracking() on ep.DepartmentId equals dept.Id
+                    where ep.IsActive && dept.IsActive && ep.UserId == dbUser.Id
+                    select new { pos.Code, pos.Name })
+                    .ToListAsync();
 
-            if (isProjectManager)
+                isProjectOrDeptManager = empPositions.Any(x =>
+                    EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(x.Code, x.Name));
+            }
+
+            if (isProjectOrDeptManager)
             {
                 return true;
             }
         }
 
-        // Contextual: Nếu là quyền xem dự án / kanban / task mà user tham gia dự án với tư cách thành viên hoặc quản lý
+        // Contextual: Nếu là quyền xem dự án / kanban / task mà user tham gia dự án với tư cách thành viên, PM hoặc Trưởng phòng ban
+        // (Tách riêng TASK.DELETE để Employee thường không bao giờ được cấp quyền xóa công việc)
         if (string.Equals(permission, "PROJECT.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT.VIEW_STATISTIC", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "PROJECT_MEMBER.VIEW", StringComparison.OrdinalIgnoreCase) ||
-            permission.StartsWith("TASK.", StringComparison.OrdinalIgnoreCase))
+            (permission.StartsWith("TASK.", StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(permission, "TASK.DELETE", StringComparison.OrdinalIgnoreCase)))
         {
             var isProjectParticipant = await _context.ProjectMembers
                 .AsNoTracking()
@@ -128,7 +174,14 @@ public class PermissionChecker : IPermissionChecker
                                 pm.IsActive)
                 || await _context.Projects
                 .AsNoTracking()
-                .AnyAsync(p => p.ManagerId == dbUser.Id && !p.IsDeleted);
+                .AnyAsync(p => !p.IsDeleted && (p.ManagerId == dbUser.Id ||
+                    _context.EmployeeProfiles.Any(ep => ep.UserId == dbUser.Id && ep.Id == p.ManagerId)))
+                || await _context.Departments
+                .AsNoTracking()
+                .AnyAsync(d => d.IsActive && d.ManagerUserId == dbUser.Id)
+                || await _context.DepartmentMembers
+                .AsNoTracking()
+                .AnyAsync(dm => dm.IsActive && dm.UserId == dbUser.Id && dm.Role == DepartmentMemberRole.Head);
 
             if (isProjectParticipant)
             {

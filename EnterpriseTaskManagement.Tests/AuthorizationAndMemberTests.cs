@@ -148,7 +148,13 @@ public sealed class AuthorizationAndMemberTests
             new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object, new Mock<IUnitOfWork>().Object,
             currentUser.Object, publisher.Object);
 
-        var result = await handler.Handle(new RemoveProjectMemberCommand(project.Id, memberId), CancellationToken.None);
+        // Còn task chưa xong mà không truyền TaskAction -> từ chối 409 Conflict bắt buộc chọn phương án
+        var missingActionResult = await handler.Handle(new RemoveProjectMemberCommand(project.Id, memberId), CancellationToken.None);
+        Assert.True(missingActionResult.IsFailure);
+        Assert.Equal("ProjectMember.IncompleteTasksResolutionRequired", missingActionResult.Error.Code);
+
+        // Khi chọn phương án Unassign -> gỡ thành viên + hủy phân công task + bắn sự kiện
+        var result = await handler.Handle(new RemoveProjectMemberCommand(project.Id, memberId, "Unassign"), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.False(member.IsActive);

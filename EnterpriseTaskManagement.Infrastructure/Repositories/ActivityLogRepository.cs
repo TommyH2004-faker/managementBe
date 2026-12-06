@@ -93,13 +93,7 @@ public sealed class ActivityLogRepository : IActivityLogRepository
         // Các dự án (chưa xóa) mà user là Quản lý dự án hoặc Trưởng phòng ban
         var managedProjectIds = _context.Projects
             .AsNoTracking()
-            .Where(p =>
-                candidateIds.Contains(p.ManagerId) ||
-                _context.Departments.Any(d =>
-                    d.Id == p.DepartmentId &&
-                    d.IsActive &&
-                    d.ManagerUserId.HasValue &&
-                    candidateIds.Contains(d.ManagerUserId.Value)))
+            .Where(p => !p.IsDeleted && candidateIds.Contains(p.ManagerId))
             .Select(p => p.Id);
 
         // Các dự án (chưa xóa) mà user là thành viên đang hoạt động

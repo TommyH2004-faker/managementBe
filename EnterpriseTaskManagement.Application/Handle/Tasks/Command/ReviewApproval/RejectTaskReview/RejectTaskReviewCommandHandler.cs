@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
@@ -30,6 +31,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
     private readonly ITaskNotificationRecipientResolver _taskRecipientResolver;
     private readonly INotificationService _notificationService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public RejectTaskReviewCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -41,7 +43,8 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         IMediator mediator,
         ITaskNotificationRecipientResolver taskRecipientResolver,
         INotificationService notificationService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IProjectAccessService? projectAccessService = null)
     {
         _taskItemRepository = taskItemRepository;
         _columnRepository = columnRepository;
@@ -53,6 +56,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         _taskRecipientResolver = taskRecipientResolver;
         _notificationService = notificationService;
         _unitOfWork = unitOfWork;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(RejectTaskReviewCommand request, CancellationToken cancellationToken)
@@ -78,18 +82,19 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        bool isManager = project.ManagerId == currentUserId;
-        bool isReporter = task.ReporterId == currentUserId;
+        bool isManager = project.ManagerId == currentUserId ||
+                         (_projectAccessService is not null &&
+                          await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken));
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, isAdmin || isManager);
         if (guardResult.IsFailure)
             return guardResult;
 
-        if (!isManager && !isReporter && !isAdmin)
+        if (!isManager && !isAdmin)
         {
             return Result.Failure(
-                new Error("Task.ReviewApprovalRequired", "Chỉ Quản lý dự án hoặc người giao việc mới có quyền yêu cầu chỉnh sửa lại công việc từ bước Kiểm duyệt.", ErrorType.Forbidden));
+                new Error("Task.ReviewApprovalRequired", "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền yêu cầu chỉnh sửa lại công việc từ bước Kiểm duyệt.", ErrorType.Forbidden));
         }
 
         // Tìm cột InProgress thông qua TaskStatusMapper
@@ -102,8 +107,16 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         if (inProgressCol is null)
             return Result.Failure(new Error("Board.ColumnNotFound", "Không tìm thấy cột 'Đang thực hiện' (InProgress) trong bảng Kanban này.", ErrorType.NotFound));
 
-        // Chuyển về cột InProgress (tắt thông báo TaskMoved để tránh trùng lặp với thông báo TASK_REJECTED)
-        var moveResult = await _mediator.Send(new MoveTaskCommand(task.Id, inProgressCol.Id, 0, SuppressMovedNotification: true), cancellationToken);
+        // Chuyển về cột InProgress (tắt thông báo TaskMoved và ActivityLog TaskMoved nội bộ để chỉ ghi ĐÚNG 1 TaskRejected)
+        var moveResult = await _mediator.Send(
+            new MoveTaskCommand(
+                task.Id,
+                inProgressCol.Id,
+                0,
+                SuppressMovedNotification: true,
+                SuppressAuditAndActivity: true,
+                IsReviewDecisionTransition: true),
+            cancellationToken);
         if (moveResult.IsFailure)
             return moveResult;
 
@@ -118,15 +131,16 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         await _activity.RecordAsync(
             ActivityType.TaskRejected,
             task.Id,
-            $"Yêu cầu sửa lại: {trimmedReason}",
+            $"Yêu cầu chỉnh sửa công việc '{task.Title}'",
+            $"Trạng thái: Review → InProgress. Lý do: {trimmedReason}",
             cancellationToken: cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Gửi thông báo lý do yêu cầu chỉnh sửa tới Assignees, Reporter, PM và Watchers (trừ actor)
+        // Gửi thông báo lý do yêu cầu chỉnh sửa tới các Assignees đang active của Task (trừ actor)
         try
         {
-            var recipientUserIds = await _taskRecipientResolver.ResolveAsync(
+            var recipientUserIds = await _taskRecipientResolver.ResolveActiveAssigneesAsync(
                 task.Id,
                 currentUserId,
                 cancellationToken);

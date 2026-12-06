@@ -41,6 +41,25 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
                 cancellationToken);
     }
 
+    public async Task<IReadOnlyList<RefreshToken>> GetActiveBySessionIdAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (sessionId == Guid.Empty)
+        {
+            return Array.Empty<RefreshToken>();
+        }
+
+        var now = DateTime.UtcNow;
+
+        return await _context.RefreshTokens
+            .Where(rt =>
+                rt.UserSessionId == sessionId &&
+                !rt.IsRevoked &&
+                rt.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+    }
+
     public void Update(RefreshToken refreshToken)
     {
         _context.RefreshTokens.Update(refreshToken);

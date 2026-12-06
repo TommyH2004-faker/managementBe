@@ -15,14 +15,16 @@ public static class UserErrors
             "User was not found.",
             ErrorType.NotFound);
     public static readonly Error InvalidCurrentPassword =
-    new(
-        "User.InvalidCurrentPassword",
-        "Mật khẩu hiện tại không chính xác.");
+        new(
+            "User.InvalidCurrentPassword",
+            "Mật khẩu hiện tại không chính xác.",
+            ErrorType.Validation);
 
     public static readonly Error NewPasswordSameAsCurrent =
         new(
             "User.NewPasswordSameAsCurrent",
-            "Mật khẩu mới không được giống mật khẩu hiện tại.");
+            "Mật khẩu mới không được giống mật khẩu hiện tại.",
+            ErrorType.Validation);
     // =========================================================
     // VALIDATION
     // =========================================================
@@ -91,25 +93,25 @@ public static class UserErrors
         new(
             "User.Inactive",
             "User account is inactive.",
-            ErrorType.Validation);
+            ErrorType.Forbidden);
 
     public static readonly Error UserDeleted =
         new(
             "User.Deleted",
             "User account was deleted.",
-            ErrorType.NotFound);
+            ErrorType.Authentication);
 
     public static readonly Error EmailUnverified =
         new(
             "User.Email.Unverified",
             "Email has not been verified.",
-            ErrorType.Validation);
+            ErrorType.Forbidden);
 
     public static readonly Error AccountLocked =
         new(
             "User.AccountLocked",
-            "User account is temporarily locked.",
-            ErrorType.Validation);
+            "User account is locked.",
+            ErrorType.Forbidden);
 
     public static readonly Error AlreadyLocked =
         new(

@@ -24,6 +24,7 @@ public class RoleRepository : IRoleRepository
         return await _context.Roles
             .Include(r => r.RolePermissions)
             .ThenInclude(rp => rp.Permission)
+            .Include(r => r.UserRoles)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
     }
 
@@ -55,7 +56,10 @@ public class RoleRepository : IRoleRepository
 
     public async Task<IEnumerable<Role>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        return await _context.Roles.ToListAsync(cancellationToken);
+        return await _context.Roles
+            .Include(r => r.RolePermissions)
+            .Include(r => r.UserRoles)
+            .ToListAsync(cancellationToken);
     }
 
     public Task UpdateAsync(Role role, CancellationToken cancellationToken = default)
