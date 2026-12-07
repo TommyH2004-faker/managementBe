@@ -1,7 +1,7 @@
 # ============================================================
-# GIAI ĐOẠN 1: Build source code bằng .NET 8 SDK
+# GIAI ĐOẠN 1: Build source code bằng .NET 10 SDK
 # ============================================================
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # 1. Copy file csproj và restore dependencies trước (tận dụng Docker layer cache)
@@ -20,7 +20,7 @@ RUN dotnet publish "EnterpriseTaskManagement.API.csproj" -c Release -o /app/publ
 # ============================================================
 # GIAI ĐOẠN 2: Runtime siêu nhẹ (chỉ chứa môi trường chạy, ~150MB)
 # ============================================================
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # Cài đặt múi giờ Việt Nam
