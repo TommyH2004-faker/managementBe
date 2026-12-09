@@ -576,7 +576,12 @@ public sealed class ProjectRepository : IProjectRepository
             .AsNoTracking()
             .Where(u => u.Id == project.ManagerId)
             .Select(u => u.FullName)
-            .FirstOrDefaultAsync(cancellationToken);
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? await _db.EmployeeProfiles
+                .AsNoTracking()
+                .Where(e => e.Id == project.ManagerId)
+                .Select(e => e.FullName)
+                .FirstOrDefaultAsync(cancellationToken);
 
         var members = await _db.ProjectMembers
             .AsNoTracking()
@@ -619,6 +624,17 @@ public sealed class ProjectRepository : IProjectRepository
         var isCurrentUserProjectManager = _currentUser.UserId.HasValue &&
             await _access.IsProjectManagerAsync(project.Id, _currentUser.UserId.Value, cancellationToken);
 
+        var hasInvalidManager = !await _access.IsProjectManagerValidAsync(project.Id, cancellationToken);
+
+        var planningCycleKey = $"project-activate-req:{project.Id}:{(project.StatusChangedAt ?? project.CreatedAt).Ticks}";
+        var legacyKey = $"project-activate-req:{project.Id}";
+        var hasActivationRequest = project.Status == ProjectStatus.Planning &&
+            await _db.Notifications
+                .AsNoTracking()
+                .AnyAsync(n => n.DeduplicationKey == planningCycleKey ||
+                               (project.StatusChangedAt == null && n.DeduplicationKey == legacyKey),
+                          cancellationToken);
+
         return new ProjectDetail
         {
             Id = project.Id,
@@ -644,6 +660,8 @@ public sealed class ProjectRepository : IProjectRepository
                           project.Status is ProjectStatus.Planning or ProjectStatus.Active
                 ? (DateTime.UtcNow.Date - project.EndDate.Value.Date).Days
                 : 0,
+            HasActivationRequest = hasActivationRequest,
+            HasInvalidManager = hasInvalidManager,
             AllowedActions = ProjectPolicy.GetAllowedActions(
                 project.Status,
                 _currentUser.IsAdmin,
@@ -892,36 +910,47 @@ public sealed class ProjectRepository : IProjectRepository
         }
 
         var today = DateTime.UtcNow.Date;
-        items = items
-            .Select(item =>
+        var enrichedItems = new List<ProjectSummary>(items.Count);
+        foreach (var item in items)
+        {
+            var isOverdue = item.EndDate.HasValue &&
+                            item.EndDate.Value.Date < today &&
+                            Enum.TryParse<ProjectStatus>(item.Status, out var st) &&
+                            st is ProjectStatus.Planning or ProjectStatus.Active;
+
+            var overdueDays = isOverdue
+                ? (today - item.EndDate!.Value.Date).Days
+                : 0;
+
+            var isItemManager = false;
+            if (!_currentUser.IsAdmin && _currentUser.UserId is Guid pagedUserId && pagedUserId != Guid.Empty)
             {
-                var isOverdue = item.EndDate.HasValue &&
-                                item.EndDate.Value.Date < today &&
-                                Enum.TryParse<ProjectStatus>(item.Status, out var st) &&
-                                st is ProjectStatus.Planning or ProjectStatus.Active;
-
-                var overdueDays = isOverdue
-                    ? (today - item.EndDate!.Value.Date).Days
-                    : 0;
-
-                var isItemManager =
+                var mightBeManager =
                     pmManagedProjectIds.Contains(item.Id) ||
                     (item.ManagerId.HasValue && candidateManagerIds.Contains(item.ManagerId.Value)) ||
                     (item.DepartmentId.HasValue &&
                      item.DepartmentId.Value != Guid.Empty &&
                      managedDepartmentIds.Contains(item.DepartmentId.Value));
 
-                return item with
+                if (mightBeManager)
                 {
-                    IsOverdue = isOverdue,
-                    OverdueDays = overdueDays,
-                    AllowedActions = ProjectPolicy.GetAllowedActions(
-                        Enum.Parse<ProjectStatus>(item.Status),
-                        _currentUser.IsAdmin,
-                        isItemManager)
-                };
-            })
-            .ToList();
+                    // R2 + R5: Gọi đúng nguồn chân lý ProjectAccessService.IsProjectManagerAsync
+                    isItemManager = await _access.IsProjectManagerAsync(item.Id, pagedUserId, cancellationToken);
+                }
+            }
+
+            enrichedItems.Add(item with
+            {
+                IsOverdue = isOverdue,
+                OverdueDays = overdueDays,
+                AllowedActions = ProjectPolicy.GetAllowedActions(
+                    Enum.Parse<ProjectStatus>(item.Status),
+                    _currentUser.IsAdmin,
+                    isItemManager)
+            });
+        }
+
+        items = enrichedItems;
 
         return new ProjectPage
         {

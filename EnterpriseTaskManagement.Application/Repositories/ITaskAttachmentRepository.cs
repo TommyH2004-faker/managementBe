@@ -45,4 +45,5 @@ public interface ITaskAttachmentRepository
             AttachmentSortBy SortBy,
             bool Descending,
             int PageNumber,
-            int PageSize);
+            int PageSize,
+            Guid? ProjectId = null);

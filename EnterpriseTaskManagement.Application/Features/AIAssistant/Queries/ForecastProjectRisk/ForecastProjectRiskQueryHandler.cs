@@ -114,11 +114,11 @@ public sealed class ForecastProjectRiskQueryHandler : IRequestHandler<ForecastPr
 
         try
         {
-            var systemPrompt = @"Bạn là chuyên gia quản lý rủi ro dự án Agile (PMO Risk Specialist).
+            var systemPrompt = @"Bạn là chuyên gia quản lý tiến độ và rủi ro dự án doanh nghiệp.
 Nhiệm vụ: Phân tích số liệu sức khỏe dự án và đưa ra:
-1. Chẩn đoán ngắn gọn (2-3 câu) về tiến độ và nguy cơ trễ hạn (nêu đích danh điểm nghẽn nếu có task quá hạn hoặc kẹt ở Review).
-2. Danh sách 3 đến 4 giải pháp khuyến nghị hành động cụ thể cho Quản lý dự án (bắt đầu bằng gạch đầu dòng -).
-Viết bằng tiếng Việt súc tích, chuyên nghiệp.";
+1. Chẩn đoán ngắn gọn (2-3 câu) về tiến độ và nguy cơ trễ hạn (nêu đích danh điểm nghẽn nếu có công việc quá hạn hoặc đang chờ phê duyệt).
+2. Danh sách 3 đến 4 giải pháp khuyến nghị hành động cụ thể cho Quản lý dự án (bắt đầu bằng gạch đầu dòng -). Không nhắc tới WorkLog hay liên kết phụ thuộc.
+Viết bằng tiếng Việt súc tích, tự nhiên, dễ hiểu với nhân sự mọi phòng ban.";
 
             var overdueDetails = overdueTasksList.Count > 0
                 ? string.Join(", ", overdueTasksList.Select(t => $"'{t.Title}' (Hạn: {t.DueDate:dd/MM/yyyy})"))
@@ -193,15 +193,15 @@ Viết bằng tiếng Việt súc tích, chuyên nghiệp.";
         {
             if (riskScore >= 70)
             {
-                recommendations.Add("Tổ chức họp khẩn rà soát khối lượng công việc và cắt giảm phạm vi không thiết yếu (Descope).");
-                recommendations.Add("Xử lý ngay các công việc đang quá hạn và phê duyệt dứt điểm các task đang nghẽn ở Review.");
-                recommendations.Add("Xem xét thương lượng gia hạn ngày hoàn thành nếu phạm vi không thể rút ngắn.");
+                recommendations.Add("Tổ chức họp rà soát ngay khối lượng công việc và ưu tiên các hạng mục trọng tâm.");
+                recommendations.Add("Xử lý dứt điểm các công việc đang quá hạn và phê duyệt sớm các công việc đang ở cột Chờ duyệt.");
+                recommendations.Add("Xem xét điều chỉnh hoặc gia hạn ngày kết thúc dự án nếu khối lượng không thể rút ngắn.");
             }
             else if (riskScore >= 40)
             {
-                recommendations.Add("Theo dõi sát tiến độ hàng ngày (Daily Standup) cho các task đang trong trạng thái InProgress và Review.");
-                recommendations.Add("Xử lý dứt điểm các task có checklist hoặc phụ thuộc phức tạp.");
-                recommendations.Add("Nhắc nhở người thực hiện cập nhật WorkLog chính xác để theo dõi năng suất.");
+                recommendations.Add("Theo dõi sát tiến độ hằng ngày đối với các công việc đang thực hiện và đang chờ duyệt.");
+                recommendations.Add("Rà soát danh sách các bước kiểm tra (Checklist) còn dở dang để hỗ trợ người thực hiện kịp thời.");
+                recommendations.Add("Cân đối lại người phụ trách cho các đầu việc có nguy cơ trễ hạn.");
             }
             else
             {

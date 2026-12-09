@@ -41,7 +41,9 @@ public sealed class ProjectRealtimeBroadcastBehavior<TRequest, TResponse>
         "LogoutAllDevicesCommand",
         "ForgotPasswordCommand",
         "ChangePasswordCommand",
-        "VerifyEmailCommand"
+        "VerifyEmailCommand",
+        "DraftProjectTaskCommand",
+        "SummarizeTaskCommand"
     };
 
     private readonly ApplicationDbContext _db;
@@ -75,6 +77,8 @@ public sealed class ProjectRealtimeBroadcastBehavior<TRequest, TResponse>
         // Chỉ lắng nghe các Command thay đổi dữ liệu (bỏ qua Query và các Command ngoài Project)
         if (!requestName.EndsWith("Command", StringComparison.Ordinal) ||
             ExcludedCommands.Contains(requestName) ||
+            (requestName == "BreakdownTaskCommand" &&
+             requestType.GetProperty("AutoApply")?.GetValue(request) is false) ||
             (requestType.Namespace?.Contains(".AIChat.", StringComparison.Ordinal) ?? false) ||
             (requestType.Namespace?.Contains(".ConversationChat.", StringComparison.Ordinal) ?? false) ||
             (requestType.Namespace?.Contains(".NotificationChat.", StringComparison.Ordinal) ?? false))

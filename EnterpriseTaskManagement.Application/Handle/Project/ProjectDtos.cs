@@ -50,6 +50,8 @@ public  class ProjectDetail
     public DateTime? StatusChangedAt { get; init; }
     public bool IsOverdue { get; init; }
     public int OverdueDays { get; init; }
+    public bool HasActivationRequest { get; init; }
+    public bool HasInvalidManager { get; init; }
     public IReadOnlyList<string> AllowedActions { get; init; } = [];
     public DateTime CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
@@ -234,4 +236,6 @@ public sealed class TaskLabelCard
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string Color { get; set; } = "#0d6efd";
 }

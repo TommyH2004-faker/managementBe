@@ -19,7 +19,11 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.BulkImportTasks;
 
-public sealed record BulkImportTasksCommand(Guid ProjectId, Stream FileStream) : IRequest<Result<BulkImportResultDto>>;
+public sealed record BulkImportTasksCommand(
+    Guid ProjectId,
+    Stream FileStream,
+    string? FileName = null,
+    Guid? BoardId = null) : IRequest<Result<BulkImportResultDto>>;
 
 public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTasksCommand, Result<BulkImportResultDto>>
 {
@@ -75,7 +79,6 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             return Result.Failure<BulkImportResultDto>(ProjectErrors.ProjectNotFound);
 
         var isAdminOrManager = _currentUser.IsAdmin ||
-                               project.ManagerId == currentUserId.Value ||
                                await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, isAdminOrManager);
         if (guardResult.IsFailure)
@@ -88,9 +91,11 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             return Result.Failure<BulkImportResultDto>(memberCheck.Error);
 
         var boards = await _boardRepository.GetByProjectIdAsync(project.Id, cancellationToken);
-        var defaultBoard = boards.FirstOrDefault();
+        var defaultBoard = request.BoardId.HasValue
+            ? boards.FirstOrDefault(b => b.Id == request.BoardId.Value)
+            : boards.FirstOrDefault();
         if (defaultBoard is null)
-            return Result.Failure<BulkImportResultDto>(new Error("Board.NotFound", "Không tìm thấy bảng Kanban nào trong dự án này.", ErrorType.NotFound));
+            return Result.Failure<BulkImportResultDto>(new Error("Board.NotFound", "Không tìm thấy bảng Kanban hợp lệ trong dự án này.", ErrorType.NotFound));
 
         var columns = await _columnRepository.GetByBoardIdAsync(defaultBoard.Id, cancellationToken);
         var targetColumn = columns.FirstOrDefault(c => c.ColumnType == ColumnType.Todo) ?? columns.FirstOrDefault();
@@ -101,16 +106,21 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         if (mappedStatusResult.IsFailure)
             return Result.Failure<BulkImportResultDto>(mappedStatusResult.Error);
 
-        using var reader = new StreamReader(request.FileStream, Encoding.UTF8);
-        var lines = new List<string>();
-        while (!reader.EndOfStream)
+        var readResult = await TabularImportReader.ReadRowsAsync(
+            request.FileStream,
+            request.FileName,
+            cancellationToken);
+
+        if (!readResult.IsSuccess)
         {
-            var line = await reader.ReadLineAsync(cancellationToken);
-            if (!string.IsNullOrWhiteSpace(line))
-                lines.Add(line.Trim());
+            return Result.Failure<BulkImportResultDto>(new Error(
+                readResult.ErrorCode ?? "BulkImport.ReadFailed",
+                readResult.ErrorMessage ?? "Không thể đọc tệp dữ liệu tải lên.",
+                ErrorType.Validation));
         }
 
-        if (lines.Count <= 1)
+        var rows = readResult.Rows;
+        if (rows.Count <= 1)
         {
             return Result.Success(new BulkImportResultDto(0, 0, 1, new List<BulkImportErrorDto>
             {
@@ -120,7 +130,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
 
         var errors = new List<BulkImportErrorDto>();
         int successCount = 0;
-        int totalRows = lines.Count - 1;
+        int totalRows = rows.Count - 1;
 
         var currentPosition = await _taskRepository.GetNextPositionAsync(targetColumn.Id, cancellationToken);
         var existingCountInColumn = await _taskRepository.CountTasksInColumnExcludingAsync(targetColumn.Id, null, cancellationToken);
@@ -131,13 +141,14 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
         var existingTitlesSet = new HashSet<string>(existingTitlesInDb.Select(t => t.Trim()), StringComparer.OrdinalIgnoreCase);
         var seenTitlesInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (int i = 1; i < lines.Count; i++)
+        for (int i = 1; i < rows.Count; i++)
         {
             int rowNumber = i + 1;
-            var parts = ParseCsvLine(lines[i]);
+            var parts = rows[i];
             if (parts.Count < 1 || string.IsNullOrWhiteSpace(parts[0]))
             {
-                errors.Add(new BulkImportErrorDto(rowNumber, lines[i], "Tiêu đề công việc không được để trống.", "Task.TitleRequired"));
+                var rawRow = string.Join(", ", parts);
+                errors.Add(new BulkImportErrorDto(rowNumber, rawRow, "Tiêu đề công việc không được để trống.", "Task.TitleRequired"));
                 continue;
             }
 
@@ -145,7 +156,7 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
 
             if (seenTitlesInFile.Contains(title))
             {
-                errors.Add(new BulkImportErrorDto(rowNumber, title, $"Công việc '{title}' bị trùng lặp trong file CSV.", "Task.DuplicateInFile"));
+                errors.Add(new BulkImportErrorDto(rowNumber, title, $"Công việc '{title}' bị trùng lặp trong tệp tải lên.", "Task.DuplicateInFile"));
                 continue;
             }
 
@@ -168,10 +179,9 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             DateTime? startDate = null;
             if (parts.Count > 3 && !string.IsNullOrWhiteSpace(parts[3]))
             {
-                if (DateTime.TryParseExact(parts[3].Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var sd) ||
-                    DateTime.TryParse(parts[3].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out sd))
+                if (TryParseImportDate(parts[3], out var sd))
                 {
-                    startDate = DateTime.SpecifyKind(sd.Date, DateTimeKind.Utc);
+                    startDate = sd;
                 }
                 else
                 {
@@ -183,10 +193,9 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             DateTime? dueDate = null;
             if (parts.Count > 4 && !string.IsNullOrWhiteSpace(parts[4]))
             {
-                if (DateTime.TryParseExact(parts[4].Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dd) ||
-                    DateTime.TryParse(parts[4].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out dd))
+                if (TryParseImportDate(parts[4], out var dd))
                 {
-                    dueDate = DateTime.SpecifyKind(dd.Date, DateTimeKind.Utc);
+                    dueDate = dd;
                 }
                 else
                 {
@@ -302,30 +311,25 @@ public sealed class BulkImportTasksCommandHandler : IRequestHandler<BulkImportTa
             warnings));
     }
 
-    private static List<string> ParseCsvLine(string line)
+    private static bool TryParseImportDate(string rawValue, out DateTime utcDate)
     {
-        var result = new List<string>();
-        bool inQuotes = false;
-        var current = new StringBuilder();
-
-        for (int i = 0; i < line.Length; i++)
+        var trimmed = rawValue.Trim();
+        if (DateTime.TryParseExact(trimmed, new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
+            DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
         {
-            char c = line[i];
-            if (c == '\"')
-            {
-                inQuotes = !inQuotes;
-            }
-            else if ((c == ',' || c == ';') && !inQuotes)
-            {
-                result.Add(current.ToString());
-                current.Clear();
-            }
-            else
-            {
-                current.Append(c);
-            }
+            utcDate = DateTime.SpecifyKind(parsed.Date, DateTimeKind.Utc);
+            return true;
         }
-        result.Add(current.ToString());
-        return result;
+
+        // Hỗ trợ ô ngày tháng lưu dạng Excel serial number (OADate)
+        if (double.TryParse(trimmed, NumberStyles.Any, CultureInfo.InvariantCulture, out var oaDate) &&
+            oaDate >= 20000 && oaDate <= 100000)
+        {
+            utcDate = DateTime.SpecifyKind(DateTime.FromOADate(oaDate).Date, DateTimeKind.Utc);
+            return true;
+        }
+
+        utcDate = default;
+        return false;
     }
 }

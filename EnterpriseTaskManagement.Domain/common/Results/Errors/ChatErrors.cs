@@ -12,7 +12,7 @@ public static class ChatErrors
 {
     // ---- Validation ----
     public static readonly Error InvalidUser =
-        new("Chat.InvalidUser", "UserId không hợp lệ.", ErrorType.Validation);
+        new("Chat.InvalidUser", "Thông tin người dùng không hợp lệ.", ErrorType.Validation);
 
     public static readonly Error CannotChatWithSelf =
         new("Chat.CannotChatWithSelf", "Không thể tạo cuộc trò chuyện với chính mình.", ErrorType.Validation);
@@ -27,7 +27,7 @@ public static class ChatErrors
         new("Chat.InvalidMembers", "Danh sách thành viên không hợp lệ.", ErrorType.Validation);
 
     public static readonly Error InvalidScope =
-        new("Chat.InvalidScope", "ProjectId/DepartmentId không khớp với loại cuộc hội thoại.", ErrorType.Validation);
+        new("Chat.InvalidScope", "Phạm vi dự án hoặc phòng ban không khớp với loại cuộc hội thoại.", ErrorType.Validation);
 
     public static readonly Error InvalidRole =
         new("Chat.InvalidRole", "Vai trò không hợp lệ cho thao tác này.", ErrorType.Validation);

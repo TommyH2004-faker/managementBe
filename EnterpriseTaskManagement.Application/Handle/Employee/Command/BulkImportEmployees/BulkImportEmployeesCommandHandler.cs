@@ -1,13 +1,14 @@
-using System.Text;
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
@@ -16,7 +17,7 @@ using MediatR;
 namespace EnterpriseTaskManagement.Application.Handle.Employee.Command.BulkImportEmployees;
 
 [AuthorizePermission(PermissionConstants.Employee.Create)]
-public sealed record BulkImportEmployeesCommand(Stream FileStream) : IRequest<Result<BulkImportResultDto>>;
+public sealed record BulkImportEmployeesCommand(Stream FileStream, string? FileName = null) : IRequest<Result<BulkImportResultDto>>;
 
 public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImportEmployeesCommand, Result<BulkImportResultDto>>
 {
@@ -57,16 +58,21 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
 
     public async Task<Result<BulkImportResultDto>> Handle(BulkImportEmployeesCommand request, CancellationToken cancellationToken)
     {
-        using var reader = new StreamReader(request.FileStream, Encoding.UTF8);
-        var lines = new List<string>();
-        while (!reader.EndOfStream)
+        var readResult = await TabularImportReader.ReadRowsAsync(
+            request.FileStream,
+            request.FileName,
+            cancellationToken);
+
+        if (!readResult.IsSuccess)
         {
-            var line = await reader.ReadLineAsync(cancellationToken);
-            if (!string.IsNullOrWhiteSpace(line))
-                lines.Add(line.Trim());
+            return Result.Failure<BulkImportResultDto>(new Error(
+                readResult.ErrorCode ?? "BulkImport.ReadFailed",
+                readResult.ErrorMessage ?? "Không thể đọc tệp dữ liệu tải lên.",
+                ErrorType.Validation));
         }
 
-        if (lines.Count <= 1)
+        var rows = readResult.Rows;
+        if (rows.Count <= 1)
         {
             return Result.Success(new BulkImportResultDto(0, 0, 0, new List<BulkImportErrorDto>
             {
@@ -80,15 +86,16 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
 
         var errors = new List<BulkImportErrorDto>();
         int successCount = 0;
-        int totalRows = lines.Count - 1;
+        int totalRows = rows.Count - 1;
 
-        for (int i = 1; i < lines.Count; i++)
+        for (int i = 1; i < rows.Count; i++)
         {
             int rowNumber = i + 1;
-            var parts = ParseCsvLine(lines[i]);
-            if (parts.Count < 5)
+            var parts = rows[i];
+            if (parts.Count < 6)
             {
-                errors.Add(new BulkImportErrorDto(rowNumber, lines[i], "Dòng không đủ số cột yêu cầu (Mã NV, Họ tên, Email, SĐT, Mã PB, Mã Chức vụ)."));
+                var rawRow = string.Join(", ", parts);
+                errors.Add(new BulkImportErrorDto(rowNumber, rawRow, "Dòng không đủ 6 cột yêu cầu (Mã NV, Họ tên, Email, SĐT, Mã PB, Mã Chức vụ)."));
                 continue;
             }
 
@@ -243,32 +250,5 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
             return (parts[0], parts[0]);
 
         return (parts[0], string.Join(' ', parts.Skip(1)));
-    }
-
-    private static List<string> ParseCsvLine(string line)
-    {
-        var result = new List<string>();
-        bool inQuotes = false;
-        var current = new StringBuilder();
-
-        for (int i = 0; i < line.Length; i++)
-        {
-            char c = line[i];
-            if (c == '\"')
-            {
-                inQuotes = !inQuotes;
-            }
-            else if ((c == ',' || c == ';') && !inQuotes)
-            {
-                result.Add(current.ToString());
-                current.Clear();
-            }
-            else
-            {
-                current.Append(c);
-            }
-        }
-        result.Add(current.ToString());
-        return result;
     }
 }

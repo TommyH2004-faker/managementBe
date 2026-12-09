@@ -59,18 +59,19 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         }
 
         var currentUserId = _currentUser.UserId;
-        bool isManager = currentUserId.HasValue &&
-            (project.ManagerId == currentUserId.Value ||
-             (_projectAccessService is not null &&
-              await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)));
         bool isAdmin = _currentUser.IsAdmin;
+        // R2, R3, R5: Kiểm tra quyền tại thời điểm thao tác qua ProjectAccessService (không short-circuit theo project.ManagerId cũ)
+        bool isManager = currentUserId.HasValue &&
+            (_projectAccessService is not null
+                ? await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)
+                : project.ManagerId == currentUserId.Value);
 
         var action = request.Action.Trim().ToLowerInvariant();
         if (!isAdmin && !isManager)
         {
             return Result.Failure(new Error(
                 "Project.StatusChangeForbidden",
-                "Chỉ Quản lý dự án, Trưởng phòng chủ quản hoặc Quản trị viên mới có quyền thay đổi trạng thái dự án.",
+                "Chỉ Quản lý dự án hợp lệ của phòng ban chủ quản, Trưởng phòng chủ quản hoặc Quản trị viên mới có quyền thay đổi trạng thái dự án.",
                 ErrorType.Forbidden));
         }
 
@@ -95,6 +96,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         var result = action switch
         {
             "start"      => project.Start(_currentUser.UserId),
+            "planning" or "replan" => project.ReturnToPlanning(request.Reason, _currentUser.UserId),
             "complete"   => project.Complete(_currentUser.UserId),
             "cancel"     => project.Cancel(request.Reason, _currentUser.UserId),
             "onhold"     => project.PutOnHold(request.Reason, _currentUser.UserId),
@@ -131,7 +133,7 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         {
             return Result.Failure(new Error(
                 "Project.ConcurrencyConflict",
-                "Dự án đã được thay đổi hoặc xóa bởi thao tác khác. Vui lòng tải lại trang rồi thử lại.",
+                "Trạng thái dự án vừa thay đổi, vui lòng tải lại.",
                 ErrorType.Conflict));
         }
 

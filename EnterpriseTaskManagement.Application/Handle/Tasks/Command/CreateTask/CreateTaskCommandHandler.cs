@@ -33,6 +33,7 @@ public sealed class CreateTaskCommandHandler
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
     private readonly ILogger<CreateTaskCommandHandler> _logger;
+    private readonly ILabelRepository? _labelRepository;
 
     public CreateTaskCommandHandler(
         IProjectRepository projectRepository,
@@ -47,7 +48,8 @@ public sealed class CreateTaskCommandHandler
         IActivityTrail activity,
         ILogger<CreateTaskCommandHandler> logger,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        ILabelRepository? labelRepository = null)
     {
         _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
@@ -62,6 +64,7 @@ public sealed class CreateTaskCommandHandler
         _audit = audit;
         _activity = activity;
         _logger = logger;
+        _labelRepository = labelRepository;
     }
 
     public async Task<Result<TaskCard>> Handle(
@@ -98,7 +101,6 @@ public sealed class CreateTaskCommandHandler
         // =========================================================
 
         var isAdminOrManager = _currentUser.IsAdmin ||
-                               project.ManagerId == reporterId ||
                                await _projectAccessService.IsProjectManagerAsync(project.Id, reporterId, cancellationToken);
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.CreateOrImportTask, isAdminOrManager);
         if (guardResult.IsFailure)
@@ -158,6 +160,16 @@ public sealed class CreateTaskCommandHandler
             return Result.Failure<TaskCard>(new Error(
                 "Task.CannotCreateDirectlyInDone",
                 "Không thể tạo công việc trực tiếp ở cột Hoàn thành (Done). Công việc phải đi qua bước Kiểm duyệt (Review).",
+                ErrorType.Validation));
+        }
+
+        // Khi dự án đang ở giai đoạn Lên kế hoạch (Planning), chỉ cho phép tạo đầu việc chuẩn bị ở cột Todo (Cần làm)
+        if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
+            status != Domain.Enums.TaskManagementEnum.TaskStatus.Todo)
+        {
+            return Result.Failure<TaskCard>(new Error(
+                "Project.PlanningOnlyTodoAllowed",
+                "Dự án đang ở giai đoạn Lên kế hoạch (Planning). Chỉ được phép tạo công việc chuẩn bị ở cột Cần làm (Todo); Quản lý dự án vui lòng kích hoạt dự án trước khi thực thi.",
                 ErrorType.Validation));
         }
 
@@ -356,14 +368,47 @@ public sealed class CreateTaskCommandHandler
         // 19. Add Labels
         // =========================================================
 
-        foreach (var labelId in request.LabelIds ?? Array.Empty<Guid>())
-        {
-            var labelResult = task.AddLabel(labelId);
+        var attachedLabelCards = new List<TaskLabelCard>();
+        var requestedLabelIds = (request.LabelIds ?? Array.Empty<Guid>())
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
 
-            if (labelResult.IsFailure)
+        if (requestedLabelIds.Count > 0)
+        {
+            IReadOnlyDictionary<Guid, Label>? projectLabelMap = null;
+            if (_labelRepository is not null)
             {
-                return Result.Failure<TaskCard>(
-                    labelResult.Error);
+                var projectLabels = await _labelRepository.GetByProjectIdAsync(request.ProjectId, cancellationToken);
+                projectLabelMap = projectLabels
+                    .Where(l => !l.IsDeleted)
+                    .ToDictionary(l => l.Id);
+            }
+
+            foreach (var labelId in requestedLabelIds)
+            {
+                if (projectLabelMap is not null)
+                {
+                    if (!projectLabelMap.TryGetValue(labelId, out var matchedLabel))
+                    {
+                        continue;
+                    }
+
+                    attachedLabelCards.Add(new TaskLabelCard
+                    {
+                        Id = matchedLabel.Id,
+                        Name = matchedLabel.Name,
+                        Color = matchedLabel.Color
+                    });
+                }
+
+                var labelResult = task.AddLabel(labelId);
+
+                if (labelResult.IsFailure)
+                {
+                    return Result.Failure<TaskCard>(
+                        labelResult.Error);
+                }
             }
         }
 
@@ -433,6 +478,7 @@ public sealed class CreateTaskCommandHandler
             ReporterId = reporterId,
             IsArchived = task.IsArchived,
             CreatedAt = task.CreatedAt,
+            Labels = attachedLabelCards,
             Warnings = warnings
         };
 

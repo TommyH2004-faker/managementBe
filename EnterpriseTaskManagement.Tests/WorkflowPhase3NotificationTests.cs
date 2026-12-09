@@ -119,17 +119,15 @@ public sealed class WorkflowPhase3NotificationTests
         var employeeId = Guid.NewGuid();
         var (project, board, todoCol, inProgCol, reviewCol, _) = SetupBoard(pmId);
 
-        // 1. Todo -> Review
+        // 1. Todo -> Review trực tiếp bị chặn (bắt buộc qua InProgress), không bắn sự kiện
         var task1 = TaskItem.Create(project.Id, board.Id, todoCol.Id, "Task From Todo", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
         var cycle1 = Guid.NewGuid();
         var pub1 = new Mock<IPublisher>();
         var res1 = await BuildMoveHandler(project, task1, reviewCol, employeeId, pub1, cycle1)
             .Handle(new MoveTaskCommand(task1.Id, reviewCol.Id, 0), CancellationToken.None);
-        Assert.True(res1.IsSuccess);
-        pub1.Verify(p => p.Publish(
-            It.Is<TaskSubmittedForReviewEvent>(e => e.TaskId == task1.Id && e.SubmittedByUserId == employeeId && e.ReviewCycleId == cycle1),
-            It.IsAny<CancellationToken>()), Times.Once);
-        pub1.Verify(p => p.Publish(It.IsAny<TaskMovedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(res1.IsFailure);
+        Assert.Equal("Task.CannotSkipInProgress", res1.Error.Code);
+        pub1.Verify(p => p.Publish(It.IsAny<INotification>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // 2. InProgress -> Review
         var task2 = TaskItem.Create(project.Id, board.Id, inProgCol.Id, "Task From InProg", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;

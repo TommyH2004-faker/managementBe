@@ -1,10 +1,13 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Application.Storages;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +23,8 @@ public sealed class DeleteAttachmentHandler
     private readonly ILogger<DeleteAttachmentHandler> _logger;
     private readonly ITaskItemRepository _taskRepository;
     private readonly ICurrentUser _currentUser;
+    private readonly IProjectRepository _projectRepository;
+    private readonly IProjectAccessService _projectAccessService;
 
     public DeleteAttachmentHandler(
         ITaskAttachmentRepository repository,
@@ -28,7 +33,9 @@ public sealed class DeleteAttachmentHandler
         IUnitOfWork unitOfWork,
         ILogger<DeleteAttachmentHandler> logger,
         ITaskItemRepository taskRepository,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IProjectRepository projectRepository,
+        IProjectAccessService projectAccessService)
     {
         _repository = repository;
         _fileStorage = fileStorage;
@@ -37,12 +44,24 @@ public sealed class DeleteAttachmentHandler
         _logger = logger;
         _taskRepository = taskRepository;
         _currentUser = currentUser;
+        _projectRepository = projectRepository;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
         DeleteAttachmentCommand request,
         CancellationToken cancellationToken)
     {
+        if (!_currentUser.UserId.HasValue || _currentUser.UserId.Value == Guid.Empty)
+        {
+            return Result.Failure(new Error(
+                "Auth.Unauthorized",
+                "Vui lòng đăng nhập để thực hiện thao tác này.",
+                ErrorType.Unauthorized));
+        }
+
+        var currentUserId = _currentUser.UserId.Value;
+
         var attachment = await _repository.GetByIdAsync(
             request.Id,
             cancellationToken);
@@ -50,8 +69,44 @@ public sealed class DeleteAttachmentHandler
         if (attachment is null)
             return Result.Failure(CommonErrors.NotFound);
 
-        // TODO: kiểm tra user hiện tại có quyền xóa attachment này không
-        // (người upload, hoặc thành viên có quyền trên task)
+        var task = await _taskRepository.GetByIdAsync(attachment.TaskId, cancellationToken);
+        if (task is null || task.IsDeleted)
+            return Result.Failure(CommonErrors.NotFound);
+
+        var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(
+            task.ProjectId,
+            currentUserId,
+            cancellationToken);
+
+        if (memberCheck.IsFailure)
+            return memberCheck;
+
+        var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
+        if (project is null || project.IsDeleted)
+            return Result.Failure(CommonErrors.NotFound);
+
+        var isManager = await _projectAccessService.IsProjectManagerAsync(
+            task.ProjectId,
+            currentUserId,
+            cancellationToken);
+        var isAdminOrManager = _currentUser.IsAdmin || isManager;
+
+        var guardResult = ProjectGuard.EnsureAllowed(
+            project,
+            ProjectOperation.ModifyTask,
+            isAdminOrManager);
+
+        if (guardResult.IsFailure)
+            return guardResult;
+
+        var isUploader = attachment.UploadedBy == currentUserId;
+        if (!isUploader && !isAdminOrManager)
+        {
+            return Result.Failure(new Error(
+                "Attachment.DeleteForbidden",
+                "Chỉ người tải lên tệp, Quản lý dự án hoặc Quản trị viên mới có quyền xóa tệp đính kèm.",
+                ErrorType.Forbidden));
+        }
 
         // Lấy publicId trước khi entity bị đánh dấu xóa
         var publicId = attachment.FileName;
@@ -60,9 +115,13 @@ public sealed class DeleteAttachmentHandler
 
         if (result.IsFailure)
             return result;
+
         await _activity.RecordAsync(
-    ActivityType.AttachmentDeleted, attachment.TaskId, $"Đã xoá tệp '{attachment.OriginalFileName}'",
-    cancellationToken: cancellationToken);
+            ActivityType.AttachmentDeleted,
+            attachment.TaskId,
+            $"Đã xoá tệp '{attachment.OriginalFileName}'",
+            cancellationToken: cancellationToken);
+
         // Lưu DB trước. Nếu bước này lỗi thì file trên Cloudinary vẫn còn nguyên,
         // không bị mất file mà DB vẫn tham chiếu tới.
         await _unitOfWork.SaveChangesAsync(cancellationToken);

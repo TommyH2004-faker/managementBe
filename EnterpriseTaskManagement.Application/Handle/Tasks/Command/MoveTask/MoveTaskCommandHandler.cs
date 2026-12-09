@@ -103,8 +103,7 @@ public sealed class MoveTaskCommandHandler
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
 
-        bool isManager = project.ManagerId == currentUserId ||
-                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
+        bool isManager = await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.MoveTask, isAdmin || isManager);
@@ -125,6 +124,25 @@ public sealed class MoveTaskCommandHandler
         var oldColumnId = before.ColumnId;
         var oldStatus = before.Status;
         var isChangingColumn = oldColumnId != request.ColumnId;
+
+        // 5.1. Khi dự án còn ở giai đoạn Lên kế hoạch (Planning), chỉ cho phép sắp xếp trong nội bộ cột Todo
+        if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
+            (isChangingColumn || newStatus != TaskStatusEnum.Todo))
+        {
+            return Result.Failure(new Error(
+                "Project.PlanningExecutionLocked",
+                "Dự án đang ở giai đoạn Lên kế hoạch. Chỉ cho phép sắp xếp công việc trong cột Cần làm; Quản lý dự án cần kích hoạt dự án sang Đang hoạt động trước khi thực hiện công việc.",
+                ErrorType.Validation));
+        }
+
+        // 5.2. Không cho phép nhảy cóc từ Todo thẳng sang Review (phải qua InProgress)
+        if (oldStatus == TaskStatusEnum.Todo && newStatus == TaskStatusEnum.Review)
+        {
+            return Result.Failure(new Error(
+                "Task.CannotSkipInProgress",
+                "Công việc cần được chuyển sang cột Đang thực hiện trước khi gửi sang Chờ duyệt.",
+                ErrorType.Validation));
+        }
 
         // 6. Kiểm tra giới hạn WIP của cột đích (không tính chính task đang kéo)
         if (isChangingColumn)

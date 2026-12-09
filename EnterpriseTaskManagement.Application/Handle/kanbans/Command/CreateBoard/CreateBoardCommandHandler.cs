@@ -66,8 +66,7 @@ public sealed class CreateBoardCommandHandler
         }
 
         bool isAdmin = _currentUser.IsAdmin;
-        bool isManager = project.ManagerId == currentUserId ||
-                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
+        bool isManager = await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.UpdateProject, isAdmin || isManager);
         if (guardResult.IsFailure)
@@ -79,7 +78,7 @@ public sealed class CreateBoardCommandHandler
         {
             return Result.Failure<KanbanBoardSummaryDto>(new Error(
                 "Board.CreateForbidden",
-                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền tạo bảng Kanban mới.",
+                "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền tạo bảng công việc mới.",
                 ErrorType.Forbidden));
         }
 
@@ -109,11 +108,11 @@ public sealed class CreateBoardCommandHandler
             cancellationToken);
             await _audit.RecordAsync(
     AuditModule.ProjectManagement, AuditEntityType.Project, request.ProjectId, AuditAction.Create,
-    $"Tạo board '{board.Name}' cho dự án.",
+    $"Tạo bảng công việc '{board.Name}' cho dự án.",
     newValues: new { board.Id, board.Name, board.Description },
     cancellationToken: cancellationToken);
 await _activity.RecordAsync(
-    ActivityType.Project, request.ProjectId, $"Đã tạo board '{board.Name}'",
+    ActivityType.Project, request.ProjectId, $"Đã tạo bảng công việc '{board.Name}'",
     cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(
             cancellationToken);

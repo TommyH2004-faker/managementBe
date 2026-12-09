@@ -4,6 +4,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAllAttachments;
+
 public sealed record GetAllAttachmentsQuery(
     string? Keyword,
     Guid? TaskId,
@@ -14,5 +15,6 @@ public sealed record GetAllAttachmentsQuery(
     string SortBy = "uploadedAt",   // uploadedAt | fileName | fileSize
     bool Descending = true,
     int PageNumber = 1,
-    int PageSize = 20)
+    int PageSize = 20,
+    Guid? ProjectId = null)
     : IRequest<Result<PagedList<TaskAttachmentResponse>>>;

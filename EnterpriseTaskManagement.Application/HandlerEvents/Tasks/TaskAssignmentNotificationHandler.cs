@@ -151,8 +151,8 @@ public sealed class TaskAssignmentNotificationHandler :
             var deduplicationKey = $"TASK:{notification.TaskId}:SUBMIT_REVIEW:{notification.ReviewCycleId}";
 
             await _notificationService.SendToUsersAsync(
-                "Công việc chờ kiểm duyệt",
-                $"Công việc '{notification.TaskTitle}' đã được gửi sang bước Kiểm duyệt (Review) và đang chờ bạn phê duyệt.",
+                "Công việc chờ duyệt",
+                $"Công việc '{notification.TaskTitle}' đã được gửi sang bước Chờ duyệt và đang chờ bạn phê duyệt.",
                 NotificationType.Task,
                 NotificationPriority.High,
                 notification.SubmittedByUserId,
@@ -186,7 +186,7 @@ public sealed class TaskAssignmentNotificationHandler :
 
             await _notificationService.SendToUsersAsync(
                 "Công việc đã được mở lại",
-                $"Công việc '{notification.TaskTitle}' đã được mở lại (Reopen) và chuyển về Đang thực hiện.",
+                $"Công việc '{notification.TaskTitle}' đã được mở lại và chuyển về Đang thực hiện.",
                 NotificationType.Task,
                 NotificationPriority.High,
                 notification.ReopenedByUserId,

@@ -37,7 +37,8 @@ public sealed class GetAllAttachmentsQueryHandler
             SortBy: sortBy,
             Descending: request.Descending,
             PageNumber: request.PageNumber,
-            PageSize: request.PageSize);
+            PageSize: request.PageSize,
+            ProjectId: request.ProjectId);
 
         var paged = await _attachmentRepository.GetPagedAsync(filter, cancellationToken);
 

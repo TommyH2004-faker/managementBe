@@ -25,3 +25,28 @@ public sealed record ProjectRiskForecastDto(
     int RemainingDays,
     string Diagnosis,
     IReadOnlyList<string> Recommendations);
+
+public sealed record AIDraftTaskCurrentStateDto(
+    string? Title,
+    string? Description,
+    int? TaskType,
+    int? Priority,
+    Guid? ColumnId,
+    string? StartDate,
+    string? DueDate,
+    IReadOnlyList<Guid>? AssigneeIds,
+    IReadOnlyList<Guid>? LabelIds,
+    IReadOnlyList<string>? ChecklistItems);
+
+public sealed record AIDraftTaskResponseDto(
+    string Reply,
+    string Title,
+    string Description,
+    int TaskType,
+    int Priority,
+    Guid? ColumnId,
+    string? StartDate,
+    string? DueDate,
+    IReadOnlyList<Guid> AssigneeIds,
+    IReadOnlyList<Guid> LabelIds,
+    IReadOnlyList<string> ChecklistItems);

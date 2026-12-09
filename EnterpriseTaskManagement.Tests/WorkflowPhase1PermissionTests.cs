@@ -128,7 +128,17 @@ public sealed class WorkflowPhase1PermissionTests
         Assert.True(backToTodo.IsSuccess);
         Assert.Equal(TaskStatusEnum.Todo, task.Status);
 
-        // Todo -> Review (OK, không bắt buộc qua InProgress)
+        // Todo -> Review trực tiếp bị chặn (bắt buộc qua InProgress trước)
+        var skipToReview = await BuildMoveHandler(project, task, reviewCol, employeeId, false)
+            .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
+        Assert.True(skipToReview.IsFailure);
+        Assert.Equal("Task.CannotSkipInProgress", skipToReview.Error.Code);
+
+        // Todo -> InProgress -> Review (OK)
+        var toInProgBeforeReview = await BuildMoveHandler(project, task, inProgCol, employeeId, false)
+            .Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(toInProgBeforeReview.IsSuccess);
+
         var toReview = await BuildMoveHandler(project, task, reviewCol, employeeId, false)
             .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
         Assert.True(toReview.IsSuccess);

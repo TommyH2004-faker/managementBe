@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.AssignTaskLabelCommand;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -21,6 +22,7 @@ public sealed class AssignTaskLabelHandler
     private readonly ITaskLabelRepository _taskLabelRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public AssignTaskLabelHandler(
         ITaskItemRepository taskRepository,
@@ -28,7 +30,8 @@ public sealed class AssignTaskLabelHandler
         ILabelRepository labelRepository,
         ITaskLabelRepository taskLabelRepository,
         IUnitOfWork unitOfWork,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IProjectAccessService? projectAccessService = null)
     {
         _taskRepository = taskRepository;
         _activity = activity;
@@ -36,6 +39,7 @@ public sealed class AssignTaskLabelHandler
         _taskLabelRepository = taskLabelRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result<Guid>> Handle(
@@ -59,6 +63,18 @@ public sealed class AssignTaskLabelHandler
         {
             return Result.Failure<Guid>(
                 CommonErrors.NotFound);
+        }
+
+        if (_projectAccessService is not null &&
+            !_currentUser.IsAdmin &&
+            _currentUser.UserId is Guid currentUserId &&
+            currentUserId != Guid.Empty &&
+            await _projectAccessService.IsViewerOnlyAsync(task.ProjectId, currentUserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(new Error(
+                "Label.ViewerForbidden",
+                "Thành viên có quyền Chỉ xem không thể gắn nhãn cho công việc.",
+                ErrorType.Forbidden));
         }
 
         // 3. Kiểm tra label.

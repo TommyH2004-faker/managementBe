@@ -84,7 +84,10 @@ public sealed class TaskAttachmentRepository
 
         var scopedTaskIds = _context.TaskItems
             .AsNoTracking()
-            .Where(t => !t.IsDeleted && scopedProjectIds.Contains(t.ProjectId))
+            .Where(t =>
+                !t.IsDeleted &&
+                scopedProjectIds.Contains(t.ProjectId) &&
+                (!f.ProjectId.HasValue || t.ProjectId == f.ProjectId.Value))
             .Select(t => t.Id);
 
         var query = _context.TaskAttachments
@@ -129,21 +132,96 @@ public sealed class TaskAttachmentRepository
             _                                          => query.OrderByDescending(a => a.UploadedAt).ThenBy(a => a.Id)
         };
  
-        var items = await query
+        var rawItems = await query
             .Skip((f.PageNumber - 1) * f.PageSize)
             .Take(f.PageSize)
-            .Select(a => new TaskAttachmentResponse(
-                a.Id,
-                a.TaskId,
-                a.FileName,
-                a.OriginalFileName,
-                a.FileUrl,
-                a.ContentType,
-                a.FileSize,
-                a.UploadedBy,
-                a.UploadedAt))
             .ToListAsync(cancellationToken);
- 
+
+        var pageTaskIds = rawItems.Select(a => a.TaskId).Distinct().ToList();
+        var uploaderIds = rawItems.Select(a => a.UploadedBy).Distinct().ToList();
+
+        var taskLookup = pageTaskIds.Count == 0
+            ? new Dictionary<Guid, (string Title, Guid ProjectId)>()
+            : await _context.TaskItems
+                .AsNoTracking()
+                .Where(t => pageTaskIds.Contains(t.Id))
+                .Select(t => new { t.Id, t.Title, t.ProjectId })
+                .ToDictionaryAsync(t => t.Id, t => (t.Title, t.ProjectId), cancellationToken);
+
+        var pageProjectIds = taskLookup.Values.Select(v => v.ProjectId).Distinct().ToList();
+        var projectLookup = pageProjectIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _context.Projects
+                .AsNoTracking()
+                .Where(p => pageProjectIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.Name })
+                .ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
+
+        var uploaderNameLookup = new Dictionary<Guid, string>();
+        if (uploaderIds.Count > 0)
+        {
+            var employees = await _context.EmployeeProfiles
+                .AsNoTracking()
+                .Where(e => uploaderIds.Contains(e.Id) || uploaderIds.Contains(e.UserId))
+                .Select(e => new { e.Id, e.UserId, e.FullName })
+                .ToListAsync(cancellationToken);
+
+            foreach (var emp in employees)
+            {
+                if (!string.IsNullOrWhiteSpace(emp.FullName))
+                {
+                    uploaderNameLookup[emp.Id] = emp.FullName;
+                    uploaderNameLookup[emp.UserId] = emp.FullName;
+                }
+            }
+
+            var unresolvedIds = uploaderIds.Where(id => !uploaderNameLookup.ContainsKey(id)).ToList();
+            if (unresolvedIds.Count > 0)
+            {
+                var users = await _context.Users
+                    .AsNoTracking()
+                    .Where(u => unresolvedIds.Contains(u.Id))
+                    .Select(u => new { u.Id, u.FullName })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var usr in users)
+                {
+                    if (!string.IsNullOrWhiteSpace(usr.FullName))
+                    {
+                        uploaderNameLookup[usr.Id] = usr.FullName;
+                    }
+                }
+            }
+        }
+
+        var items = rawItems
+            .Select(a =>
+            {
+                var hasTask = taskLookup.TryGetValue(a.TaskId, out var taskInfo);
+                string? projectName = null;
+                if (hasTask)
+                {
+                    projectLookup.TryGetValue(taskInfo.ProjectId, out projectName);
+                }
+                uploaderNameLookup.TryGetValue(a.UploadedBy, out var uploaderName);
+
+                return new TaskAttachmentResponse(
+                    a.Id,
+                    a.TaskId,
+                    a.FileName,
+                    a.OriginalFileName,
+                    a.FileUrl,
+                    a.ContentType,
+                    a.FileSize,
+                    a.UploadedBy,
+                    a.UploadedAt,
+                    hasTask ? taskInfo.Title : null,
+                    hasTask ? taskInfo.ProjectId : null,
+                    projectName,
+                    uploaderName);
+            })
+            .ToList();
+
         return PagedList<TaskAttachmentResponse>.Create(
             items, f.PageNumber, f.PageSize, totalCount);
     }

@@ -752,18 +752,6 @@ public sealed class DepartmentAndProjectManagerFlowTests
         db.Departments.Add(dept);
         db.DepartmentMembers.Add(DepartmentMember.Create(dept.Id, deptHeadUserId, DepartmentMemberRole.Head).Value!);
 
-        var project = Project.Create(
-            "PRJ_PM_ROLE",
-            "Dự án phân quyền PM Role",
-            "Mô tả",
-            dept.Id,
-            primaryPmUserId,
-            DateTime.UtcNow.Date,
-            DateTime.UtcNow.Date.AddDays(30),
-            ProjectPriority.Medium).Value!;
-        project.Start(primaryPmUserId);
-        db.Projects.Add(project);
-
         var empRole = Domain.Entities.Identity.Role.Create(
             Domain.Common.ValueObjects.RoleCode.Create("EMPLOYEE").Value!,
             "Nhân viên",
@@ -779,6 +767,30 @@ public sealed class DepartmentAndProjectManagerFlowTests
         pmRoleUser.AssignRole(empRole.Id);
         db.Roles.Add(empRole);
         db.Users.Add(pmRoleUser);
+
+        var leadPosition = Position.Create("TEAM_LEAD", "Team Lead", "Trưởng nhóm dự án").Value!;
+        db.Positions.Add(leadPosition);
+        var pmProfile = EmployeeProfile.Create(
+            pmRoleUser.Id,
+            "EMP_PM_ROLE",
+            "PM Role",
+            "pmrole@company.vn",
+            dept.Id,
+            leadPosition.Id).Value!;
+        db.EmployeeProfiles.Add(pmProfile);
+        db.DepartmentMembers.Add(DepartmentMember.Create(dept.Id, pmRoleUser.Id, DepartmentMemberRole.Member).Value!);
+
+        var project = Project.Create(
+            "PRJ_PM_ROLE",
+            "Dự án phân quyền PM Role",
+            "Mô tả",
+            dept.Id,
+            pmRoleUser.Id,
+            DateTime.UtcNow.Date,
+            DateTime.UtcNow.Date.AddDays(30),
+            ProjectPriority.Medium).Value!;
+        project.Start(pmRoleUser.Id);
+        db.Projects.Add(project);
 
         db.ProjectMembers.Add(ProjectMember.Create(project.Id, pmRoleUser.Id, ProjectMemberRole.ProjectManager).Value!);
         db.ProjectMembers.Add(ProjectMember.Create(project.Id, developerUserId, ProjectMemberRole.Developer).Value!);

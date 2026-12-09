@@ -107,7 +107,7 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
                 }
             };
 
-            using var response = await _httpClient.PostAsJsonAsync(url, payload, cancellationToken);
+            using var response = await PostWithRetryAsync(url, payload, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var err = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -116,7 +116,7 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
             }
 
             var resJson = await response.Content.ReadFromJsonAsync<GeminiApiResponse>(JsonOpts, cancellationToken);
-            var text = resJson?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+            var text = ExtractCandidateText(resJson);
 
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -162,10 +162,15 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
                 });
             }
 
+            var effectiveUserText = !string.IsNullOrWhiteSpace(contextBlock) &&
+                                    !systemPrompt.Contains(contextBlock, StringComparison.Ordinal)
+                ? $"NGỮ CẢNH DỰ ÁN & DỮ LIỆU THAM CHIẾU:\n{contextBlock}\n\nYÊU CẦU CỦA NGƯỜI DÙNG:\n{userMessage}"
+                : userMessage;
+
             contents.Add(new
             {
                 role = "user",
-                parts = new[] { new { text = userMessage } }
+                parts = new[] { new { text = effectiveUserText } }
             });
 
             var payload = new
@@ -177,7 +182,7 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
                 }
             };
 
-            using var response = await _httpClient.PostAsJsonAsync(url, payload, cancellationToken);
+            using var response = await PostWithRetryAsync(url, payload, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var err = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -186,7 +191,7 @@ CHỈ TRẢ VỀ JSON, KHÔNG KÈM GIẢI THÍCH.";
             }
 
             var resJson = await response.Content.ReadFromJsonAsync<GeminiApiResponse>(JsonOpts, cancellationToken);
-            var answer = resJson?.Candidates?.FirstOrDefault()?.Content?.Parts?.FirstOrDefault()?.Text;
+            var answer = ExtractCandidateText(resJson);
 
             return !string.IsNullOrWhiteSpace(answer)
                 ? answer
@@ -403,7 +408,7 @@ public async Task<AIQueryPlan?> GenerateQueryPlanAsync(
             }
         };
 
-        using var response = await _httpClient.PostAsJsonAsync(
+        using var response = await PostWithRetryAsync(
             url,
             payload,
             cancellationToken);
@@ -426,13 +431,7 @@ public async Task<AIQueryPlan?> GenerateQueryPlanAsync(
                 JsonOpts,
                 cancellationToken);
 
-        var rawText = apiResponse?
-            .Candidates?
-            .FirstOrDefault()?
-            .Content?
-            .Parts?
-            .FirstOrDefault()?
-            .Text;
+        var rawText = ExtractCandidateText(apiResponse);
 
         if (string.IsNullOrWhiteSpace(rawText))
         {
@@ -635,6 +634,54 @@ private static string? ExtractJsonObject(string input)
         return new RouterResult("clarify", new List<ToolCall>());
     }
 
+    private async Task<HttpResponseMessage> PostWithRetryAsync(
+        string url,
+        object payload,
+        CancellationToken cancellationToken)
+    {
+        var maxAttempts = Math.Clamp(_settings.MaxRetries, 1, 3);
+        Exception? lastException = null;
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
+            {
+                var response = await _httpClient.PostAsJsonAsync(url, payload, cancellationToken);
+                var status = (int)response.StatusCode;
+
+                // Retry khi Gemini quá tải tạm thời (503 / 429 / 502 / 504)
+                if ((status is 503 or 429 or 502 or 504) && attempt < maxAttempts)
+                {
+                    response.Dispose();
+                    await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken);
+                    continue;
+                }
+
+                return response;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException &&
+                                       !cancellationToken.IsCancellationRequested &&
+                                       attempt < maxAttempts)
+            {
+                lastException = ex;
+                _logger.LogWarning(ex, "Transient Gemini HTTP socket error on attempt {Attempt}/{Max}; retrying...", attempt, maxAttempts);
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken);
+            }
+        }
+
+        throw lastException ?? new HttpRequestException("Gemini request failed after retries.");
+    }
+
+    private static string? ExtractCandidateText(GeminiApiResponse? res)
+    {
+        var parts = res?.Candidates?.FirstOrDefault()?.Content?.Parts;
+        if (parts is null || parts.Count == 0)
+            return null;
+
+        return parts.LastOrDefault(p => p.Thought != true && !string.IsNullOrWhiteSpace(p.Text))?.Text
+               ?? parts.LastOrDefault(p => !string.IsNullOrWhiteSpace(p.Text))?.Text;
+    }
+
     private sealed class GeminiApiResponse
     {
         public List<Candidate>? Candidates { get; set; }
@@ -653,6 +700,7 @@ private static string? ExtractJsonObject(string input)
     private sealed class PartPayload
     {
         public string? Text { get; set; }
+        public bool? Thought { get; set; }
     }
 }
 

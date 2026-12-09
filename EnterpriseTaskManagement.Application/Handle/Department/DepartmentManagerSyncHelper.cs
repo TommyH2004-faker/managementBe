@@ -100,6 +100,36 @@ public static class DepartmentManagerSyncHelper
     }
 
     /// <summary>
+    /// Nhận diện chức vụ cấp Quản lý / Leader đủ điều kiện làm Quản lý dự án (PM) trong phòng ban chủ quản.
+    /// </summary>
+    public static bool IsEligibleProjectManagerPosition(string? positionCode, string? positionName)
+    {
+        if (IsManagerPosition(positionCode, positionName))
+            return true;
+
+        var code = (positionCode ?? string.Empty).Trim().ToUpperInvariant();
+        var name = (positionName ?? string.Empty).Trim().ToLowerInvariant();
+        var combinedLower = $"{code.ToLowerInvariant()} {name}";
+
+        if (combinedLower.Contains("intern") ||
+            combinedLower.Contains("thực tập") ||
+            combinedLower.Contains("assistant") ||
+            combinedLower.Contains("trợ lý"))
+        {
+            return false;
+        }
+
+        return code is "LEADER" or "TEAM_LEAD" or "TECH_LEAD" or "PM" or "PROJECT_MANAGER" ||
+               code.StartsWith("LEAD_", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("leader") ||
+               name.Contains("team lead") ||
+               name.Contains("tech lead") ||
+               name.Contains("trưởng nhóm") ||
+               name.Contains("quản lý dự án") ||
+               name.Contains("project manager");
+    }
+
+    /// <summary>
     /// Nhận diện chức vụ Phó phòng / Deputy Manager.
     /// </summary>
     public static bool IsDeputyManagerPosition(string? positionCode, string? positionName)

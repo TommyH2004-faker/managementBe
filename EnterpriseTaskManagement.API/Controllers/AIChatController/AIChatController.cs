@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.CreateConversation;
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.DeleteConversation;
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.SendMessage;
+using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetAIChatScope;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetConversations;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetMessages;
 using MediatR;
@@ -19,8 +20,20 @@ namespace EnterpriseTaskManagement.API.Controllers.AIChatController;
 public sealed class AIChatController(IMediator mediator) : ApiController
 {
     // ============================================================
-    // CONVERSATIONS
+    // SCOPE & CONVERSATIONS
     // ============================================================
+
+    /// <summary>
+    /// Lấy vai trò và phạm vi dữ liệu được phép tra cứu của tài khoản hiện tại.
+    /// GET /api/v1/ai-chat/scope
+    /// </summary>
+    [HttpGet("scope")]
+    public async Task<IActionResult> GetScope(
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new GetAIChatScopeQuery(), cancellationToken);
+        return HandleResult(result);
+    }
 
     /// <summary>
     /// Tạo hội thoại mới.

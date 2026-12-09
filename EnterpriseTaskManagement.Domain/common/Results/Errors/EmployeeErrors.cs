@@ -6,37 +6,37 @@ namespace EnterpriseTaskManagement.Domain.Common.Results.Errors;
 public static class EmployeeErrors
 {
     public static readonly Error NotFound =
-        new("Employee.NotFound", "Employee was not found.", ErrorType.NotFound);
+        new("Employee.NotFound", "Không tìm thấy hồ sơ nhân viên.", ErrorType.NotFound);
 
     public static readonly Error EmployeeCodeRequired =
-        new("Employee.Code.Required", "Employee code is required.", ErrorType.Validation);
+        new("Employee.Code.Required", "Vui lòng nhập mã nhân viên.", ErrorType.Validation);
 
     public static readonly Error EmployeeCodeAlreadyExists =
-        new("Employee.Code.AlreadyExists", "Employee code already exists.", ErrorType.Conflict);
+        new("Employee.Code.AlreadyExists", "Mã nhân viên này đã tồn tại trong hệ thống.", ErrorType.Conflict);
 
     public static readonly Error EmailAlreadyExists =
-        new("Employee.Email.AlreadyExists", "Employee email already exists.", ErrorType.Conflict);
+        new("Employee.Email.AlreadyExists", "Email nhân viên này đã tồn tại trong hệ thống.", ErrorType.Conflict);
 
     public static readonly Error FullNameRequired =
-        new("Employee.FullName.Required", "Employee full name is required.", ErrorType.Validation);
+        new("Employee.FullName.Required", "Vui lòng nhập họ và tên nhân viên.", ErrorType.Validation);
 
     public static readonly Error DepartmentRequired =
-        new("Employee.Department.Required", "Department is required.", ErrorType.Validation);
+        new("Employee.Department.Required", "Vui lòng chọn phòng ban.", ErrorType.Validation);
 
     public static readonly Error DepartmentNotFound =
-        new("Employee.Department.NotFound", "Department was not found.", ErrorType.NotFound);
+        new("Employee.Department.NotFound", "Không tìm thấy phòng ban đã chọn.", ErrorType.NotFound);
 
     public static readonly Error DepartmentInactive =
-        new("Employee.Department.Inactive", "Department is inactive.", ErrorType.Validation);
+        new("Employee.Department.Inactive", "Phòng ban đã ngừng hoạt động. Vui lòng chọn phòng ban khác.", ErrorType.Validation);
 
     public static readonly Error PositionRequired =
-        new("Employee.Position.Required", "Position is required.", ErrorType.Validation);
+        new("Employee.Position.Required", "Vui lòng chọn chức vụ.", ErrorType.Validation);
 
     public static readonly Error PositionNotFound =
-        new("Employee.Position.NotFound", "Position was not found.", ErrorType.NotFound);
+        new("Employee.Position.NotFound", "Không tìm thấy chức vụ đã chọn.", ErrorType.NotFound);
 
     public static readonly Error PositionInactive =
-        new("Employee.Position.Inactive", "Position is inactive.", ErrorType.Validation);
+        new("Employee.Position.Inactive", "Chức vụ đã ngừng hoạt động. Vui lòng chọn chức vụ khác.", ErrorType.Validation);
 
     public static readonly Error AccountLocked =
         new("Employee.Account.Locked", "Tài khoản gắn với email này đang bị khóa, không thể liên kết hồ sơ nhân sự.", ErrorType.Validation);

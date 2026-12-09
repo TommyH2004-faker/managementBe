@@ -199,10 +199,16 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 .Where(l =>
                     l.TaskId == t.Id &&
                     l.IsActive)
-                .Select(l => new TaskLabelCard
-                {
-                    Id = l.LabelId
-                })
+                .Join(
+                    _db.Labels.Where(lb => !lb.IsDeleted),
+                    l => l.LabelId,
+                    lb => lb.Id,
+                    (l, lb) => new TaskLabelCard
+                    {
+                        Id = lb.Id,
+                        Name = lb.Name,
+                        Color = lb.Color
+                    })
                 .ToList()
         })
         .ToListAsync(cancellationToken);
@@ -470,10 +476,16 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
                 .Where(l =>
                     l.TaskId == t.Id &&
                     l.IsActive)
-                .Select(l => new TaskLabelCard
-                {
-                    Id = l.LabelId
-                })
+                .Join(
+                    _db.Labels.Where(lb => !lb.IsDeleted),
+                    l => l.LabelId,
+                    lb => lb.Id,
+                    (l, lb) => new TaskLabelCard
+                    {
+                        Id = lb.Id,
+                        Name = lb.Name,
+                        Color = lb.Color
+                    })
                 .ToList()
         })
         .ToListAsync(cancellationToken);
@@ -614,10 +626,16 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
             // Labels
             Labels = _db.TaskLabels
                 .Where(l => l.TaskId == t.Id && l.IsActive)
-                .Select(l => new TaskLabelCard
-                {
-                    Id = l.LabelId
-                })
+                .Join(
+                    _db.Labels.Where(lb => !lb.IsDeleted),
+                    l => l.LabelId,
+                    lb => lb.Id,
+                    (l, lb) => new TaskLabelCard
+                    {
+                        Id = lb.Id,
+                        Name = lb.Name,
+                        Color = lb.Color
+                    })
                 .ToList()
         })
         .ToListAsync(cancellationToken);

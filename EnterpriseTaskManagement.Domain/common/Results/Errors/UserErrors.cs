@@ -12,8 +12,9 @@ public static class UserErrors
     public static readonly Error NotFound =
         new(
             "User.NotFound",
-            "User was not found.",
+            "Không tìm thấy tài khoản người dùng.",
             ErrorType.NotFound);
+
     public static readonly Error InvalidCurrentPassword =
         new(
             "User.InvalidCurrentPassword",
@@ -25,54 +26,62 @@ public static class UserErrors
             "User.NewPasswordSameAsCurrent",
             "Mật khẩu mới không được giống mật khẩu hiện tại.",
             ErrorType.Validation);
+
+    public static readonly Error InvalidOrExpiredResetToken =
+        new(
+            "User.ResetToken.InvalidOrExpired",
+            "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
+            ErrorType.Validation);
+
     // =========================================================
     // VALIDATION
     // =========================================================
     public static readonly Error EmailAlreadyVerified =
         new(
             "User.Email.AlreadyVerified",
-            "Email has already been verified.",
+            "Email này đã được xác thực trước đó.",
             ErrorType.Validation);
-    // EmailVerificationExpired
+
     public static readonly Error EmailVerificationExpired =
         new(
             "User.EmailVerification.Expired",
-            "Email verification has expired.",
+            "Liên kết xác thực email đã hết hạn. Vui lòng yêu cầu gửi lại email mới.",
             ErrorType.Validation);
+
     public static readonly Error UsernameRequired =
         new(
             "User.Username.Required",
-            "Username is required.",
+            "Vui lòng nhập tên đăng nhập.",
             ErrorType.Validation);
 
     public static readonly Error UsernameTooLong =
         new(
             "User.Username.TooLong",
-            "Username is too long.",
+            "Tên đăng nhập quá dài.",
             ErrorType.Validation);
 
     public static readonly Error PasswordRequired =
         new(
             "User.Password.Required",
-            "Password is required.",
+            "Vui lòng nhập mật khẩu.",
             ErrorType.Validation);
 
     public static readonly Error PasswordTooShort =
         new(
             "User.Password.TooShort",
-            "Password is too short.",
+            "Mật khẩu quá ngắn.",
             ErrorType.Validation);
 
     public static readonly Error EmailRequired =
         new(
             "User.Email.Required",
-            "Email is required.",
+            "Vui lòng nhập địa chỉ email.",
             ErrorType.Validation);
 
     public static readonly Error InvalidEmail =
         new(
             "User.Email.Invalid",
-            "Email is invalid.",
+            "Địa chỉ email không đúng định dạng.",
             ErrorType.Validation);
 
     // =========================================================
@@ -82,7 +91,7 @@ public static class UserErrors
     public static readonly Error InvalidCredentials =
         new(
             "User.InvalidCredentials",
-            "Invalid username or password.",
+            "Tên đăng nhập hoặc mật khẩu không chính xác.",
             ErrorType.Authentication);
 
     // =========================================================
@@ -92,37 +101,37 @@ public static class UserErrors
     public static readonly Error UserInactive =
         new(
             "User.Inactive",
-            "User account is inactive.",
+            "Tài khoản hiện đang tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.",
             ErrorType.Forbidden);
 
     public static readonly Error UserDeleted =
         new(
             "User.Deleted",
-            "User account was deleted.",
+            "Tài khoản không còn tồn tại trong hệ thống.",
             ErrorType.Authentication);
 
     public static readonly Error EmailUnverified =
         new(
             "User.Email.Unverified",
-            "Email has not been verified.",
+            "Tài khoản chưa xác thực email. Vui lòng kiểm tra hộp thư hoặc yêu cầu gửi lại email xác thực.",
             ErrorType.Forbidden);
 
     public static readonly Error AccountLocked =
         new(
             "User.AccountLocked",
-            "User account is locked.",
+            "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.",
             ErrorType.Forbidden);
 
     public static readonly Error AlreadyLocked =
         new(
             "User.AlreadyLocked",
-            "User account is already locked.",
+            "Tài khoản này đã bị khóa trước đó.",
             ErrorType.Validation);
 
     public static readonly Error AlreadyUnlocked =
         new(
             "User.AlreadyUnlocked",
-            "User account is already unlocked.",
+            "Tài khoản này hiện đang hoạt động bình thường.",
             ErrorType.Validation);
 
     // =========================================================
@@ -132,13 +141,13 @@ public static class UserErrors
     public static readonly Error EmailAlreadyExists =
         new(
             "User.Email.AlreadyExists",
-            "Email already exists.",
+            "Địa chỉ email này đã được sử dụng.",
             ErrorType.Conflict);
 
     public static readonly Error UsernameAlreadyExists =
         new(
             "User.Username.AlreadyExists",
-            "Username already exists.",
+            "Tên đăng nhập này đã tồn tại.",
             ErrorType.Conflict);
 
     // =========================================================
@@ -148,7 +157,7 @@ public static class UserErrors
     public static readonly Error EmailNotConfirmed =
         new(
             "User.Email.NotConfirmed",
-            "Email has not been confirmed.",
+            "Email chưa được xác nhận.",
             ErrorType.Validation);
 
     // =========================================================
@@ -158,12 +167,12 @@ public static class UserErrors
     public static readonly Error RoleAlreadyAssigned =
         new(
             "User.Role.AlreadyAssigned",
-            "Role has already been assigned.",
+            "Người dùng đã được gán vai trò này rồi.",
             ErrorType.Validation);
 
     public static readonly Error RoleNotAssigned =
         new(
             "User.Role.NotAssigned",
-            "Role is not assigned to this user.",
+            "Người dùng chưa được gán vai trò này.",
             ErrorType.Validation);
 }

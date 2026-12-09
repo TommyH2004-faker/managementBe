@@ -7,6 +7,8 @@ using EnterpriseTaskManagement.Application.Features.Auth.Login;
 using EnterpriseTaskManagement.Application.Features.Auth.Logout;
 using EnterpriseTaskManagement.Application.Features.Auth.LogoutAll;
 using EnterpriseTaskManagement.Application.Features.Auth.Refresh;
+using EnterpriseTaskManagement.Application.Features.Auth.ResendVerification;
+using EnterpriseTaskManagement.Application.Features.Auth.ResetPassword;
 using EnterpriseTaskManagement.Application.Features.Auth.VerifyEmail;
 using EnterpriseTaskManagement.Application.Features.Users.Command.CreateUser;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -456,11 +458,33 @@ public sealed class AuthController : ApiController
         return HandleResult(result);
     }
 
+    [HttpPost("resend-verification")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-email")]
+    public async Task<IActionResult> ResendVerification(
+        [FromBody] ResendVerificationCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting("auth-email")]
     public async Task<IActionResult> ForgotPassword(
         [FromBody] ForgotPasswordCommand command,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
+    public async Task<IActionResult> ResetPassword(
+        [FromBody] ResetPasswordCommand command,
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);

@@ -53,10 +53,10 @@ public static class ProjectPolicy
                     actions.Add("start");
                     break;
                 case ProjectStatus.Active:
-                    actions.AddRange(["hold", "complete", "cancel"]);
+                    actions.AddRange(["hold", "planning", "complete", "cancel"]);
                     break;
                 case ProjectStatus.OnHold:
-                    actions.Add("resume");
+                    actions.AddRange(["resume", "planning"]);
                     break;
                 case ProjectStatus.Completed:
                 case ProjectStatus.Cancelled:

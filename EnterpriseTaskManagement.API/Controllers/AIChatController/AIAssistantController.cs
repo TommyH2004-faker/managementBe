@@ -1,5 +1,7 @@
 using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.BreakdownTask;
+using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.DraftProjectTask;
 using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.SummarizeTask;
+using EnterpriseTaskManagement.Application.Features.AIAssistant.DTOs;
 using EnterpriseTaskManagement.Application.Features.AIAssistant.Queries.ForecastProjectRisk;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +9,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
-public sealed record BreakdownTaskApiRequest(bool AutoApply = false);
+public sealed record BreakdownTaskApiRequest(
+    bool AutoApply = false,
+    IReadOnlyList<string>? Items = null);
+
+public sealed record DraftProjectTaskApiRequest(
+    string Prompt,
+    Guid? BoardId = null,
+    AIDraftTaskCurrentStateDto? CurrentDraft = null);
 
 [Authorize]
 [ApiController]
@@ -24,7 +33,7 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
         [FromBody] BreakdownTaskApiRequest? request,
         CancellationToken cancellationToken)
     {
-        var command = new BreakdownTaskCommand(taskId, request?.AutoApply ?? false);
+        var command = new BreakdownTaskCommand(taskId, request?.AutoApply ?? false, request?.Items);
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
@@ -54,6 +63,25 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
     {
         var query = new ForecastProjectRiskQuery(projectId);
         var result = await mediator.Send(query, cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// AI gợi ý và trích xuất thông tin tạo công việc nhanh từ mô tả hội thoại tự nhiên.
+    /// POST /api/v1/ai/projects/{projectId}/draft-task
+    /// </summary>
+    [HttpPost("projects/{projectId:guid}/draft-task")]
+    public async Task<IActionResult> DraftProjectTask(
+        Guid projectId,
+        [FromBody] DraftProjectTaskApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new DraftProjectTaskCommand(
+            projectId,
+            request.BoardId,
+            request.Prompt,
+            request.CurrentDraft);
+        var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
 }

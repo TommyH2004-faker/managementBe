@@ -92,6 +92,16 @@ public sealed class ProjectNotificationEventHandler :
         }
     }
 
+    private static string TranslateProjectStatus(string status) => status switch
+    {
+        "Planning" => "Đang lên kế hoạch",
+        "Active" => "Đang hoạt động",
+        "OnHold" => "Tạm dừng",
+        "Completed" => "Đã hoàn thành",
+        "Cancelled" => "Đã hủy",
+        _ => status
+    };
+
     public async Task Handle(
         ProjectStatusChangedEvent notification,
         CancellationToken cancellationToken)
@@ -103,11 +113,30 @@ public sealed class ProjectNotificationEventHandler :
                 notification.ActorUserId,
                 cancellationToken);
 
+            var isActivatedFromPlanning =
+                string.Equals(notification.FromStatus, "Planning", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(notification.ToStatus, "Active", StringComparison.OrdinalIgnoreCase);
+
+            var isReturnedToPlanning =
+                string.Equals(notification.ToStatus, "Planning", StringComparison.OrdinalIgnoreCase);
+
+            var title = isActivatedFromPlanning
+                ? "Dự án đã được kích hoạt hoạt động"
+                : isReturnedToPlanning
+                    ? "Dự án đã chuyển về Đang lên kế hoạch"
+                    : "Trạng thái dự án đã thay đổi";
+
+            var content = isActivatedFromPlanning
+                ? $"Quản lý dự án đã kích hoạt dự án '{notification.ProjectName}'. Bạn đã có thể bắt đầu thực hiện và kéo chuyển tiến độ các công việc."
+                : isReturnedToPlanning
+                    ? $"Dự án '{notification.ProjectName}' đã được đưa về trạng thái Đang lên kế hoạch. Các công việc hiện có được giữ nguyên; tạm khóa kéo thả sang Đang thực hiện/Chờ duyệt/Hoàn thành cho đến khi dự án được kích hoạt lại."
+                    : $"Dự án '{notification.ProjectName}' đã chuyển từ trạng thái {TranslateProjectStatus(notification.FromStatus)} sang {TranslateProjectStatus(notification.ToStatus)}.";
+
             await _notificationService.SendToUsersAsync(
-                "Trạng thái dự án đã thay đổi",
-                $"Dự án '{notification.ProjectName}' đã chuyển từ {notification.FromStatus} sang {notification.ToStatus}.",
+                title,
+                content,
                 NotificationType.Project,
-                NotificationPriority.Normal,
+                isActivatedFromPlanning ? NotificationPriority.High : NotificationPriority.Normal,
                 notification.ActorUserId,
                 recipients,
                 projectId: notification.ProjectId,

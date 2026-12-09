@@ -215,24 +215,37 @@ public sealed class TaskController(IMediator mediator) : ApiController
     public async Task<IActionResult> ImportTasks(
         Guid projectId,
         IFormFile file,
+        [FromQuery] Guid? boardId,
         CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            return BadRequest(new { isSuccess = false, error = new { code = "File.Empty", description = "Vui lòng chọn tệp CSV / Excel hợp lệ." } });
+        {
+            return HandleResult(
+                Domain.Common.Results.Result.Failure(
+                    new Domain.Common.Results.Error(
+                        "File.Empty",
+                        "Vui lòng chọn tệp CSV hoặc Excel (.xlsx) hợp lệ.",
+                        Domain.Enums.ErrorType.Validation)));
+        }
 
         using var stream = file.OpenReadStream();
-        var command = new BulkImportTasksCommand(projectId, stream);
+        var command = new BulkImportTasksCommand(projectId, stream, file.FileName, boardId);
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result, warnings: result.IsSuccess ? result.Value.Warnings : null);
     }
 
     [HttpGet("projects/{projectId:guid}/tasks/import/template")]
-    [AllowAnonymous]
     public IActionResult DownloadTaskImportTemplate(Guid projectId)
     {
+        var today = DateTime.UtcNow.Date;
+        var s1 = today.AddDays(1).ToString("yyyy-MM-dd");
+        var d1 = today.AddDays(5).ToString("yyyy-MM-dd");
+        var s2 = today.AddDays(2).ToString("yyyy-MM-dd");
+        var d2 = today.AddDays(7).ToString("yyyy-MM-dd");
+
         var csv = "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour\r\n" +
-                  "Thiết kế giao diện người dùng,Mô tả chi tiết công việc,Medium,2026-11-20,2026-11-25,3,8\r\n" +
-                  "Xây dựng API Backend,Viết REST API và validation,High,2026-11-21,2026-11-26,5,16\r\n";
+                  $"Thiết kế giao diện người dùng,Mô tả chi tiết công việc,Medium,{s1},{d1},3,8\r\n" +
+                  $"Xây dựng API Backend,Viết REST API và validation,High,{s2},{d2},5,16\r\n";
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         return File(bytes, "text/csv; charset=utf-8", "Mau_Import_CongViec.csv");
     }

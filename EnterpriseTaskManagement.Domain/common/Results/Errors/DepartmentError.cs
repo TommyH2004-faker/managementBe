@@ -1,32 +1,37 @@
 using EnterpriseTaskManagement.Domain.Enums;
 
 namespace EnterpriseTaskManagement.Domain.Common.Results.Errors;
+
 public static class DepartmentError
 {
     public static readonly Error NotFound =
         new(
             "Department.NotFound",
-            "Department was not found.",
+            "Không tìm thấy phòng ban.",
             ErrorType.NotFound);
+
     public static readonly Error CodeAlreadyExists =
         new(
             "Department.Code.AlreadyExists",
-            "Department code already exists.",
+            "Mã phòng ban đã tồn tại.",
             ErrorType.Conflict);
+
     public static readonly Error NameRequired =
         new(
             "Department.Name.Required",
-            "Department name is required.",
+            "Vui lòng nhập tên phòng ban.",
             ErrorType.Validation);
+
     public static readonly Error NameTooLong =
         new(
             "Department.Name.TooLong",
-            "Department name is too long.",
+            "Tên phòng ban quá dài.",
             ErrorType.Validation);
+
     public static readonly Error NameAlreadyExists =
         new(
             "Department.Name.AlreadyExists",
-            "Department name already exists.",
+            "Tên phòng ban đã tồn tại.",
             ErrorType.Conflict);
 
     public static readonly Error Inactive =

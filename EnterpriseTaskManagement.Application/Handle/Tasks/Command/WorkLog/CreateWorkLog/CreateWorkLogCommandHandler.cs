@@ -27,6 +27,7 @@ public sealed class CreateWorkLogCommandHandler : IRequestHandler<CreateWorkLogC
     private readonly IAuditTrail _audit;
     private readonly IActivityTrail _activity;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IProjectRepository? _projectRepository;
 
     public CreateWorkLogCommandHandler(
         IWorkLogRepository workLogRepository,
@@ -35,7 +36,8 @@ public sealed class CreateWorkLogCommandHandler : IRequestHandler<CreateWorkLogC
         ICurrentUser currentUser,
         IAuditTrail audit,
         IActivityTrail activity,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IProjectRepository? projectRepository = null)
     {
         _workLogRepository = workLogRepository;
         _taskItemRepository = taskItemRepository;
@@ -44,6 +46,7 @@ public sealed class CreateWorkLogCommandHandler : IRequestHandler<CreateWorkLogC
         _audit = audit;
         _activity = activity;
         _unitOfWork = unitOfWork;
+        _projectRepository = projectRepository;
     }
 
     public async Task<Result<Guid>> Handle(CreateWorkLogCommand request, CancellationToken cancellationToken)
@@ -55,6 +58,18 @@ public sealed class CreateWorkLogCommandHandler : IRequestHandler<CreateWorkLogC
         var task = await _taskItemRepository.GetByIdAsync(request.TaskId, cancellationToken);
         if (task is null || task.IsDeleted)
             return Result.Failure<Guid>(CommonErrors.NotFound);
+
+        if (_projectRepository is not null)
+        {
+            var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
+            if (project is not null && project.Status != Domain.Enums.ProjectManagementEnum.ProjectStatus.Active)
+            {
+                return Result.Failure<Guid>(new Error(
+                    "Project.WorkLogRequiresActive",
+                    "Chỉ có thể ghi nhận giờ làm việc khi dự án đang ở trạng thái Đang hoạt động (Active).",
+                    ErrorType.Validation));
+            }
+        }
 
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(task.ProjectId, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)

@@ -36,4 +36,8 @@ public interface INotificationRepository
         Guid? notificationId,
         string? kind,
         CancellationToken cancellationToken);
+
+    Task<bool> ExistsByDeduplicationKeyAsync(
+        string deduplicationKey,
+        CancellationToken cancellationToken = default);
 }

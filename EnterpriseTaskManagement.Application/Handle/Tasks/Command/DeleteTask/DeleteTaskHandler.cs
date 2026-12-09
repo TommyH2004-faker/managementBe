@@ -83,8 +83,7 @@ public sealed class DeleteTaskCommandHandler
         }
 
         bool isAdmin = _currentUser.IsAdmin;
-        bool isManager = project.ManagerId == currentUserId ||
-                         await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
+        bool isManager = await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId, cancellationToken);
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdmin || isManager);
         if (guardResult.IsFailure)

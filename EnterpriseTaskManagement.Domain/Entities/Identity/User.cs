@@ -412,19 +412,11 @@ public sealed class User : AggregateRoot
         PasswordHash = PasswordHash.UpgradeHash(upgradedHash, algorithm);
     }
     /// <summary>
-    /// Hệ thống đặt mật khẩu tạm thời khi người dùng quên mật khẩu.
+    /// Tạo sự kiện yêu cầu đặt lại mật khẩu qua liên kết email (không ghi đè mật khẩu hiện tại).
     /// </summary>
-    public Result ForgotPassword(
-        PasswordCredential temporaryPasswordCredential,
-        string temporaryPassword)
+    public Result RequestPasswordReset(string resetToken)
     {
-        if (temporaryPasswordCredential is null)
-        {
-            return Result.Failure(
-                CommonErrors.Validation);
-        }
-
-        if (string.IsNullOrWhiteSpace(temporaryPassword))
+        if (string.IsNullOrWhiteSpace(resetToken))
         {
             return Result.Failure(
                 CommonErrors.Validation);
@@ -436,15 +428,11 @@ public sealed class User : AggregateRoot
                 UserErrors.UserDeleted);
         }
 
-        PasswordHash = temporaryPasswordCredential;
-
-        LastPasswordChangedAt = DateTime.UtcNow;
-
         AddDomainEvent(
             new ForgotPasswordUserDomainEvent(
                 Id,
                 Email.Value,
-                temporaryPassword));
+                resetToken));
 
         return Result.Success();
     }

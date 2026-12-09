@@ -1,17 +1,22 @@
-
-
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Enums;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAttachmentContentQuery;
+
 public static class AttachmentError
 {
     public static readonly Error NotFound = new(
         "Attachment.NotFound",
-        "Attachment not found.");
+        "Không tìm thấy tệp đính kèm.",
+        ErrorType.NotFound);
+
     public static readonly Error NotBelongToTask = new(
         "Attachment.NotBelongToTask",
-        "Attachment does not belong to the specified task.");
+        "Tệp đính kèm không thuộc công việc đã chọn.",
+        ErrorType.Validation);
+
     public static readonly Error CannotOpenFile = new(
         "Attachment.CannotOpenFile",
-        "Cannot open the attachment file.");
+        "Không thể mở tệp đính kèm.",
+        ErrorType.NotFound);
 }

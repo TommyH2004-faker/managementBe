@@ -79,14 +79,21 @@ public sealed class TaskAttachmentController : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/attachments")]
-    [RequestSizeLimit(20 * 1024 * 1024)]
+    [RequestSizeLimit(25 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
         Guid taskId,
         IFormFile file,
         CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            return BadRequest("File is required.");
+        {
+            return HandleResult(
+                Domain.Common.Results.Result.Failure(
+                    new Domain.Common.Results.Error(
+                        "Attachment.FileRequired",
+                        "Vui lòng chọn tệp tin hợp lệ để tải lên.",
+                        Domain.Enums.ErrorType.Validation)));
+        }
 
         if (!_currentUser.UserId.HasValue)
             return Unauthorized();

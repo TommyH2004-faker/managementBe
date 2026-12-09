@@ -10,6 +10,7 @@ public sealed class TaskDetailResponse
     public Guid ProjectId { get; init; }
     public string ProjectName { get; init; } = string.Empty;
     public string ProjectCode { get; init; } = string.Empty;
+    public string ProjectStatus { get; init; } = string.Empty;
     public DateTime? ProjectStartDate { get; init; }
     public DateTime? ProjectEndDate { get; init; }
     public bool CanAccessProject { get; init; }

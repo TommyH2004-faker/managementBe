@@ -72,10 +72,10 @@ public sealed class KanbanBoard : AggregateRoot
     {
         var defaultColumns = new[]
         {
-            ("Todo", ColumnType.Todo),
-            ("In Progress", ColumnType.InProgress),
-            ("Review", ColumnType.Review),
-            ("Done", ColumnType.Done)
+            ("Cần làm", ColumnType.Todo),
+            ("Đang thực hiện", ColumnType.InProgress),
+            ("Chờ duyệt", ColumnType.Review),
+            ("Hoàn thành", ColumnType.Done)
         };
 
         for (var i = 0; i < defaultColumns.Length; i++)

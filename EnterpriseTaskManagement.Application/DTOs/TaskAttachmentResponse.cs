@@ -8,5 +8,9 @@ public sealed record TaskAttachmentResponse(
     string ContentType,
     long FileSize,
     Guid UploadedBy,
-    DateTime UploadedAt
+    DateTime UploadedAt,
+    string? TaskTitle = null,
+    Guid? ProjectId = null,
+    string? ProjectName = null,
+    string? UploadedByName = null
 );

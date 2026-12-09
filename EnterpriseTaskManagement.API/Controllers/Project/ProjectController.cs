@@ -13,6 +13,7 @@ using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectList
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectProgress;
 using EnterpriseTaskManagement.Application.Features.Projects.Queries.ProjectStatistics;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
+using EnterpriseTaskManagement.Application.Handle.Project.Command.RequestProjectActivation;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetCountProject;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberByProjectId;
 using EnterpriseTaskManagement.Application.Handle.Project.Queries.GetMemberRemovalCheck;
@@ -127,6 +128,18 @@ public sealed class ProjectController(IMediator mediator) : ApiController
         return HandleResult(result);
     }
 
+    /// <summary>POST /api/v1/projects/{projectId}/request-activation — Thành viên gửi thông báo (1 lần duy nhất) đề xuất PM kích hoạt dự án.</summary>
+    [HttpPost("{projectId:guid}/request-activation")]
+    public async Task<IActionResult> RequestActivation(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new RequestProjectActivationCommand(projectId),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
     /// <summary>POST /api/v1/projects/{projectId}/hold — Tạm dừng project.</summary>
     [HttpPost("{projectId:guid}/hold")]
     [Authorize(Policy = PermissionConstants.Project.Close)]
@@ -150,6 +163,20 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     {
         var result = await mediator.Send(
             new ChangeProjectStatusCommand(projectId, "resume"),
+            cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>POST /api/v1/projects/{projectId}/planning — Đưa dự án về trạng thái Đang lên kế hoạch (Planning).</summary>
+    [HttpPost("{projectId:guid}/planning")]
+    [Authorize(Policy = PermissionConstants.Project.Update)]
+    public async Task<IActionResult> ReturnToPlanning(
+        Guid projectId,
+        [FromBody] StatusReasonRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new ChangeProjectStatusCommand(projectId, "planning", request?.Reason),
             cancellationToken);
         return HandleResult(result);
     }

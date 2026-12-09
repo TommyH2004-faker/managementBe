@@ -309,6 +309,16 @@ public sealed class Project : AggregateRoot
         return Result.Success();
     }
 
+    public Result ReturnToPlanning(string? reason = null, Guid? changedBy = null, DateTime? changedAt = null)
+    {
+        if (Status is not (ProjectStatus.Active or ProjectStatus.OnHold))
+            return Result.Failure(ProjectErrors.InvalidProjectStatus);
+
+        ChangeStatus(ProjectStatus.Planning, reason, changedBy, changedAt);
+
+        return Result.Success();
+    }
+
     private void ChangeStatus(
         ProjectStatus status,
         string? reason,

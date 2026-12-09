@@ -22,9 +22,10 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
     public async Task Handle(ForgotPasswordIntegrationEvent notification, CancellationToken cancellationToken)
     {
         var frontendUrl = (_configuration["AppUrls:FrontendBaseUrl"] ?? "http://localhost:5173").TrimEnd('/');
-        var loginLink = WebUtility.HtmlEncode($"{frontendUrl}/login");
+        var resetUrl =
+            $"{frontendUrl}/reset-password?token={Uri.EscapeDataString(notification.ResetToken)}&email={Uri.EscapeDataString(notification.Email)}";
+        var encodedResetLink = WebUtility.HtmlEncode(resetUrl);
         var encodedEmail = WebUtility.HtmlEncode(notification.Email);
-        var encodedPassword = WebUtility.HtmlEncode(notification.TemporaryPassword);
 
         var body = $"""
             <!DOCTYPE html>
@@ -32,7 +33,7 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Khôi phục mật khẩu tài khoản</title>
+                <title>Đặt lại mật khẩu tài khoản</title>
             </head>
             <body style="margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:32px 16px;">
@@ -41,23 +42,22 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,0.06);">
                                 <tr>
                                     <td style="background:#1d4ed8;padding:28px 32px;color:#ffffff;text-align:center;">
-                                        <h1 style="margin:0;font-size:24px;font-weight:700;">Cấp lại mật khẩu tạm thời</h1>
+                                        <h1 style="margin:0;font-size:24px;font-weight:700;">Đặt lại mật khẩu</h1>
                                         <p style="margin:8px 0 0;color:#dbeafe;font-size:14px;">Hệ thống Quản lý Công việc Doanh nghiệp</p>
                                     </td>
                                 </tr>
                                 <tr>
                                     <td style="padding:32px;">
                                         <p style="margin:0 0 14px;font-size:15px;">Xin chào <strong>{encodedEmail}</strong>,</p>
-                                        <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#4b5563;">Hệ thống đã tiếp nhận yêu cầu khôi phục mật khẩu của bạn. Dưới đây là mật khẩu tạm thời mới để đăng nhập:</p>
-                                        <div style="background:#eff6ff;border:1px dashed #60a5fa;border-radius:8px;padding:18px;text-align:center;margin:20px 0;">
-                                            <div style="font-size:13px;color:#6b7280;margin-bottom:6px;">Mật khẩu tạm thời</div>
-                                            <div style="font-size:22px;font-weight:700;font-family:monospace;color:#1d4ed8;letter-spacing:1.5px;">{encodedPassword}</div>
-                                        </div>
+                                        <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#4b5563;">Chúng tôi vừa nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Vui lòng nhấn vào nút bên dưới để tạo mật khẩu mới:</p>
                                         <div style="text-align:center;margin:28px 0;">
-                                            <a href="{loginLink}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:13px 28px;border-radius:8px;">Đăng nhập &amp; Đổi mật khẩu ngay</a>
+                                            <a href="{encodedResetLink}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:13px 28px;border-radius:8px;">Đặt lại mật khẩu mới</a>
                                         </div>
+                                        <p style="margin:0 0 14px;font-size:13px;color:#4b5563;line-height:1.6;">
+                                            Liên kết có hiệu lực trong <strong>30 phút</strong> và chỉ sử dụng được một lần.
+                                        </p>
                                         <p style="margin:0;font-size:13px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:12px 14px;line-height:1.6;">
-                                            <strong>Lưu ý bảo mật:</strong> Vui lòng đổi ngay sang mật khẩu cá nhân sau khi đăng nhập thành công.
+                                            <strong>Lưu ý bảo mật:</strong> Nếu bạn không gửi yêu cầu này, hãy bỏ qua email. Mật khẩu hiện tại của bạn vẫn giữ nguyên an toàn.
                                         </p>
                                     </td>
                                 </tr>
@@ -76,7 +76,7 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
 
         await _emailService.SendEmailAsync(
             notification.Email,
-            "Khôi phục mật khẩu - Mật khẩu tạm thời mới",
+            "Đặt lại mật khẩu tài khoản",
             body,
             cancellationToken);
     }

@@ -4,6 +4,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Common.Settings;
+using EnterpriseTaskManagement.Application.Handle.Project.Command.RequestProjectActivation;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -87,6 +88,8 @@ public sealed class MoveTaskAndApprovalGateTests
         var access = new Mock<IProjectAccessService>();
         access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, actorId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(isMember ? Result.Success() : Result.Failure(new Error("Project.NotMember", "Not member", ErrorType.Forbidden)));
+        access.Setup(a => a.IsProjectManagerAsync(project.Id, actorId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(project.ManagerId == actorId);
 
         var wip = new Mock<IWipLimitChecker>();
         wip.Setup(w => w.EnsureCanAddAsync(targetCol, 1, task.Id, It.IsAny<CancellationToken>()))
@@ -320,5 +323,98 @@ public sealed class MoveTaskAndApprovalGateTests
             managerId, It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { assigneeId })),
             task.Id, null, null, project.Id, board.Id, "TASK_REJECTED", null, true,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PlanningProject_BlocksCrossColumnMove_AllowsTodoReorder()
+    {
+        var managerId = Guid.NewGuid();
+        var employeeId = Guid.NewGuid();
+        var project = Project.Create("P-PLAN", "Planning Proj", "Desc", Guid.NewGuid(), managerId, DateTime.UtcNow, DateTime.UtcNow.AddDays(30), ProjectPriority.Medium).Value!;
+        // Project remains in ProjectStatus.Planning
+        var board = KanbanBoard.Create(project.Id, "Main", "").Value!;
+        var todoCol = KanbanColumn.Create(board.Id, "Todo", ColumnType.Todo, 0).Value!;
+        var inProgCol = KanbanColumn.Create(board.Id, "InProgress", ColumnType.InProgress, 1).Value!;
+        var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, employeeId);
+
+        // 1. Cross-column move Todo -> InProgress must be blocked while Planning
+        var blockedHandler = BuildHandler(project, task, inProgCol, employeeId, isAdmin: false);
+        var blockedRes = await blockedHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(blockedRes.IsFailure);
+        Assert.Equal("Project.PlanningExecutionLocked", blockedRes.Error.Code);
+
+        // 2. Reordering inside Todo column remains allowed while Planning
+        var reorderHandler = BuildHandler(project, task, todoCol, employeeId, isAdmin: false);
+        var reorderRes = await reorderHandler.Handle(new MoveTaskCommand(task.Id, todoCol.Id, 2), CancellationToken.None);
+        Assert.True(reorderRes.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ActiveProject_BlocksSkippingDirectlyFromTodoToReview()
+    {
+        var managerId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, todoCol, _, reviewCol, _) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, assigneeId);
+
+        var handler = BuildHandler(project, task, reviewCol, assigneeId, isAdmin: false);
+        var res = await handler.Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
+
+        Assert.True(res.IsFailure);
+        Assert.Equal("Task.CannotSkipInProgress", res.Error.Code);
+    }
+
+    [Fact]
+    public async Task RequestProjectActivation_EnforcesOneTimeAntiSpamNotification()
+    {
+        var managerId = Guid.NewGuid();
+        var employeeId = Guid.NewGuid();
+        var project = Project.Create("P-REQ", "Req Proj", "Desc", Guid.NewGuid(), managerId, DateTime.UtcNow, DateTime.UtcNow.AddDays(30), ProjectPriority.Medium).Value!;
+
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, employeeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
+        var alreadySent = false;
+        var notifRepo = new Mock<INotificationRepository>();
+        notifRepo.Setup(r => r.ExistsByDeduplicationKeyAsync(
+                It.Is<string>(k => k.StartsWith($"project-activate-req:{project.Id}")),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => alreadySent);
+
+        var notifService = new Mock<INotificationService>();
+        notifService.Setup(s => s.SendToEmployeesAsync(
+                It.IsAny<string>(), It.IsAny<string>(), NotificationType.Project, NotificationPriority.High,
+                employeeId, It.IsAny<IEnumerable<Guid>>(), null, null, null, project.Id, null,
+                "PROJECT_ACTIVATION_REQUESTED",
+                It.Is<string>(k => k.StartsWith($"project-activate-req:{project.Id}")),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback(() => alreadySent = true)
+            .Returns(Task.CompletedTask);
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(employeeId);
+
+        var handler = new RequestProjectActivationCommandHandler(
+            projRepo.Object,
+            access.Object,
+            notifRepo.Object,
+            notifService.Object,
+            new Mock<IDepartmentRepository>().Object,
+            new Mock<IActivityTrail>().Object,
+            new Mock<IUnitOfWork>().Object,
+            currentUser.Object);
+
+        // First call succeeds and sends notification
+        var first = await handler.Handle(new RequestProjectActivationCommand(project.Id), CancellationToken.None);
+        Assert.True(first.IsSuccess);
+
+        // Second call is rejected with 409 anti-spam error
+        var second = await handler.Handle(new RequestProjectActivationCommand(project.Id), CancellationToken.None);
+        Assert.True(second.IsFailure);
+        Assert.Equal("Project.ActivationAlreadyRequested", second.Error.Code);
     }
 }

@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
 using EnterpriseTaskManagement.Application.Handle.Department;
@@ -8,6 +9,7 @@ using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
@@ -27,6 +29,7 @@ public sealed class CreateProjectCommandHandler
     private readonly IPublisher _publisher;
     private readonly IDepartmentMemberRepository? _departmentMemberRepository;
     private readonly IEmployeeProfileRepository? _employeeProfileRepository;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public CreateProjectCommandHandler(
         IProjectRepository projectRepository,
@@ -38,7 +41,8 @@ public sealed class CreateProjectCommandHandler
         ICurrentUser currentUser,
         IPublisher publisher,
         IDepartmentMemberRepository? departmentMemberRepository = null,
-        IEmployeeProfileRepository? employeeProfileRepository = null)
+        IEmployeeProfileRepository? employeeProfileRepository = null,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _departmentRepository = departmentRepository;
@@ -50,6 +54,7 @@ public sealed class CreateProjectCommandHandler
         _publisher = publisher;
         _departmentMemberRepository = departmentMemberRepository;
         _employeeProfileRepository = employeeProfileRepository;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result<ProjectDetail>> Handle(
@@ -68,6 +73,41 @@ public sealed class CreateProjectCommandHandler
         if (!department.IsActive)
         {
             return Result.Failure<ProjectDetail>(DepartmentError.Inactive);
+        }
+
+        // Mục 1.1: Manager chỉ được tạo dự án cho phòng ban mình quản lý; Admin được chọn phòng ban bất kỳ
+        if (_projectAccessService is not null &&
+            !_currentUser.IsAdmin &&
+            _currentUser.UserId is Guid creatorUserId &&
+            creatorUserId != Guid.Empty)
+        {
+            var canCreateInDepartment = await _projectAccessService.IsEligibleProjectManagerAsync(
+                creatorUserId,
+                request.DepartmentId,
+                cancellationToken);
+            if (!canCreateInDepartment)
+            {
+                return Result.Failure<ProjectDetail>(new Error(
+                    "Project.CreateDepartmentForbidden",
+                    "Bạn chỉ có thể tạo dự án cho phòng ban chủ quản mà bạn đang quản lý.",
+                    ErrorType.Forbidden));
+            }
+        }
+
+        // R1 + R2: Mọi người tạo (kể cả Admin) đều phải chọn PM thỏa IsEligibleProjectManager(managerId, departmentId)
+        if (_projectAccessService is not null)
+        {
+            var isEligibleManager = await _projectAccessService.IsEligibleProjectManagerAsync(
+                request.ManagerId,
+                request.DepartmentId,
+                cancellationToken);
+            if (!isEligibleManager)
+            {
+                return Result.Failure<ProjectDetail>(new Error(
+                    "Project.InvalidManager",
+                    "Quản lý dự án không hợp lệ. Quản lý dự án phải có tài khoản đang hoạt động, thuộc đúng phòng ban chủ quản và là Trưởng phòng hoặc có chức vụ cấp Quản lý/Leader trong phòng ban đó.",
+                    ErrorType.Validation));
+            }
         }
 
         if (await _projectRepository.ExistsByCodeAsync(request.Code, cancellationToken))
@@ -129,9 +169,26 @@ public sealed class CreateProjectCommandHandler
             }
         }
 
-        // 3. Gộp danh sách thành viên bắt buộc + thành viên được chọn thêm
+        // 3. Lọc thành viên hợp lệ (active + có userId), loại trùng, và gán mặc định vai trò Member (R4)
+        var sanitizedRequestedMembers = new List<Guid>();
+        foreach (var rawMemberId in (request.MemberIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct())
+        {
+            if (_employeeProfileRepository is not null)
+            {
+                var emp = await _employeeProfileRepository.GetByUserIdAsync(rawMemberId, cancellationToken)
+                    ?? await _employeeProfileRepository.GetByIdAsync(rawMemberId, cancellationToken);
+                if (emp is null || !emp.IsActive || emp.UserId == Guid.Empty)
+                    continue;
+                sanitizedRequestedMembers.Add(emp.UserId);
+            }
+            else
+            {
+                sanitizedRequestedMembers.Add(rawMemberId);
+            }
+        }
+
         var allAdditionalUserIds = mandatoryMemberIds
-            .Concat(request.MemberIds ?? Array.Empty<Guid>())
+            .Concat(sanitizedRequestedMembers)
             .Where(id => id != Guid.Empty && id != request.ManagerId)
             .Distinct()
             .ToList();
@@ -149,8 +206,8 @@ public sealed class CreateProjectCommandHandler
 
         var boardResult = KanbanBoard.Create(
             project.Id,
-            "Main Board",
-            "Bảng Kanban mặc định của dự án.");
+            "Bảng công việc chính",
+            "Bảng công việc mặc định của dự án.");
 
         if (boardResult.IsFailure)
             return Result.Failure<ProjectDetail>(boardResult.Error);

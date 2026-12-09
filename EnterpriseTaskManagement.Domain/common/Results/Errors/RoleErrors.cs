@@ -8,55 +8,62 @@ public static class RoleErrors
     public static readonly Error NotFound =
         new(
             "Role.NotFound",
-            "Role was not found.", ErrorType.NotFound);
+            "Không tìm thấy vai trò.", ErrorType.NotFound);
+
     public static readonly Error DescriptionRequired =
         new(
             "Role.Description.Required",
-            "Role description is required.", ErrorType.Validation);
+            "Vui lòng nhập mô tả vai trò.", ErrorType.Validation);
+
     public static readonly Error InvalidPriority =
         new(
             "Role.Priority.Invalid",
-            "Role priority is invalid.", ErrorType.Validation);
+            "Độ ưu tiên của vai trò không hợp lệ.", ErrorType.Validation);
+
     public static readonly Error PriorityRequired =
         new(
             "Role.Priority.Required",
-            "Role priority is required.", ErrorType.Validation);
+            "Vui lòng nhập độ ưu tiên của vai trò.", ErrorType.Validation);
+
     public static readonly Error CodeRequired =
         new(
             "Role.Code.Required",
-            "Role code is required.", ErrorType.Validation);
+            "Vui lòng nhập mã vai trò.", ErrorType.Validation);
+
     public static readonly Error NameAlreadyExists =
         new(
             "Role.Name.AlreadyExists",
-            "Role name already exists.", ErrorType.Conflict);
+            "Tên vai trò này đã tồn tại.", ErrorType.Conflict);
+
     public static readonly Error CodeAlreadyExists =
         new(
             "Role.Code.AlreadyExists",
-            "Role code already exists.", ErrorType.Conflict);
+            "Mã vai trò này đã tồn tại.", ErrorType.Conflict);
+
     public static readonly Error DisplayNameRequired =
         new(
             "Role.DisplayName.Required",
-            "Role display name is required.", ErrorType.Validation);
+            "Vui lòng nhập tên hiển thị của vai trò.", ErrorType.Validation);
 
     public static readonly Error AlreadyExists =
         new(
             "Role.AlreadyExists",
-            "Role already exists.", ErrorType.Conflict);
+            "Vai trò này đã tồn tại.", ErrorType.Conflict);
 
     public static readonly Error AlreadyActivated =
         new(
             "Role.AlreadyActivated",
-            "Role is already activated.", ErrorType.Conflict);
+            "Vai trò này đang được kích hoạt.", ErrorType.Conflict);
 
     public static readonly Error AlreadyDeactivated =
         new(
             "Role.AlreadyDeactivated",
-            "Role is already deactivated.", ErrorType.Conflict);
+            "Vai trò này đã bị vô hiệu hóa trước đó.", ErrorType.Conflict);
 
     public static readonly Error CannotDeactivateSystemRole =
         new(
             "Role.System.Deactivate",
-            "System role cannot be deactivated.", ErrorType.Forbidden);
+            "Không thể vô hiệu hóa vai trò mặc định của hệ thống.", ErrorType.Forbidden);
 
     public static readonly Error CannotModifySystemRole =
         new(
@@ -86,14 +93,15 @@ public static class RoleErrors
     public static readonly Error PermissionAlreadyAssigned =
         new(
             "Role.Permission.AlreadyAssigned",
-            "Permission has already been assigned.", ErrorType.Conflict);
+            "Quyền này đã được gán cho vai trò.", ErrorType.Conflict);
 
     public static readonly Error PermissionNotAssigned =
         new(
             "Role.Permission.NotAssigned",
-            "Permission is not assigned to this role.", ErrorType.NotFound);
+            "Quyền này chưa được gán cho vai trò.", ErrorType.NotFound);
+
     public static readonly Error CannotRenameSystemRole =
         new(
             "Role.System.Rename",
-            "System role cannot be renamed.", ErrorType.Forbidden);
+            "Không thể đổi tên vai trò mặc định của hệ thống.", ErrorType.Forbidden);
 }

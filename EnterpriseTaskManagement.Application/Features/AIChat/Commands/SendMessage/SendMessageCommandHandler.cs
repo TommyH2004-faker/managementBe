@@ -105,7 +105,7 @@ public sealed class SendMessageCommandHandler
                 CommonErrors.Forbidden);
         }
 
-        // 3. Lưu tin nhắn người dùng.
+        // 3. Khởi tạo & validate tin nhắn người dùng (chỉ lưu DB cùng lúc với câu trả lời để tránh trùng tin nhắn khi bấm Gửi lại nếu AI lỗi).
         var userMsgResult = AIChatMessage.Create(
             conversation.Id,
             role: "user",
@@ -118,15 +118,6 @@ public sealed class SendMessageCommandHandler
         }
 
         var userMsg = userMsgResult.Value!;
-
-        await _conversationRepository.AddMessageAsync(
-            userMsg,
-            cancellationToken);
-
-        await _conversationRepository.SaveChangesAsync(
-            cancellationToken);
-
-        Lap("SaveUserMessage");
 
         // 4. Lấy lịch sử hội thoại.
         var recentHistory = await _conversationRepository.GetMessagesAsync(
@@ -146,54 +137,49 @@ public sealed class SendMessageCommandHandler
         List<ChatSourceDto>? responseSources = null;
         string? toolUsedJson = null;
 
-        // 5. Gemini phân tích câu hỏi thành Query Plan.
-        var planResult = await _queryPlanGenerator.GenerateAsync(
-            request.Message,
-            geminiHistory,
-            cancellationToken);
-
-        var plan = planResult.Plan;
-        var route = plan.Route?.Trim().ToLowerInvariant() ?? "clarify";
-
-        _logger.LogInformation(
-            "AI Query Plan generated. UserId: {UserId}, Route: {Route}, Entity: {Entity}, IsValid: {IsValid}",
-            currentUserId,
-            route,
-            plan.Entity,
-            planResult.IsValid);
-
-        Lap("GeneratePlan (Gemini)");
-
-        // 6. Xử lý câu hỏi ngoài phạm vi hoặc câu hỏi chung về hệ thống
-        if (route == "out_of_scope")
+        try
         {
-            answerType = route;
-            var systemPrompt = _promptBuilder.BuildSystemPrompt(
-                "Người dùng đặt câu hỏi không liên quan đến công việc hoặc hệ thống. Hãy nhắc nhở lịch sự và ngắn gọn rằng bạn là Trợ lý AI của EnterpriseTaskManagement và sẵn sàng hỗ trợ các câu hỏi liên quan đến dự án, công việc, phòng ban.");
-
-            answer = await _geminiChatService.GenerateAnswerAsync(
-                systemPrompt,
-                string.Empty,
-                geminiHistory,
+            // 5. Gemini phân tích câu hỏi thành Query Plan.
+            var planResult = await _queryPlanGenerator.GenerateAsync(
                 request.Message,
-                cancellationToken);
-        }
-        // 7. Xử lý câu hỏi chung về hệ thống / chào hỏi / chưa xác định được query dữ liệu có cấu trúc
-        else if (route == "clarify" || !planResult.IsValid)
-        {
-            answerType = "general";
-            var systemPrompt = _promptBuilder.BuildSystemPrompt(
-                "Người dùng đặt câu hỏi chung, chào hỏi hoặc hỏi về tính năng/cách sử dụng của hệ thống EnterpriseTaskManagement. Hãy trả lời hoặc hướng dẫn tận tình, rõ ràng bằng tiếng Việt dựa trên kiến thức hệ thống được cung cấp.");
-
-            answer = await _geminiChatService.GenerateAnswerAsync(
-                systemPrompt,
-                string.Empty,
                 geminiHistory,
-                request.Message,
                 cancellationToken);
-        }
-        else
-        {
+
+            var plan = planResult.Plan;
+            var route = plan.Route?.Trim().ToLowerInvariant() ?? "clarify";
+
+            _logger.LogInformation(
+                "AI Query Plan generated. UserId: {UserId}, Route: {Route}, Entity: {Entity}, IsValid: {IsValid}",
+                currentUserId,
+                route,
+                plan.Entity,
+                planResult.IsValid);
+
+            Lap("GeneratePlan (Gemini)");
+
+            // 6. Xử lý câu hỏi ngoài phạm vi nghiệp vụ (không tốn thêm 1 lần gọi Gemini)
+            if (route == "out_of_scope")
+            {
+                answerType = "out_of_scope";
+                answer =
+                    "Câu hỏi này nằm ngoài phạm vi hỗ trợ nghiệp vụ của **Trợ lý AI Doanh nghiệp**. Mình chỉ hỗ trợ tra cứu công việc, tiến độ dự án, thông tin phòng ban và hướng dẫn sử dụng hệ thống theo đúng phân quyền tài khoản của bạn.";
+            }
+            // 7. Xử lý câu hỏi chung về hệ thống / chào hỏi / chưa xác định được query dữ liệu có cấu trúc
+            else if (route == "clarify" || !planResult.IsValid)
+            {
+                answerType = "general";
+                var systemPrompt = _promptBuilder.BuildSystemPrompt(
+                    "Người dùng đặt câu hỏi chung, chào hỏi hoặc hỏi về tính năng/cách sử dụng của hệ thống EnterpriseTaskManagement. Hãy trả lời hoặc hướng dẫn tận tình, rõ ràng bằng tiếng Việt dựa trên kiến thức hệ thống được cung cấp.");
+
+                answer = await _geminiChatService.GenerateAnswerAsync(
+                    systemPrompt,
+                    string.Empty,
+                    geminiHistory,
+                    request.Message,
+                    cancellationToken);
+            }
+            else
+            {
             answerType = route;
 
             // 8. Lấy Data Scope từ Backend.
@@ -395,11 +381,19 @@ public sealed class SendMessageCommandHandler
                     ? sources
                     : null;
 
-            // 13. Sinh câu trả lời.
+            // 13. Sinh câu trả lời (phân biệt rõ vượt phạm vi quyền hạn với không có dữ liệu).
             if (string.IsNullOrWhiteSpace(contextText))
             {
-                answer =
-                    "Hiện tại không tìm thấy dữ liệu liên quan trong hệ thống để trả lời câu hỏi của bạn.";
+                if (!dataScope.IsAdmin && IsLikelyBeyondScope(request.Message, plan.Entity, dataScope))
+                {
+                    answerType = "restricted";
+                    answer = BuildScopeRestrictedMessage(dataScope);
+                }
+                else
+                {
+                    answer =
+                        "Hiện tại không tìm thấy dữ liệu phù hợp với câu hỏi của bạn trong phạm vi dự án và công việc bạn đang tham gia.";
+                }
             }
             else
             {
@@ -415,9 +409,26 @@ public sealed class SendMessageCommandHandler
 
                 Lap("GenerateAnswer (Gemini)");
             }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "AI Chat generation failed for UserId {UserId}", currentUserId);
+            return Result.Failure<SendMessageResponse>(new Domain.Common.Results.Error(
+                "AIChat.ServiceUnavailable",
+                "Dịch vụ Trợ lý AI tạm thời bận hoặc quá tải. Vui lòng thử gửi lại sau ít giây.",
+                Domain.Enums.ErrorType.Failure));
         }
 
-        // 14. Lưu tin nhắn AI.
+        // 14. Lưu đồng thời tin nhắn người dùng và tin nhắn AI.
+        await _conversationRepository.AddMessageAsync(
+            userMsg,
+            cancellationToken);
+
         var sourcesJson =
             responseSources is { Count: > 0 }
                 ? JsonSerializer.Serialize(responseSources)
@@ -463,5 +474,58 @@ public sealed class SendMessageCommandHandler
                 answerType,
                 responseSources,
                 assistantMsg.CreatedAt));
+    }
+
+    private static bool IsLikelyBeyondScope(
+        string message,
+        string? targetEntity,
+        AIDataScope scope)
+    {
+        var lower = message.ToLowerInvariant();
+        if (lower.Contains("toàn công ty") ||
+            lower.Contains("toàn hệ thống") ||
+            lower.Contains("toàn doanh nghiệp") ||
+            lower.Contains("tất cả phòng ban") ||
+            lower.Contains("phòng ban khác") ||
+            lower.Contains("nhật ký kiểm toán") ||
+            lower.Contains("audit log"))
+        {
+            return true;
+        }
+
+        if (!scope.IsDepartmentManager && !scope.IsProjectManager)
+        {
+            if (lower.Contains("tôi quản lý") ||
+                lower.Contains("tất cả nhân viên") ||
+                lower.Contains("toàn bộ nhân sự") ||
+                string.Equals(targetEntity, "department", StringComparison.OrdinalIgnoreCase) && scope.AllowedDepartmentIds.Count == 0)
+            {
+                return true;
+            }
+        }
+
+        if (scope.AllowedProjectIds.Count == 0 &&
+            (string.Equals(targetEntity, "project", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(targetEntity, "task", StringComparison.OrdinalIgnoreCase)))
+        {
+            return !lower.Contains("của tôi");
+        }
+
+        return false;
+    }
+
+    private static string BuildScopeRestrictedMessage(AIDataScope scope)
+    {
+        if (scope.IsDepartmentManager)
+        {
+            return "Câu hỏi này vượt ngoài phạm vi dữ liệu được phân quyền cho tài khoản **Trưởng phòng** của bạn. Bạn chỉ có thể tra cứu các dự án, công việc và nhân sự trực thuộc phòng ban mình quản lý hoặc các dự án bạn trực tiếp tham gia.";
+        }
+
+        if (scope.IsProjectManager)
+        {
+            return "Câu hỏi này vượt ngoài phạm vi dữ liệu được phân quyền cho vai trò **Quản lý dự án** của bạn. Bạn có thể tra cứu tiến độ, thành viên và công việc trong các dự án bạn đang quản lý hoặc tham gia, cũng như công việc cá nhân của mình.";
+        }
+
+        return "Câu hỏi này vượt ngoài phạm vi phân quyền của tài khoản **Nhân viên**. Để đảm bảo bảo mật dữ liệu doanh nghiệp, bạn chỉ có thể tra cứu **công việc cá nhân được giao**, thông tin trong **các dự án bạn đang là thành viên tham gia**, và hướng dẫn sử dụng hệ thống.";
     }
 }

@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Application.Storages;
@@ -8,6 +9,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
+using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Command.CreateAttachment;
 public sealed class CreateAttachmentHandler
@@ -19,6 +21,9 @@ public sealed class CreateAttachmentHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ITaskItemRepository _taskRepository;
     private readonly IPublisher? _publisher;
+    private readonly IProjectRepository? _projectRepository;
+    private readonly IProjectAccessService? _projectAccessService;
+    private readonly ICurrentUser? _currentUser;
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv",
@@ -40,7 +45,10 @@ public sealed class CreateAttachmentHandler
         IFileStorageService fileStorage,
         IUnitOfWork unitOfWork,
         ITaskItemRepository taskRepository,
-        IPublisher? publisher = null)
+        IPublisher? publisher = null,
+        IProjectRepository? projectRepository = null,
+        IProjectAccessService? projectAccessService = null,
+        ICurrentUser? currentUser = null)
     {
         _repository = repository;
         _activity = activity;   
@@ -48,6 +56,9 @@ public sealed class CreateAttachmentHandler
         _unitOfWork = unitOfWork;
         _taskRepository = taskRepository;
         _publisher = publisher;
+        _projectRepository = projectRepository;
+        _projectAccessService = projectAccessService;
+        _currentUser = currentUser;
     }
     
     public async Task<Result<Guid>> Handle(
@@ -72,6 +83,44 @@ public sealed class CreateAttachmentHandler
         if (task is null || task.IsDeleted)
         {
             return Result.Failure<Guid>(CommonErrors.NotFound);
+        }
+
+        var actorUserId = _currentUser?.UserId ?? request.UploadedBy;
+        if (_projectAccessService is not null)
+        {
+            var accessResult = await _projectAccessService.EnsureMemberOrManagerAsync(
+                task.ProjectId,
+                actorUserId,
+                cancellationToken);
+
+            if (accessResult.IsFailure)
+            {
+                return Result.Failure<Guid>(accessResult.Error);
+            }
+        }
+
+        if (_projectRepository is not null)
+        {
+            var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
+            if (project is null || project.IsDeleted)
+            {
+                return Result.Failure<Guid>(CommonErrors.NotFound);
+            }
+
+            var isAdminOrManager =
+                (_currentUser?.IsAdmin ?? false) ||
+                (_projectAccessService is not null &&
+                 await _projectAccessService.IsProjectManagerAsync(task.ProjectId, actorUserId, cancellationToken));
+
+            var guardResult = ProjectGuard.EnsureAllowed(
+                project,
+                ProjectOperation.ModifyTask,
+                isAdminOrManager);
+
+            if (guardResult.IsFailure)
+            {
+                return Result.Failure<Guid>(guardResult.Error);
+            }
         }
 
         var currentStorage = await _repository.GetTotalStorageByProjectIdAsync(task.ProjectId, cancellationToken);

@@ -7,30 +7,30 @@ public static class CommonErrors
     public static readonly Error NotFound =
         new(
             "Common.NotFound",
-            "The requested resource was not found.",
+            "Không tìm thấy dữ liệu yêu cầu.",
             ErrorType.NotFound);
 
     public static readonly Error Unauthorized =
         new(
             "Common.Unauthorized",
-            "Unauthorized.",
+            "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
             ErrorType.Unauthorized);
 
     public static readonly Error Forbidden =
         new(
             "Common.Forbidden",
-            "Access denied.",
+            "Bạn không có quyền thực hiện thao tác này.",
             ErrorType.Forbidden);
 
     public static readonly Error Validation =
         new(
             "Common.Validation",
-            "Validation failed.",
+            "Dữ liệu nhập vào chưa hợp lệ. Vui lòng kiểm tra lại.",
             ErrorType.Validation);
 
     public static readonly Error InternalServerError =
         new(
             "Common.InternalServerError",
-            "An internal server error occurred.",
+            "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",
             ErrorType.Failure);
 }

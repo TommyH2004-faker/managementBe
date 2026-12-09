@@ -17,7 +17,8 @@ namespace EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.Bre
 
 public sealed record BreakdownTaskCommand(
     Guid TaskId,
-    bool AutoApply = false) : IRequest<Result<TaskBreakdownDto>>;
+    bool AutoApply = false,
+    IReadOnlyList<string>? Items = null) : IRequest<Result<TaskBreakdownDto>>;
 
 public sealed class BreakdownTaskCommandHandler : IRequestHandler<BreakdownTaskCommand, Result<TaskBreakdownDto>>
 {
@@ -74,51 +75,69 @@ public sealed class BreakdownTaskCommandHandler : IRequestHandler<BreakdownTaskC
 
         var items = new List<string>();
 
-        try
+        if (request.AutoApply && request.Items is { Count: > 0 })
         {
-            var systemPrompt = @"Bạn là trợ lý AI chuyên nghiệp về quản lý công việc và phát triển phần mềm (Agile/Scrum).
+            foreach (var rawItem in request.Items)
+            {
+                var trimmed = rawItem?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed))
+                {
+                    items.Add(trimmed);
+                }
+            }
+        }
+        else
+        {
+            try
+            {
+                var systemPrompt = @"Bạn là trợ lý AI chuyên nghiệp về quản lý công việc cho mọi phòng ban doanh nghiệp.
 Nhiệm vụ: Phân tích tiêu đề và mô tả công việc, sau đó phân rã thành từ 3 đến 6 đầu việc con (checklist) cụ thể, có thể thực hiện được, viết bằng tiếng Việt.
 Yêu cầu bắt buộc:
 - Mỗi đầu việc là 1 dòng, bắt đầu bằng dấu gạch ngang (-) hoặc số thứ tự.
 - Ngắn gọn, súc tích, rõ nghĩa hành động.
 - Không thêm lời mở đầu hay kết thúc.";
 
-            var userContent = $"Tiêu đề công việc: {task.Title}\nMô tả: {task.Description ?? "Không có mô tả chi tiết."}";
+                var userContent = $"Tiêu đề công việc: {task.Title}\nMô tả: {task.Description ?? "Không có mô tả chi tiết."}";
 
-            var aiResponse = await _geminiChatService.GenerateAnswerAsync(
-                systemPrompt,
-                contextBlock: string.Empty,
-                history: new List<GeminiMessage>(),
-                userMessage: userContent,
-                cancellationToken: cancellationToken);
+                var aiResponse = await _geminiChatService.GenerateAnswerAsync(
+                    systemPrompt,
+                    contextBlock: string.Empty,
+                    history: new List<GeminiMessage>(),
+                    userMessage: userContent,
+                    cancellationToken: cancellationToken);
 
-            if (!string.IsNullOrWhiteSpace(aiResponse))
-            {
-                var lines = aiResponse.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var line in lines)
+                if (!string.IsNullOrWhiteSpace(aiResponse) &&
+                    !aiResponse.StartsWith("Đã xảy ra lỗi khi trao đổi với dịch vụ AI", StringComparison.OrdinalIgnoreCase) &&
+                    !aiResponse.StartsWith("Hệ thống gặp sự cố khi xử lý", StringComparison.OrdinalIgnoreCase) &&
+                    !aiResponse.StartsWith("Không nhận được phản hồi từ mô hình AI", StringComparison.OrdinalIgnoreCase) &&
+                    !aiResponse.StartsWith("Trợ lý AI đã ghi nhận câu hỏi", StringComparison.OrdinalIgnoreCase))
                 {
-                    var clean = Regex.Replace(line.Trim(), @"^[-*•\d+.\s]+", "").Trim();
-                    if (!string.IsNullOrWhiteSpace(clean) && clean.Length > 2)
+                    var lines = aiResponse.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var line in lines)
                     {
-                        items.Add(clean);
+                        var clean = Regex.Replace(line.Trim(), @"^[-*•\d+.\s]+", "").Trim();
+                        if (!string.IsNullOrWhiteSpace(clean) && clean.Length > 2)
+                        {
+                            items.Add(clean);
+                        }
                     }
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Gemini call failed for BreakdownTask, falling back to heuristic checklist.");
-        }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Gemini call failed for BreakdownTask, falling back to heuristic checklist.");
+            }
 
-        if (items.Count == 0)
-        {
-            // Heuristic fallback
-            var baseTitle = task.Title.Trim();
-            items.Add($"Nghiên cứu & làm rõ yêu cầu cho: {baseTitle}");
-            items.Add($"Thiết kế giải pháp & chuẩn bị môi trường cho {baseTitle}");
-            items.Add($"Triển khai lập trình & xử lý logic chính");
-            items.Add($"Kiểm thử, nghiệm thu và khắc phục lỗi phát sinh");
-            items.Add($"Đóng gói, cập nhật tài liệu và bàn giao hoàn tất");
+            if (items.Count == 0)
+            {
+                // Heuristic fallback
+                var baseTitle = task.Title.Trim();
+                items.Add($"Nghiên cứu & làm rõ yêu cầu cho: {baseTitle}");
+                items.Add($"Chuẩn bị phương án & thông tin cần thiết cho: {baseTitle}");
+                items.Add("Triển khai thực hiện các nội dung chính");
+                items.Add("Kiểm tra, rà soát và xử lý điểm còn thiếu");
+                items.Add("Hoàn thiện kết quả và bàn giao nghiệm thu");
+            }
         }
 
         Guid? targetChecklistId = null;

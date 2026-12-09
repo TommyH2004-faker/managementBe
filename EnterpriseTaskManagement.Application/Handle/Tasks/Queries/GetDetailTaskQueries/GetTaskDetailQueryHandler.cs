@@ -144,6 +144,7 @@ public sealed class GetTaskDetailQueryHandler
             ProjectId = task.ProjectId,
             ProjectName = project?.Name ?? string.Empty,
             ProjectCode = project?.Code ?? string.Empty,
+            ProjectStatus = project?.Status.ToString() ?? string.Empty,
             ProjectStartDate = project?.StartDate,
             ProjectEndDate = project?.EndDate,
             CanAccessProject = canAccessProject,

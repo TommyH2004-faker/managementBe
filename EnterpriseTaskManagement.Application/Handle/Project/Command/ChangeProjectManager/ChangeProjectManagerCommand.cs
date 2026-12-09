@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -29,6 +30,7 @@ public sealed class ChangeProjectManagerCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public ChangeProjectManagerCommandHandler(
         IProjectRepository projectRepository,
@@ -38,7 +40,8 @@ public sealed class ChangeProjectManagerCommandHandler
         IActivityTrail activity,
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
-        IPublisher publisher)
+        IPublisher publisher,
+        IProjectAccessService? projectAccessService = null)
     {
         _projectRepository = projectRepository;
         _userRepository = userRepository;
@@ -48,6 +51,7 @@ public sealed class ChangeProjectManagerCommandHandler
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -87,6 +91,22 @@ public sealed class ChangeProjectManagerCommandHandler
         var targetUser = await _userRepository.GetByIdAsync(resolvedNewManagerUserId, cancellationToken);
         if (targetUser is null)
             return Result.Failure(ProjectErrors.ProjectMemberUserNotFound);
+
+        // R1 + R2: PM mới bắt buộc phải hợp lệ theo IsEligibleProjectManagerAsync của đúng phòng ban chủ quản
+        if (_projectAccessService is not null)
+        {
+            var isEligible = await _projectAccessService.IsEligibleProjectManagerAsync(
+                resolvedNewManagerUserId,
+                project.DepartmentId,
+                cancellationToken);
+            if (!isEligible)
+            {
+                return Result.Failure(new Error(
+                    "Project.InvalidManager",
+                    "Quản lý dự án mới không hợp lệ. Người được chọn phải đang hoạt động, thuộc đúng phòng ban chủ quản và là Trưởng phòng hoặc có chức vụ cấp Quản lý/Leader trong phòng ban đó.",
+                    ErrorType.Validation));
+            }
+        }
 
         var oldManagerId = project.ManagerId;
         if (oldManagerId == resolvedNewManagerUserId)

@@ -7,16 +7,16 @@ public sealed class ForgotPasswordUserDomainEvent : DomainEvent
     public ForgotPasswordUserDomainEvent(
         Guid userId,
         string email,
-        string temporaryPassword)
+        string resetToken)
     {
         UserId = userId;
         Email = email;
-        TemporaryPassword = temporaryPassword;
+        ResetToken = resetToken;
     }
 
     public Guid UserId { get; }
 
     public string Email { get; }
 
-    public string TemporaryPassword { get; }
+    public string ResetToken { get; }
 }

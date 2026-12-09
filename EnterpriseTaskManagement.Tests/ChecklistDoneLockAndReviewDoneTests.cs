@@ -451,6 +451,8 @@ public sealed class ChecklistDoneLockAndReviewDoneTests
             var access = new Mock<IProjectAccessService>();
             access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Result.Success());
+            access.Setup(a => a.IsProjectManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
 
             var wip = new Mock<IWipLimitChecker>();
             wip.Setup(w => w.EnsureCanAddAsync(doneCol, 1, task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());

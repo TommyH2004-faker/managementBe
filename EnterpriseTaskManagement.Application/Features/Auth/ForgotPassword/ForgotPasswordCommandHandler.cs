@@ -1,8 +1,10 @@
+using System.Security.Cryptography;
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -11,23 +13,25 @@ namespace EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
 public sealed class ForgotPasswordCommandHandler
     : IRequestHandler<ForgotPasswordCommand, Result>
 {
+    private static readonly TimeSpan ResetTokenLifetime = TimeSpan.FromMinutes(30);
+
     private readonly IUserRepository _userRepository;
+    private readonly IPasswordResetTokenRepository _passwordResetTokenRepository;
+    private readonly ITokenFactory _tokenFactory;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
-    private readonly IPasswordHasher _passwordHasher;
-    private readonly ITemporaryPasswordGenerator _temporaryPasswordGenerator;
 
     public ForgotPasswordCommandHandler(
         IUserRepository userRepository,
-        IPasswordHasher passwordHasher,
+        IPasswordResetTokenRepository passwordResetTokenRepository,
+        ITokenFactory tokenFactory,
         IUnitOfWork unitOfWork,
-        ITemporaryPasswordGenerator temporaryPasswordGenerator,
         IAuditTrail audit)
     {
         _userRepository = userRepository;
-        _passwordHasher = passwordHasher;
+        _passwordResetTokenRepository = passwordResetTokenRepository;
+        _tokenFactory = tokenFactory;
         _unitOfWork = unitOfWork;
-        _temporaryPasswordGenerator = temporaryPasswordGenerator;
         _audit = audit;
     }
 
@@ -48,47 +52,61 @@ public sealed class ForgotPasswordCommandHandler
             emailResult.Value.Value,
             cancellationToken);
 
-        // Không tiết lộ email có tồn tại hay không
-        if (user is null)
+        // Không tiết lộ email có tồn tại hay không; không ghi đè mật khẩu hiện tại khi chưa xác minh qua link email.
+        if (user is null || user.IsDeleted)
         {
             return Result.Success();
         }
 
-        // 3. Generate temporary password
-        var temporaryPassword =
-            _temporaryPasswordGenerator.Generate();
+        // 3. Vô hiệu hóa các token đặt lại mật khẩu còn hiệu lực trước đó của tài khoản
+        var activeTokens = await _passwordResetTokenRepository.GetActiveByUserIdAsync(
+            user.Id,
+            cancellationToken);
 
-        // 4. Hash temporary password
-        var passwordHash =
-            _passwordHasher.Hash(temporaryPassword);
+        foreach (var oldToken in activeTokens)
+        {
+            if (oldToken.Use().IsSuccess)
+            {
+                _passwordResetTokenRepository.Update(oldToken);
+            }
+        }
 
-        // 5. Create temporary PasswordCredential
-        var temporaryPasswordCredential =
-            PasswordCredential.Create(
-                passwordHash,
-                "PBKDF2-SHA256",
-                mustChangePassword: true);
+        // 4. Tạo token ngẫu nhiên URL-safe và chỉ lưu bản băm SHA-256 vào DB
+        var rawResetToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var tokenHash = _tokenFactory.Hash(rawResetToken);
 
-        // 6. Update password + Raise Domain Event
-        var result = user.ForgotPassword(
-            temporaryPasswordCredential,
-            temporaryPassword);
+        var resetTokenResult = PasswordResetToken.Create(
+            user.Id,
+            tokenHash,
+            DateTime.UtcNow.Add(ResetTokenLifetime));
+
+        if (resetTokenResult.IsFailure)
+        {
+            return Result.Failure(resetTokenResult.Error);
+        }
+
+        await _passwordResetTokenRepository.AddAsync(
+            resetTokenResult.Value,
+            cancellationToken);
+
+        // 5. Raise Domain Event gửi email kèm liên kết đặt lại mật khẩu (giữ nguyên PasswordHash hiện tại)
+        var result = user.RequestPasswordReset(rawResetToken);
 
         if (result.IsFailure)
         {
             return result;
-        }   
+        }
+
         await _audit.RecordAsync(
-        AuditModule.Authentication,
-        AuditEntityType.User,
-        user.Id,
-        AuditAction.ResetPassword,
-        $"Cấp mật khẩu tạm cho tài khoản '{user.Username.Value}' (quên mật khẩu).",
-        affectedUserId: user.Id,
-        cancellationToken: cancellationToken);
-        // 7. Save aggregate changes
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
+            AuditModule.Authentication,
+            AuditEntityType.User,
+            user.Id,
+            AuditAction.ResetPassword,
+            $"Tạo liên kết đặt lại mật khẩu cho tài khoản '{user.Username.Value}'.",
+            affectedUserId: user.Id,
+            cancellationToken: cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
     }

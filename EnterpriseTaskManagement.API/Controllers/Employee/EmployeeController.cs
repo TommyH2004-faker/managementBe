@@ -99,16 +99,22 @@ public sealed class EmployeeController : ApiController
         CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            return BadRequest(new { isSuccess = false, error = new { code = "File.Empty", description = "Vui lòng chọn tệp CSV / Excel hợp lệ." } });
+        {
+            return HandleResult(
+                Domain.Common.Results.Result.Failure(
+                    new Domain.Common.Results.Error(
+                        "File.Empty",
+                        "Vui lòng chọn tệp CSV hoặc Excel (.xlsx) hợp lệ.",
+                        Domain.Enums.ErrorType.Validation)));
+        }
 
         using var stream = file.OpenReadStream();
-        var command = new BulkImportEmployeesCommand(stream);
+        var command = new BulkImportEmployeesCommand(stream, file.FileName);
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
 
     [HttpGet("import/template")]
-    [AllowAnonymous]
     public IActionResult DownloadTemplate()
     {
         var csv = "EmployeeCode,FullName,Email,PhoneNumber,DepartmentCode,PositionCode\r\n" +

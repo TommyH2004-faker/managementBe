@@ -52,9 +52,9 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
 
         var currentUserId = _currentUser.UserId;
         bool isManager = currentUserId.HasValue &&
-            (project.ManagerId == currentUserId.Value ||
-             (_projectAccessService is not null &&
-              await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)));
+            (_projectAccessService is not null
+                ? await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)
+                : project.ManagerId == currentUserId.Value);
 
         if (!_currentUser.IsAdmin && !isManager)
         {

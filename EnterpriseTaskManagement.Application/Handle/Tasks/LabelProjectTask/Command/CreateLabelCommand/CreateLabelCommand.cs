@@ -4,7 +4,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.CreateLabelCommand;
 
-[AuthorizePermission(PermissionConstants.Project.Update)]
+[AuthorizePermission(PermissionConstants.Task.Create)]
 public sealed record CreateLabelCommand(
     Guid ProjectId,
     string Name,

@@ -496,7 +496,7 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
     var taskLabels = await _db.TaskLabels
         .AsNoTracking()
-        .Where(x => taskIds.Contains(x.TaskId))
+        .Where(x => taskIds.Contains(x.TaskId) && x.IsActive)
         .Select(x => new
         {
             x.TaskId,
@@ -521,11 +521,12 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
     var labels = await _db.Labels
         .AsNoTracking()
-        .Where(l => labelIds.Contains(l.Id))
+        .Where(l => labelIds.Contains(l.Id) && !l.IsDeleted)
         .Select(l => new
         {
             l.Id,
-            l.Name
+            l.Name,
+            l.Color
         })
         .ToListAsync(cancellationToken);
 
@@ -614,7 +615,7 @@ public sealed class TaskItemRepository : ITaskItemRepository
     var labelLookup = labels
         .ToDictionary(
             x => x.Id,
-            x => x.Name);
+            x => (x.Name, x.Color));
 
 
     // =========================================================
@@ -664,10 +665,15 @@ public sealed class TaskItemRepository : ITaskItemRepository
             var labelCards = taskLabels
                 .Where(x => x.TaskId == task.Id)
                 .Where(x => labelLookup.ContainsKey(x.LabelId))
-                .Select(x => new TaskLabelCard
+                .Select(x =>
                 {
-                    Id = x.LabelId,
-                    Name = labelLookup[x.LabelId]
+                    var info = labelLookup[x.LabelId];
+                    return new TaskLabelCard
+                    {
+                        Id = x.LabelId,
+                        Name = info.Name,
+                        Color = info.Color
+                    };
                 })
                 .ToList();
 

@@ -21,10 +21,10 @@ public sealed record CreateTaskCommand(
     DateTime? StartDate,
     DateTime? DueDate,
 
-    int StoryPoint,
-    decimal EstimateHour,
+    int StoryPoint = 0,
+    decimal EstimateHour = 0,
 
-    IReadOnlyCollection<Guid> AssigneeIds,
-    IReadOnlyCollection<Guid> LabelIds,
+    IReadOnlyCollection<Guid>? AssigneeIds = null,
+    IReadOnlyCollection<Guid>? LabelIds = null,
     Guid? ParentTaskId = null
 ) : IRequest<Result<TaskCard>>;

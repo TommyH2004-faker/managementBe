@@ -18,6 +18,14 @@ public sealed class NotificationRepository : INotificationRepository
         CancellationToken cancellationToken)
         => await _db.Notifications.AddAsync(notification, cancellationToken);
 
+    public async Task<bool> ExistsByDeduplicationKeyAsync(
+        string deduplicationKey,
+        CancellationToken cancellationToken = default)
+        => !string.IsNullOrWhiteSpace(deduplicationKey) &&
+           await _db.Notifications
+               .AsNoTracking()
+               .AnyAsync(x => x.DeduplicationKey == deduplicationKey, cancellationToken);
+
     // Thông báo của đúng tài khoản: đã phát hành, chưa xóa, chưa lưu trữ
     private IQueryable<NotificationRecipient> OwnedBy(Guid userId)
         => _db.NotificationRecipients.Where(r =>
