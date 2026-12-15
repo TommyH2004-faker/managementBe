@@ -2,6 +2,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.AssignTaskLabelCommand;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -65,16 +66,27 @@ public sealed class AssignTaskLabelHandler
                 CommonErrors.NotFound);
         }
 
-        if (_projectAccessService is not null &&
-            !_currentUser.IsAdmin &&
-            _currentUser.UserId is Guid currentUserId &&
-            currentUserId != Guid.Empty &&
-            await _projectAccessService.IsViewerOnlyAsync(task.ProjectId, currentUserId, cancellationToken))
+        if (_projectAccessService is not null)
         {
-            return Result.Failure<Guid>(new Error(
-                "Label.ViewerForbidden",
-                "Thành viên có quyền Chỉ xem không thể gắn nhãn cho công việc.",
-                ErrorType.Forbidden));
+            var permissions = await TaskPermissionGuard.EvaluateAsync(
+                task,
+                _currentUser,
+                _projectAccessService,
+                cancellationToken);
+
+            if (permissions.IsViewerOnly)
+            {
+                return Result.Failure<Guid>(new Error(
+                    "Label.ViewerForbidden",
+                    "Thành viên có quyền Chỉ xem không thể gắn nhãn cho công việc.",
+                    ErrorType.Forbidden));
+            }
+
+            if (!permissions.CanExecuteTask)
+            {
+                return Result.Failure<Guid>(
+                    TaskPermissionGuard.ExecuteTaskForbidden("gắn nhãn cho công việc này"));
+            }
         }
 
         // 3. Kiểm tra label.

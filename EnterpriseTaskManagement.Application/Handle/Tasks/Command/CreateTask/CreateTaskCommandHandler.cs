@@ -34,6 +34,8 @@ public sealed class CreateTaskCommandHandler
     private readonly IPublisher _publisher;
     private readonly ILogger<CreateTaskCommandHandler> _logger;
     private readonly ILabelRepository? _labelRepository;
+    private readonly ITaskAssignmentGuard? _assignmentGuard;
+    private readonly IColumnConcurrencyGuard? _concurrencyGuard;
 
     public CreateTaskCommandHandler(
         IProjectRepository projectRepository,
@@ -49,7 +51,9 @@ public sealed class CreateTaskCommandHandler
         ILogger<CreateTaskCommandHandler> logger,
         ICurrentUser currentUser,
         IPublisher publisher,
-        ILabelRepository? labelRepository = null)
+        ILabelRepository? labelRepository = null,
+        ITaskAssignmentGuard? assignmentGuard = null,
+        IColumnConcurrencyGuard? concurrencyGuard = null)
     {
         _projectRepository = projectRepository;
         _projectAccessService = projectAccessService;
@@ -65,6 +69,8 @@ public sealed class CreateTaskCommandHandler
         _activity = activity;
         _logger = logger;
         _labelRepository = labelRepository;
+        _assignmentGuard = assignmentGuard;
+        _concurrencyGuard = concurrencyGuard;
     }
 
     public async Task<Result<TaskCard>> Handle(
@@ -119,6 +125,15 @@ public sealed class CreateTaskCommandHandler
             return Result.Failure<TaskCard>(memberCheck.Error);
         }
 
+        if (!_currentUser.IsAdmin &&
+            await _projectAccessService.IsViewerOnlyAsync(project.Id, reporterId, cancellationToken))
+        {
+            return Result.Failure<TaskCard>(new Error(
+                "Task.ViewerCannotCreate",
+                "Thành viên có quyền Chỉ xem không thể tạo công việc mới.",
+                ErrorType.Forbidden));
+        }
+
         // =========================================================
         // 3. Kiểm tra Board thuộc Project
         // =========================================================
@@ -133,315 +148,284 @@ public sealed class CreateTaskCommandHandler
         }
 
         // =========================================================
-        // 4. Kiểm tra Column thuộc Board & Map Status qua TaskStatusMapper
+        // 4-19. Thực thi phần đọc cột, kiểm tra WIP và lưu DB trong khóa cột (TH2)
         // =========================================================
-
-        var column = await _columnRepository.GetByIdAsync(
-            request.ColumnId,
-            cancellationToken);
-
-        if (column is null ||
-            column.BoardId != request.BoardId)
+        async Task<Result<TaskCard>> ExecuteCreationAsync(CancellationToken ct)
         {
-            return Result.Failure<TaskCard>(
-                CommonErrors.Validation);
-        }
+            var localWarnings = new List<string>(warnings);
 
-        var mappedStatusResult = TaskStatusMapper.FromColumnType(column.ColumnType);
-        if (mappedStatusResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(mappedStatusResult.Error);
-        }
-        var status = mappedStatusResult.Value;
-
-        // Không cho phép tạo task mới trực tiếp vào cột Done (phải qua quy trình Review -> Done)
-        if (status == Domain.Enums.TaskManagementEnum.TaskStatus.Done)
-        {
-            return Result.Failure<TaskCard>(new Error(
-                "Task.CannotCreateDirectlyInDone",
-                "Không thể tạo công việc trực tiếp ở cột Hoàn thành (Done). Công việc phải đi qua bước Kiểm duyệt (Review).",
-                ErrorType.Validation));
-        }
-
-        // Khi dự án đang ở giai đoạn Lên kế hoạch (Planning), chỉ cho phép tạo đầu việc chuẩn bị ở cột Todo (Cần làm)
-        if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
-            status != Domain.Enums.TaskManagementEnum.TaskStatus.Todo)
-        {
-            return Result.Failure<TaskCard>(new Error(
-                "Project.PlanningOnlyTodoAllowed",
-                "Dự án đang ở giai đoạn Lên kế hoạch (Planning). Chỉ được phép tạo công việc chuẩn bị ở cột Cần làm (Todo); Quản lý dự án vui lòng kích hoạt dự án trước khi thực thi.",
-                ErrorType.Validation));
-        }
-
-        // =========================================================
-        // 5. Kiểm tra WIP Limit (qua WipLimitChecker dùng chung)
-        // =========================================================
-
-        var wipResult = await _wipLimitChecker.EnsureCanAddAsync(
-            column,
-            additionalCount: 1,
-            excludeTaskId: null,
-            cancellationToken: cancellationToken);
-        if (wipResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(wipResult.Error);
-        }
-
-        // =========================================================
-        // 6. Validate thời gian & Subtask (qua TaskScheduleValidator dùng chung)
-        // =========================================================
-
-        var scheduleValidation = await _scheduleValidator.ValidateTaskScheduleAsync(
-            project,
-            request.StartDate,
-            request.DueDate,
-            rejectPastDueDate: true,
-            currentTaskId: null,
-            parentTaskId: request.ParentTaskId,
-            cancellationToken: cancellationToken);
-        if (scheduleValidation.IsFailure)
-        {
-            return Result.Failure<TaskCard>(scheduleValidation.Error);
-        }
-        if (scheduleValidation.Value is { Count: > 0 })
-        {
-            warnings.AddRange(scheduleValidation.Value);
-        }
-
-        // =========================================================
-        // 7. Validate Story Point & Estimate Hour
-        // =========================================================
-
-        if (request.StoryPoint < 0)
-        {
-            return Result.Failure<TaskCard>(
-                CommonErrors.Validation);
-        }
-
-        if (request.EstimateHour < 0)
-        {
-            return Result.Failure<TaskCard>(
-                CommonErrors.Validation);
-        }
-
-        // =========================================================
-        // 8. Lấy Position tiếp theo
-        // =========================================================
-
-        var position =
-            await _taskRepository.GetNextPositionAsync(
+            var column = await _columnRepository.GetByIdAsync(
                 request.ColumnId,
-                cancellationToken);
+                ct);
 
-        // =========================================================
-        // 11.5. FIX: Ép kiểu DateTime sang UTC cho PostgreSQL
-        // =========================================================
+            if (column is null ||
+                column.BoardId != request.BoardId)
+            {
+                return Result.Failure<TaskCard>(
+                    CommonErrors.Validation);
+            }
 
-        DateTime? startDateUtc = request.StartDate.HasValue 
-            ? DateTime.SpecifyKind(request.StartDate.Value, DateTimeKind.Utc) 
-            : null;
+            var mappedStatusResult = TaskStatusMapper.FromColumnType(column.ColumnType);
+            if (mappedStatusResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(mappedStatusResult.Error);
+            }
+            var status = mappedStatusResult.Value;
 
-        DateTime? dueDateUtc = request.DueDate.HasValue 
-            ? DateTime.SpecifyKind(request.DueDate.Value, DateTimeKind.Utc) 
-            : null;
-
-        // =========================================================
-        // 12. Tạo Task
-        // =========================================================
-
-        var taskResult = TaskItem.Create(
-            request.ProjectId,
-            request.BoardId,
-            request.ColumnId,
-            request.Title,
-            request.Description,
-            request.TaskType,
-            request.Priority,
-            reporterId,
-            startDateUtc,
-            dueDateUtc);
-
-        if (taskResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(
-                taskResult.Error);
-        }
-
-        var task = taskResult.Value!;
-
-        if (request.ParentTaskId.HasValue && request.ParentTaskId.Value != Guid.Empty)
-        {
-            var parentResult = task.SetParent(request.ParentTaskId.Value);
-            if (parentResult.IsFailure)
-                return Result.Failure<TaskCard>(parentResult.Error);
-        }
-
-        // =========================================================
-        // 13. DEBUG
-        // =========================================================
-
-        _logger.LogInformation(
-            "[CREATE TASK] ReporterId = {ReporterId}",
-            reporterId);
-
-        // =========================================================
-        // 14. Set Story Point
-        // =========================================================
-
-        var storyPointResult =
-            task.SetStoryPoint(request.StoryPoint);
-
-        if (storyPointResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(
-                storyPointResult.Error);
-        }
-
-        // =========================================================
-        // 15. Set Estimate Hour
-        // =========================================================
-
-        var estimateResult =
-            task.Estimate(request.EstimateHour);
-
-        if (estimateResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(
-                estimateResult.Error);
-        }
-
-        // =========================================================
-        // 16. Set Position
-        // =========================================================
-
-        var positionResult =
-            task.SetPosition(position);
-
-        if (positionResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(
-                positionResult.Error);
-        }
-
-        // =========================================================
-        // 17. Set Status
-        // =========================================================
-
-        var statusResult =
-            task.ChangeStatus(status);
-
-        if (statusResult.IsFailure)
-        {
-            return Result.Failure<TaskCard>(
-                statusResult.Error);
-        }
-        // =========================================================
-        // 18. Add Assignees (kiểm tra thành viên dự án giống AssignTask)
-        // =========================================================
-
-        foreach (var employeeId in (request.AssigneeIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct())
-        {
-            var isMember = await _projectAccessService.IsMemberOrManagerAsync(
-                request.ProjectId,
-                employeeId,
-                cancellationToken);
-            if (!isMember)
+            if (status == Domain.Enums.TaskManagementEnum.TaskStatus.Done)
             {
                 return Result.Failure<TaskCard>(new Error(
-                    "Task.InvalidAssignee",
-                    "Người thực hiện được gán phải là thành viên hợp lệ của dự án.",
+                    "Task.CannotCreateDirectlyInDone",
+                    "Không thể tạo công việc trực tiếp ở cột Hoàn thành (Done). Công việc phải đi qua bước Kiểm duyệt (Review).",
                     ErrorType.Validation));
             }
 
-            var assigneeResult = task.AddAssignee(
-                employeeId,
-                reporterId);
+            if (status == Domain.Enums.TaskManagementEnum.TaskStatus.Review)
+            {
+                return Result.Failure<TaskCard>(new Error(
+                    "Task.InvalidInitialStatus",
+                    "Công việc mới chỉ có thể được tạo ở trạng thái Cần làm (Todo) hoặc Đang thực hiện (InProgress).",
+                    ErrorType.Validation));
+            }
 
-            if (assigneeResult.IsFailure)
+            if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
+                status != Domain.Enums.TaskManagementEnum.TaskStatus.Todo)
+            {
+                return Result.Failure<TaskCard>(new Error(
+                    "Project.PlanningOnlyTodoAllowed",
+                    "Dự án đang ở giai đoạn Lên kế hoạch (Planning). Chỉ được phép tạo công việc chuẩn bị ở cột Cần làm (Todo); Quản lý dự án vui lòng kích hoạt dự án trước khi thực thi.",
+                    ErrorType.Validation));
+            }
+
+            var wipResult = await _wipLimitChecker.EnsureCanAddAsync(
+                column,
+                additionalCount: 1,
+                excludeTaskId: null,
+                cancellationToken: ct);
+            if (wipResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(wipResult.Error);
+            }
+
+            var scheduleValidation = await _scheduleValidator.ValidateTaskScheduleAsync(
+                project,
+                request.StartDate,
+                request.DueDate,
+                rejectPastDueDate: true,
+                currentTaskId: null,
+                parentTaskId: request.ParentTaskId,
+                cancellationToken: ct);
+            if (scheduleValidation.IsFailure)
+            {
+                return Result.Failure<TaskCard>(scheduleValidation.Error);
+            }
+            if (scheduleValidation.Value is { Count: > 0 })
+            {
+                localWarnings.AddRange(scheduleValidation.Value);
+            }
+
+            var position =
+                await _taskRepository.GetNextPositionAsync(
+                    request.ColumnId,
+                    ct);
+
+            DateTime? startDateUtc = request.StartDate.HasValue
+                ? DateTime.SpecifyKind(request.StartDate.Value, DateTimeKind.Utc)
+                : null;
+
+            DateTime? dueDateUtc = request.DueDate.HasValue
+                ? DateTime.SpecifyKind(request.DueDate.Value, DateTimeKind.Utc)
+                : null;
+
+            var taskResult = TaskItem.Create(
+                request.ProjectId,
+                request.BoardId,
+                request.ColumnId,
+                request.Title,
+                request.Description,
+                request.TaskType,
+                request.Priority,
+                reporterId,
+                startDateUtc,
+                dueDateUtc);
+
+            if (taskResult.IsFailure)
             {
                 return Result.Failure<TaskCard>(
-                    assigneeResult.Error);
-            }
-        }
-
-        // =========================================================
-        // 19. Add Labels
-        // =========================================================
-
-        var attachedLabelCards = new List<TaskLabelCard>();
-        var requestedLabelIds = (request.LabelIds ?? Array.Empty<Guid>())
-            .Where(id => id != Guid.Empty)
-            .Distinct()
-            .ToList();
-
-        if (requestedLabelIds.Count > 0)
-        {
-            IReadOnlyDictionary<Guid, Label>? projectLabelMap = null;
-            if (_labelRepository is not null)
-            {
-                var projectLabels = await _labelRepository.GetByProjectIdAsync(request.ProjectId, cancellationToken);
-                projectLabelMap = projectLabels
-                    .Where(l => !l.IsDeleted)
-                    .ToDictionary(l => l.Id);
+                    taskResult.Error);
             }
 
-            foreach (var labelId in requestedLabelIds)
+            var task = taskResult.Value!;
+
+            if (request.ParentTaskId.HasValue && request.ParentTaskId.Value != Guid.Empty)
             {
-                if (projectLabelMap is not null)
+                var parentResult = task.SetParent(request.ParentTaskId.Value);
+                if (parentResult.IsFailure)
+                    return Result.Failure<TaskCard>(parentResult.Error);
+            }
+
+            _logger.LogInformation(
+                "[CREATE TASK] ReporterId = {ReporterId}",
+                reporterId);
+
+            var positionResult = task.SetPosition(position);
+            if (positionResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(positionResult.Error);
+            }
+
+            var statusResult = task.ChangeStatus(status);
+            if (statusResult.IsFailure)
+            {
+                return Result.Failure<TaskCard>(statusResult.Error);
+            }
+
+            var requestedAssigneeIds = (request.AssigneeIds ?? Array.Empty<Guid>())
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            if (requestedAssigneeIds.Count > 0)
+            {
+                if (_assignmentGuard is not null)
                 {
-                    if (!projectLabelMap.TryGetValue(labelId, out var matchedLabel))
+                    var guardCheck = await _assignmentGuard.ValidateAddAssigneesAsync(
+                        request.ProjectId,
+                        reporterId,
+                        _currentUser.IsAdmin,
+                        requestedAssigneeIds,
+                        ct);
+                    if (guardCheck.IsFailure)
                     {
-                        continue;
+                        return Result.Failure<TaskCard>(guardCheck.Error);
+                    }
+                }
+                else
+                {
+                    foreach (var employeeId in requestedAssigneeIds)
+                    {
+                        var isMember = await _projectAccessService.IsMemberOrManagerAsync(
+                            request.ProjectId,
+                            employeeId,
+                            ct);
+                        if (!isMember)
+                        {
+                            return Result.Failure<TaskCard>(new Error(
+                                "Task.InvalidAssignee",
+                                "Người thực hiện được gán phải là thành viên hợp lệ của dự án.",
+                                ErrorType.Validation));
+                        }
+                    }
+                }
+            }
+
+            foreach (var employeeId in requestedAssigneeIds)
+            {
+                var assigneeResult = task.AddAssignee(employeeId, reporterId);
+                if (assigneeResult.IsFailure)
+                {
+                    return Result.Failure<TaskCard>(assigneeResult.Error);
+                }
+            }
+
+            var attachedLabelCards = new List<TaskLabelCard>();
+            var requestedLabelIds = (request.LabelIds ?? Array.Empty<Guid>())
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            if (requestedLabelIds.Count > 0)
+            {
+                IReadOnlyDictionary<Guid, Label>? projectLabelMap = null;
+                if (_labelRepository is not null)
+                {
+                    var projectLabels = await _labelRepository.GetByProjectIdAsync(request.ProjectId, ct);
+                    projectLabelMap = projectLabels
+                        .Where(l => !l.IsDeleted)
+                        .ToDictionary(l => l.Id);
+                }
+
+                foreach (var labelId in requestedLabelIds)
+                {
+                    if (projectLabelMap is not null)
+                    {
+                        if (!projectLabelMap.TryGetValue(labelId, out var matchedLabel))
+                            continue;
+
+                        attachedLabelCards.Add(new TaskLabelCard
+                        {
+                            Id = matchedLabel.Id,
+                            Name = matchedLabel.Name,
+                            Color = matchedLabel.Color
+                        });
                     }
 
-                    attachedLabelCards.Add(new TaskLabelCard
+                    var labelResult = task.AddLabel(labelId);
+                    if (labelResult.IsFailure)
                     {
-                        Id = matchedLabel.Id,
-                        Name = matchedLabel.Name,
-                        Color = matchedLabel.Color
-                    });
-                }
-
-                var labelResult = task.AddLabel(labelId);
-
-                if (labelResult.IsFailure)
-                {
-                    return Result.Failure<TaskCard>(
-                        labelResult.Error);
+                        return Result.Failure<TaskCard>(labelResult.Error);
+                    }
                 }
             }
+
+            await _taskRepository.AddAsync(task, ct);
+            await _audit.RecordAsync(
+                AuditModule.ProjectManagement, AuditEntityType.Task, task.Id, AuditAction.Create,
+                $"Tạo task '{task.Title}'.",
+                newValues: new { task.Id, task.ProjectId, task.ColumnId, task.Title, task.Priority, task.StartDate, task.DueDate, Assignees = request.AssigneeIds },
+                cancellationToken: ct);
+            await _activity.RecordAsync(
+                ActivityType.TaskCreated, task.Id, $"Đã tạo task '{task.Title}'",
+                cancellationToken: ct);
+
+            _logger.LogInformation("[CREATE TASK] Before Save");
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            return Result.Success(new TaskCard
+            {
+                Id = task.Id,
+                ProjectId = task.ProjectId,
+                BoardId = task.BoardId,
+                ColumnId = task.ColumnId,
+                Title = task.Title,
+                Description = task.Description,
+                TaskType = task.TaskType.ToString(),
+                Priority = task.Priority.ToString(),
+                Status = task.Status.ToString(),
+                Position = task.Position,
+                Progress = task.Progress,
+                StoryPoint = task.StoryPoint,
+                EstimateHour = task.EstimateHour,
+                StartDate = task.StartDate,
+                DueDate = task.DueDate,
+                ReporterId = reporterId,
+                IsArchived = task.IsArchived,
+                CreatedAt = task.CreatedAt,
+                Version = _taskRepository.GetCurrentVersion(task),
+                Labels = attachedLabelCards,
+                Warnings = localWarnings
+            });
         }
 
-        // =========================================================
-        // 18. Add Task
-        // =========================================================
+        var createResult = _concurrencyGuard is not null
+            ? await _concurrencyGuard.ExecuteWithColumnLocksAsync(
+                new[] { request.ColumnId },
+                ExecuteCreationAsync,
+                cancellationToken)
+            : await ExecuteCreationAsync(cancellationToken);
 
-        await _taskRepository.AddAsync(
-            task,
-            cancellationToken);
-        await _audit.RecordAsync(
-        AuditModule.ProjectManagement, AuditEntityType.Task, task.Id, AuditAction.Create,
-        $"Tạo task '{task.Title}'.",
-        newValues: new { task.Id, task.ProjectId, task.ColumnId, task.Title, task.Priority, task.StartDate, task.DueDate, Assignees = request.AssigneeIds },
-        cancellationToken: cancellationToken);
-        await _activity.RecordAsync(
-        ActivityType.TaskCreated, task.Id, $"Đã tạo task '{task.Title}'",
-        cancellationToken: cancellationToken);
-        // =========================================================
-        // 19. Save Database
-        // =========================================================
+        if (createResult.IsFailure)
+            return createResult;
 
-        _logger.LogInformation("[CREATE TASK] Before Save");
+        var createdCard = createResult.Value!;
 
-        await _unitOfWork.SaveChangesAsync(
-            cancellationToken);
-
+        // Phát sự kiện SignalR / Thông báo SAU KHI transaction đã commit
         await _publisher.Publish(
             new TaskCreatedEvent(
-                task.Id,
-                task.ProjectId,
-                task.BoardId,
-                task.Title,
+                createdCard.Id,
+                createdCard.ProjectId,
+                createdCard.BoardId,
+                createdCard.Title,
                 reporterId,
                 request.AssigneeIds is null
                     ? Array.Empty<Guid>()
@@ -451,37 +435,10 @@ public sealed class CreateTaskCommandHandler
         if (request.AssigneeIds is not null && request.AssigneeIds.Count > 0)
         {
             await _publisher.Publish(
-                new TaskAssignedEvent(task.Id, task.Title, reporterId, request.AssigneeIds, task.ProjectId, task.BoardId),
+                new TaskAssignedEvent(createdCard.Id, createdCard.Title, reporterId, request.AssigneeIds, createdCard.ProjectId, createdCard.BoardId),
                 cancellationToken);
         }
-        // =========================================================
-        // 20. Mapping Task -> TaskCard
-        // =========================================================
 
-        var result = new TaskCard
-        {
-            Id = task.Id,
-            ProjectId = task.ProjectId,
-            BoardId = task.BoardId,
-            ColumnId = task.ColumnId,
-            Title = task.Title,
-            Description = task.Description,
-            TaskType = task.TaskType.ToString(),
-            Priority = task.Priority.ToString(),
-            Status = task.Status.ToString(),
-            Position = task.Position,
-            Progress = task.Progress,
-            StoryPoint = task.StoryPoint,
-            EstimateHour = task.EstimateHour,
-            StartDate = task.StartDate,
-            DueDate = task.DueDate,
-            ReporterId = reporterId,
-            IsArchived = task.IsArchived,
-            CreatedAt = task.CreatedAt,
-            Labels = attachedLabelCards,
-            Warnings = warnings
-        };
-
-        return Result.Success(result);
+        return Result.Success(createdCard);
     }
 }

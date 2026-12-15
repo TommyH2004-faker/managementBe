@@ -2,6 +2,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskAssignEvent;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -27,6 +28,7 @@ public sealed class AssignTaskCommandHandler
     private readonly ICurrentUser _currentUser;
     private readonly IPublisher _publisher;
     private readonly IProjectAccessService? _projectAccessService;
+    private readonly ITaskAssignmentGuard? _assignmentGuard;
 
     public AssignTaskCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -37,7 +39,8 @@ public sealed class AssignTaskCommandHandler
         IUnitOfWork unitOfWork,
         ICurrentUser currentUser,
         IPublisher publisher,
-        IProjectAccessService? projectAccessService = null)
+        IProjectAccessService? projectAccessService = null,
+        ITaskAssignmentGuard? assignmentGuard = null)
     {
         _taskItemRepository = taskItemRepository;
         _taskAssignmentRepository = taskAssignmentRepository;
@@ -48,6 +51,7 @@ public sealed class AssignTaskCommandHandler
         _currentUser = currentUser;
         _publisher = publisher;
         _projectAccessService = projectAccessService;
+        _assignmentGuard = assignmentGuard;
     }
 
     public async Task<Result> Handle(
@@ -88,23 +92,14 @@ public sealed class AssignTaskCommandHandler
             return Result.Failure(CommonErrors.NotFound);
         }
 
-        bool isManager = project.ManagerId == assignedBy.Value ||
-                         (_projectAccessService is not null &&
-                          await _projectAccessService.IsProjectManagerAsync(project.Id, assignedBy.Value, cancellationToken));
-        bool isReporter = task.ReporterId == assignedBy.Value;
+        bool isManager = _projectAccessService is not null
+            ? await _projectAccessService.IsProjectManagerAsync(project.Id, assignedBy.Value, cancellationToken)
+            : project.ManagerId == assignedBy.Value;
         bool isAdmin = _currentUser.IsAdmin;
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ModifyTask, isAdmin || isManager);
         if (guardResult.IsFailure)
             return guardResult;
-
-        if (!TaskFieldAuthorization.CanManageContentAndSchedule(isAdmin, isManager, isReporter))
-        {
-            return Result.Failure(new Error(
-                "Task.AssigneeForbidden",
-                "Chỉ Quản lý dự án, Người giao việc hoặc Quản trị viên mới có quyền phân công người thực hiện.",
-                Domain.Enums.ErrorType.Forbidden));
-        }
 
         // 4. Chuẩn hóa danh sách EmployeeId.
         var employeeIds = (request.EmployeeIds ?? Enumerable.Empty<Guid>())
@@ -112,8 +107,88 @@ public sealed class AssignTaskCommandHandler
             .Distinct()
             .ToHashSet();
 
-        // 4.1. Kiểm tra hợp lệ: Các thành viên được gán phải thuộc dự án.
-        if (employeeIds.Count > 0)
+        // 5. Lấy toàn bộ assignment hiện có của task để chỉ kiểm tra phần thêm mới / gỡ bỏ.
+        var assignments = await _taskAssignmentRepository.GetByTaskIdAsync(
+            request.TaskId,
+            cancellationToken);
+
+        var activeAssignments = assignments
+            .Where(assignment => assignment.IsActive)
+            .ToList();
+
+        var oldAssigneeIds = activeAssignments
+            .Select(assignment => assignment.EmployeeId)
+            .ToHashSet();
+
+        var addedOrRestoredTargetIds = employeeIds
+            .Where(id => !oldAssigneeIds.Contains(id))
+            .ToList();
+
+        var assignmentsToRemove = activeAssignments
+            .Where(a => !employeeIds.Contains(a.EmployeeId))
+            .ToList();
+
+        if (addedOrRestoredTargetIds.Count == 0 && assignmentsToRemove.Count == 0)
+        {
+            // Không thay đổi danh sách người thực hiện -> cho phép lưu bình thường (kể cả khi task đang có Trưởng phòng/PM)
+            return Result.Success();
+        }
+
+        if (!isAdmin && !isManager)
+        {
+            if (_projectAccessService is not null)
+            {
+                var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(project.Id, assignedBy.Value, cancellationToken);
+                if (memberCheck.IsFailure)
+                    return memberCheck;
+
+                if (await _projectAccessService.IsViewerOnlyAsync(project.Id, assignedBy.Value, cancellationToken))
+                {
+                    return Result.Failure(new Error(
+                        "Task.ViewerCannotAssign",
+                        "Thành viên có quyền Chỉ xem không thể thay đổi người thực hiện.",
+                        Domain.Enums.ErrorType.Forbidden));
+                }
+            }
+
+            var actorIds = new HashSet<Guid> { assignedBy.Value };
+            if (_currentUser.EmployeeId.HasValue && _currentUser.EmployeeId.Value != Guid.Empty)
+                actorIds.Add(_currentUser.EmployeeId.Value);
+
+            var isReporter = task.ReporterId != Guid.Empty && actorIds.Contains(task.ReporterId);
+            if (!isReporter)
+            {
+                return Result.Failure(TaskPermissionGuard.ManageAssigneesForbidden);
+            }
+        }
+
+        if (_assignmentGuard is not null)
+        {
+            if (assignmentsToRemove.Count > 0)
+            {
+                var removeCheck = await _assignmentGuard.ValidateRemoveAssignmentsAsync(
+                    task.ProjectId,
+                    assignedBy.Value,
+                    isAdmin,
+                    assignmentsToRemove,
+                    cancellationToken);
+                if (removeCheck.IsFailure)
+                    return removeCheck;
+            }
+
+            if (addedOrRestoredTargetIds.Count > 0)
+            {
+                var addCheck = await _assignmentGuard.ValidateAddAssigneesAsync(
+                    task.ProjectId,
+                    assignedBy.Value,
+                    isAdmin,
+                    addedOrRestoredTargetIds,
+                    cancellationToken);
+                if (addCheck.IsFailure)
+                    return addCheck;
+            }
+        }
+        else if (addedOrRestoredTargetIds.Count > 0)
         {
             var projectMembers = await _projectRepository.GetMembersByProjectIdAsync(
                 task.ProjectId,
@@ -129,7 +204,7 @@ public sealed class AssignTaskCommandHandler
                 validMemberUserAndProfileIds.Add(project.ManagerId);
             }
 
-            var invalidAssignees = employeeIds.Where(id => !validMemberUserAndProfileIds.Contains(id)).ToList();
+            var invalidAssignees = addedOrRestoredTargetIds.Where(id => !validMemberUserAndProfileIds.Contains(id)).ToList();
             if (invalidAssignees.Count > 0)
             {
                 return Result.Failure(new Error(
@@ -138,20 +213,6 @@ public sealed class AssignTaskCommandHandler
                     Domain.Enums.ErrorType.Validation));
             }
         }
-
-        // 5. Lấy toàn bộ assignment hiện có của task.
-        var assignments = await _taskAssignmentRepository.GetByTaskIdAsync(
-            request.TaskId,
-            cancellationToken);
-
-        var activeAssignments = assignments
-            .Where(assignment => assignment.IsActive)
-            .ToList();
-
-        // Danh sách người thực hiện trước khi thay đổi.
-        var oldAssigneeIds = activeAssignments
-            .Select(assignment => assignment.EmployeeId)
-            .ToHashSet();
 
         // Phân biệt ba loại thay đổi.
         var addedAssignees = new List<Guid>();
@@ -209,7 +270,7 @@ public sealed class AssignTaskCommandHandler
             // Đã có assignment nhưng đã bị gỡ trước đó.
             if (!existingAssignment.IsActive)
             {
-                var restoreResult = existingAssignment.Restore();
+                var restoreResult = existingAssignment.Restore(assignedBy.Value);
 
                 if (restoreResult.IsFailure)
                 {

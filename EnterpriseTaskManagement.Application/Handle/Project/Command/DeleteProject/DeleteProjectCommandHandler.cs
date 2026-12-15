@@ -64,8 +64,13 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
                 ErrorType.Forbidden));
         }
 
-        if (project.Status is not (ProjectStatus.Planning or ProjectStatus.Cancelled))
-            return Result.Failure(ProjectErrors.CannotDeleteActiveProject);
+        if (project.Status == ProjectStatus.Completed)
+        {
+            return Result.Failure(new Error(
+                "Project.CannotDeleteCompletedProject",
+                "Không thể xóa dự án đã Hoàn thành. Nếu thực sự cần chuyển vào Thùng rác, vui lòng mở lại hoặc hủy dự án trước.",
+                ErrorType.Validation));
+        }
 
         var oldValues = new { project.Status, project.IsDeleted };
         project.SoftDelete(_currentUser.UserId);

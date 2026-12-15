@@ -11,6 +11,7 @@ using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using EnterpriseTaskManagement.Domain.Services;
 using MediatR;
+using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.Dependency.AddTaskDependency;
 
@@ -90,6 +91,15 @@ public sealed class AddTaskDependencyCommandHandler : IRequestHandler<AddTaskDep
         var memberCheck = await _projectAccessService.EnsureMemberOrManagerAsync(predecessor.ProjectId, currentUserId.Value, cancellationToken);
         if (memberCheck.IsFailure)
             return Result.Failure<AddTaskDependencyResult>(memberCheck.Error);
+
+        if (successor.Status == TaskStatusEnum.Done &&
+            predecessor.Status != TaskStatusEnum.Done)
+        {
+            return Result.Failure<AddTaskDependencyResult>(new Error(
+                "Dependency.PredecessorIncompleteForDoneSuccessor",
+                "Không thể thêm công việc tiền nhiệm chưa hoàn thành cho công việc kế nhiệm đã hoàn thành.",
+                ErrorType.Validation));
+        }
 
         var exists = await _dependencyRepository.ExistsAsync(request.PredecessorTaskId, request.SuccessorTaskId, cancellationToken);
         if (exists)

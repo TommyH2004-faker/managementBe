@@ -41,26 +41,7 @@ namespace EnterpriseTaskManagement.Tests;
 public sealed class LiveChecklistAndGroupCVerificationTests
 {
     private static string ResolveConnectionString()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "EnterpriseTaskManagement.API", "appsettings.json")))
-            dir = dir.Parent;
-
-        var apiDir = Path.Combine(dir!.FullName, "EnterpriseTaskManagement.API");
-        foreach (var fileName in new[] { "appsettings.Development.json", "appsettings.json" })
-        {
-            var path = Path.Combine(apiDir, fileName);
-            if (!File.Exists(path)) continue;
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (doc.RootElement.TryGetProperty("ConnectionStrings", out var csElem) &&
-                csElem.TryGetProperty("DefaultConnection", out var connElem))
-            {
-                var conn = connElem.GetString();
-                if (!string.IsNullOrWhiteSpace(conn)) return conn;
-            }
-        }
-        throw new InvalidOperationException("Không tìm thấy DefaultConnection.");
-    }
+        => PostgreSqlTestConnection.ResolveConnectionString();
 
     private static ApplicationDbContext CreateRealPostgresDb(ICurrentUser currentUser)
     {

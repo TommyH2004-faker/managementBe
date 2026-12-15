@@ -2,6 +2,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Application.Storages;
@@ -96,6 +97,28 @@ public sealed class CreateAttachmentHandler
             if (accessResult.IsFailure)
             {
                 return Result.Failure<Guid>(accessResult.Error);
+            }
+
+            if (_currentUser is not null)
+            {
+                var permissions = await TaskPermissionGuard.EvaluateAsync(
+                    task,
+                    _currentUser,
+                    _projectAccessService,
+                    cancellationToken,
+                    knownMemberOrManager: true);
+
+                if (permissions.IsViewerOnly)
+                {
+                    return Result.Failure<Guid>(
+                        TaskPermissionGuard.ViewerForbidden("tải tệp đính kèm lên công việc"));
+                }
+
+                if (!permissions.CanExecuteTask)
+                {
+                    return Result.Failure<Guid>(
+                        TaskPermissionGuard.ExecuteTaskForbidden("tải tệp đính kèm lên công việc này"));
+                }
             }
         }
 

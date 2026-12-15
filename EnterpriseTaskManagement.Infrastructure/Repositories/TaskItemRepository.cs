@@ -30,6 +30,22 @@ public sealed class TaskItemRepository : ITaskItemRepository
             cancellationToken);
     }
 
+    public void SetOriginalVersion(TaskItem task, uint expectedVersion)
+    {
+        if (task is null || expectedVersion == 0)
+            return;
+
+        _db.Entry(task).Property<uint>("xmin").OriginalValue = expectedVersion;
+    }
+
+    public uint GetCurrentVersion(TaskItem task)
+    {
+        if (task is null)
+            return 0;
+
+        return _db.Entry(task).Property<uint>("xmin").CurrentValue;
+    }
+
     public Task<TaskItem?> GetByIdAsync(
         Guid taskId,
         CancellationToken cancellationToken = default)
@@ -161,10 +177,11 @@ public sealed class TaskItemRepository : ITaskItemRepository
                 reorderPosition,
                 task);
 
-            // Đánh lại toàn bộ position
+            // Đánh lại toàn bộ position (chỉ gọi SetPosition khi vị trí thực sự đổi để tránh tăng xmin thừa)
             for (var index = 0; index < tasks.Count; index++)
             {
-                tasks[index].SetPosition(index);
+                if (tasks[index].Position != index)
+                    tasks[index].SetPosition(index);
             }
 
             return task;
@@ -197,7 +214,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
         for (var index = 0; index < sourceTasks.Count; index++)
         {
-            sourceTasks[index].SetPosition(index);
+            if (sourceTasks[index].Position != index)
+                sourceTasks[index].SetPosition(index);
         }
 
         // =========================================================
@@ -236,7 +254,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
         for (var index = 0; index < destinationTasks.Count; index++)
         {
-            destinationTasks[index].SetPosition(index);
+            if (destinationTasks[index].Position != index)
+                destinationTasks[index].SetPosition(index);
         }
 
         return task;
@@ -307,19 +326,30 @@ public sealed class TaskItemRepository : ITaskItemRepository
     // 5. FILTER STATUS
     // =========================================================
 
-    if (!string.IsNullOrWhiteSpace(status) &&
-        Enum.TryParse<
+    if (!string.IsNullOrWhiteSpace(status))
+    {
+        if (string.Equals(status.Trim(), "Overdue", StringComparison.OrdinalIgnoreCase))
+        {
+            var startOfTodayUtc = DateTime.UtcNow.Date;
+            var doneValue = (int)EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+            query = query.Where(t =>
+                (int)t.Status != doneValue &&
+                t.DueDate.HasValue &&
+                t.DueDate.Value < startOfTodayUtc);
+        }
+        else if (Enum.TryParse<
             EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus>(
                 status,
                 true,
                 out var parsedStatus))
-    {
-        // So sánh underlying int để tránh xung đột
-        // giữa các type TaskStatus khác nhau.
-        var statusValue = (int)parsedStatus;
+        {
+            // So sánh underlying int để tránh xung đột
+            // giữa các type TaskStatus khác nhau.
+            var statusValue = (int)parsedStatus;
 
-        query = query.Where(t =>
-            (int)t.Status == statusValue);
+            query = query.Where(t =>
+                (int)t.Status == statusValue);
+        }
     }
 
 
@@ -329,11 +359,15 @@ public sealed class TaskItemRepository : ITaskItemRepository
 
     if (assigneeId.HasValue)
     {
+        var aid = assigneeId.Value;
         query = query.Where(t =>
             _db.TaskAssignments.Any(a =>
                 a.TaskId == t.Id &&
                 a.IsActive &&
-                a.EmployeeId == assigneeId.Value));
+                (a.EmployeeId == aid ||
+                 _db.EmployeeProfiles.Any(ep =>
+                     (ep.Id == aid || ep.UserId == aid) &&
+                     (a.EmployeeId == ep.UserId || a.EmployeeId == ep.Id)))));
     }
 
 

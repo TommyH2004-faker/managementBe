@@ -1,30 +1,34 @@
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.CreateProject;
 using FluentValidation;
+
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.CreateProject;
+
 public class CreateProjectValidation : AbstractValidator<CreateProjectCommand>
 {
     public CreateProjectValidation()
     {
         RuleFor(x => x.Code)
-            .NotEmpty().WithMessage("Project code là bắt buộc.")
-            .MaximumLength(50).WithMessage("Project code không được vượt quá 50 ký tự.");
+            .NotEmpty().WithMessage("Vui lòng nhập mã dự án.")
+            .MaximumLength(50).WithMessage("Mã dự án không được vượt quá 50 ký tự.");
 
         RuleFor(x => x.Name)
-            .NotEmpty().WithMessage("Project name là bắt buộc.")
-            .MaximumLength(100).WithMessage("Project name không được vượt quá 100 ký tự.");
+            .NotEmpty().WithMessage("Vui lòng nhập tên dự án.")
+            .MaximumLength(100).WithMessage("Tên dự án không được vượt quá 100 ký tự.");
 
         RuleFor(x => x.Description)
-            .MaximumLength(500).WithMessage("Project description không được vượt quá 500 ký tự.");
+            .MaximumLength(500).WithMessage("Mô tả dự án không được vượt quá 500 ký tự.");
 
         RuleFor(x => x.DepartmentId)
-            .NotEmpty().WithMessage("Department ID là bắt buộc.");
+            .NotEmpty().WithMessage("Vui lòng chọn phòng ban chủ quản.");
 
         RuleFor(x => x.ManagerId)
-            .NotEmpty().WithMessage("Manager ID là bắt buộc.");
+            .NotEmpty().WithMessage("Vui lòng chọn Quản lý dự án.");
+
         RuleFor(x => x.Priority)
-            .IsInEnum().WithMessage("project priority không hợp lệ.");
+            .IsInEnum().WithMessage("Độ ưu tiên dự án không hợp lệ.");
+
         RuleFor(x => x.StartDate)
             .LessThanOrEqualTo(x => x.EndDate ?? DateTime.MaxValue)
-            .WithMessage("Start date phải nhỏ hơn hoặc bằng ngày kết thúc.");
+            .WithMessage("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.");
     }
 }

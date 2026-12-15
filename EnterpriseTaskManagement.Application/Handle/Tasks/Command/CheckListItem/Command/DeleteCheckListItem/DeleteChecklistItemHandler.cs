@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -21,6 +22,7 @@ public sealed class DeleteChecklistItemHandler
     private readonly ITaskItemRepository? _taskRepository;
     private readonly ICurrentUser? _currentUser;
     private readonly IPublisher? _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public DeleteChecklistItemHandler(
         IChecklistItemRepository repository,
@@ -30,7 +32,8 @@ public sealed class DeleteChecklistItemHandler
         IActivityTrail activityTrail,
         ITaskItemRepository? taskRepository = null,
         ICurrentUser? currentUser = null,
-        IPublisher? publisher = null)
+        IPublisher? publisher = null,
+        IProjectAccessService? projectAccessService = null)
     {
         _repository = repository;
         _checklistRepository = checklistRepository;
@@ -40,6 +43,7 @@ public sealed class DeleteChecklistItemHandler
         _taskRepository = taskRepository;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -67,7 +71,9 @@ public sealed class DeleteChecklistItemHandler
         var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
             _taskRepository,
             checklist.TaskId,
-            cancellationToken);
+            cancellationToken,
+            _currentUser,
+            _projectAccessService);
         if (taskCheck.IsFailure)
         {
             return Result.Failure(taskCheck.Error);
@@ -102,7 +108,7 @@ public sealed class DeleteChecklistItemHandler
             checklist.Reopen();
 
         var description =
-            $"Deleted checklist item {itemId} from checklist {checklistId}.";
+            $"Đã xóa mục '{item.Content}' khỏi danh sách kiểm tra '{checklist.Title}'.";
 
         await _auditTrail.RecordAsync(
             module: AuditModule.ProjectManagement,
@@ -120,7 +126,7 @@ public sealed class DeleteChecklistItemHandler
         await _activityTrail.RecordAsync(
             activityType: ActivityType.ChecklistChanged,
             entityId: taskId,
-            title: "Checklist item deleted",
+            title: "Đã xóa mục kiểm tra",
             description: description,
             cancellationToken: cancellationToken);
 

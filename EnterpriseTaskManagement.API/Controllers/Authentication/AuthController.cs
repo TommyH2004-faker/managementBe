@@ -441,8 +441,30 @@ public sealed class AuthController : ApiController
         [FromBody] CreateUserCommand command,
         CancellationToken cancellationToken)
     {
+        if (!_configuration.GetValue<bool>("Security:AllowSelfRegistration"))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                isSuccess = false,
+                statusCode = StatusCodes.Status403Forbidden,
+                code = "Auth.SelfRegistrationDisabled",
+                message = "Tính năng tự đăng ký hiện đang tắt. Vui lòng liên hệ quản trị viên để được cấp tài khoản."
+            });
+        }
+
         var result = await _mediator.Send(command, cancellationToken);
         return HandleResult(result);
+    }
+
+    [HttpGet("public-config")]
+    [HttpGet("/api/auth/public-config")]
+    [AllowAnonymous]
+    public IActionResult GetPublicConfig()
+    {
+        return Ok(new
+        {
+            allowSelfRegistration = _configuration.GetValue<bool>("Security:AllowSelfRegistration")
+        });
     }
 
     [HttpGet("verify-email")]

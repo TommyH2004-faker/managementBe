@@ -96,6 +96,7 @@ public sealed class WorkflowPhase3NotificationTests
         var employeeId = Guid.NewGuid();
         var (project, board, todoCol, inProgCol, _, _) = SetupBoard(pmId);
         var task = TaskItem.Create(project.Id, board.Id, todoCol.Id, "Task Toggle", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
+        task.AddAssignee(employeeId, pmId);
 
         var publisher = new Mock<IPublisher>();
 
@@ -121,6 +122,7 @@ public sealed class WorkflowPhase3NotificationTests
 
         // 1. Todo -> Review trực tiếp bị chặn (bắt buộc qua InProgress), không bắn sự kiện
         var task1 = TaskItem.Create(project.Id, board.Id, todoCol.Id, "Task From Todo", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
+        task1.AddAssignee(employeeId, pmId);
         var cycle1 = Guid.NewGuid();
         var pub1 = new Mock<IPublisher>();
         var res1 = await BuildMoveHandler(project, task1, reviewCol, employeeId, pub1, cycle1)
@@ -131,6 +133,7 @@ public sealed class WorkflowPhase3NotificationTests
 
         // 2. InProgress -> Review
         var task2 = TaskItem.Create(project.Id, board.Id, inProgCol.Id, "Task From InProg", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
+        task2.AddAssignee(employeeId, pmId);
         task2.ChangeStatus(TaskStatusEnum.InProgress);
         var cycle2 = Guid.NewGuid();
         var pub2 = new Mock<IPublisher>();

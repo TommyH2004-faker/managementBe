@@ -1,297 +1,84 @@
-# 🚀 Hướng dẫn triển khai hệ thống từ A đến Z
+# MH Work — Hệ thống Quản lý Dự án & Công việc Doanh nghiệp
 
-**Backend:** .NET 8 + PostgreSQL (pgvector) chạy Docker trên VPS Ubuntu **Frontend:** React 19 trên Vercel **CI/CD:** GitHub Actions
-
----
-
-## 1. Tổng quan
-
-### 1.1. Các file đã có sẵn trong mã nguồn
-
-Bạn **không cần viết thêm** file cấu hình nào, chỉ cần làm theo 6 bước bên dưới.
-
-| # | File | Vị trí | Chức năng |
-| --- | --- | --- | --- |
-| 1 | `Dockerfile` | `EnterpriseTaskManagement/` | Đóng gói Backend .NET 8 (multi-stage, múi giờ VN, cổng 5000) |
-| 2 | `docker-compose.yml` | `EnterpriseTaskManagement/` | Chạy PostgreSQL 16 (pgvector) + Backend API, đọc biến từ `.env` |
-| 3 | `.env` | `EnterpriseTaskManagement/` | Chứa key và cấu hình thật (đã bị `.gitignore` chặn) |
-| 4 | `Program.cs` | `EnterpriseTaskManagement.API/` | Tự bật extension `vector` và chạy `Database.Migrate()` |
-| 5 | `nginx-production.conf` | `deploy/` | Nginx HTTPS + WebSocket (`/hubs/chat`) cho SignalR |
-| 6 | `deploy-backend.yml` | `.github/workflows/` | Tự SSH vào VPS cập nhật Docker khi `git push` |
-| 7 | `vercel.json` | `FeManagement/` | Tránh lỗi 404 khi F5 trên React Router |
-
-### 1.2. Lộ trình 6 bước
-
-```mermaid
-flowchart LR
-    B1["1. Trỏ DNS"] --> B2["2. Điền .env"]
-    B2 --> B3["3. Push GitHub"]
-    B3 --> B4["4. Chạy BE trên VPS"]
-    B4 --> B5["5. Deploy FE Vercel"]
-    B5 --> B6["6. GitHub Secrets"]
-```
-
-> **Chuẩn bị trước:** 1 tên miền, 1 VPS Ubuntu (có quyền root/sudo), tài khoản GitHub và Vercel. Trong tài liệu, thay `yourdomain.com` bằng tên miền thật của bạn.
+**MH Work** là nền tảng quản lý tổ chức, dự án, công việc và phối hợp nội bộ dành cho doanh nghiệp vừa và nhỏ (SME). Hệ thống được xây dựng theo kiến trúc **Clean Architecture + CQRS (MediatR) + DDD** ở Backend (.NET 10) kết hợp **React + TypeScript + Vite** ở Frontend, tích hợp **Realtime (SignalR + Web Push)** và **Trợ lý AI (Gemini + pgvector)** có kiểm soát chặt chẽ theo phân quyền dữ liệu.
 
 ---
 
-## 2. Bước 1 — Trỏ DNS
+## 1. Quy mô & Chỉ số kỹ thuật thực tế
 
-Vào trang quản lý tên miền (Tenten, Nhân Hòa, Mắt Bão, Namecheap, Cloudflare...) và tạo **3 bản ghi**:
-
-| Loại | Host | Giá trị | TTL | Mục đích |
-| --- | --- | --- | --- | --- |
-| **A** | `@` | `76.76.21.21` | Auto / 300 | `yourdomain.com` → Vercel (Frontend) |
-| **CNAME** | `www` | `cname.vercel-dns.com` | Auto / 300 | `www.yourdomain.com` → Vercel |
-| **A** | `api` | `IP_VPS_CỦA_BẠN` | Auto / 300 | `api.yourdomain.com` → VPS (Backend) |
-
-> ⚠️ **Dùng Cloudflare?** Đặt bản ghi `api` ở chế độ **DNS only (mây xám)** trong lúc cài SSL ở Bước 4, để tránh xung đột kết nối và WebSocket.
-
----
-
-## 3. Bước 2 — Điền file `.env` của Backend
-
-Mở `EnterpriseTaskManagement/.env` trên máy và điền **16 biến** sau.
-
-### Database
-
-| Biến | Giá trị | Ghi chú |
-| --- | --- | --- |
-| `POSTGRES_DB` | `EnterpriseTaskDb` | Giữ mặc định |
-| `POSTGRES_USER` | `etm_admin` | Giữ mặc định |
-| `POSTGRES_PASSWORD` | *Tự đặt* | Mật khẩu mạnh, không chứa dấu cách |
-
-### Bảo mật và địa chỉ
-
-| Biến | Giá trị | Ghi chú |
-| --- | --- | --- |
-| `JWT_SECRET_KEY` | Chuỗi ngẫu nhiên **≥ 64 ký tự** | Không dùng chuỗi mẫu, hãy tự sinh chuỗi riêng |
-| `BACKEND_BASE_URL` | `https://api.yourdomain.com` | Không có dấu `/` cuối |
-| `FRONTEND_BASE_URL` | `https://yourdomain.com` | Không có dấu `/` cuối |
-| `CORS_ORIGIN_0` | `https://yourdomain.com` | Cho phép gọi API |
-| `CORS_ORIGIN_1` | `https://www.yourdomain.com` | Bản có `www` |
-| `CORS_ORIGIN_2` | `https://ten-app.vercel.app` | Link Vercel cấp, cập nhật lại sau Bước 5 |
-
-### Dịch vụ bên thứ ba
-
-| Biến | Giá trị | Lấy ở đâu |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | `AIzaSy...` | [Google AI Studio](https://aistudio.google.com/) |
-| `CLOUDINARY_CLOUD_NAME` | Cloud name | Dashboard Cloudinary |
-| `CLOUDINARY_API_KEY` | API key | Dashboard Cloudinary |
-| `CLOUDINARY_API_SECRET` | API secret | Dashboard Cloudinary |
-| `EMAIL_USERNAME` | `email@gmail.com` | Gmail dùng để gửi thông báo |
-| `EMAIL_PASSWORD` | App Password 16 ký tự | Mật khẩu ứng dụng của Google |
-| `EMAIL_FROM_EMAIL` | `email@gmail.com` | Giống `EMAIL_USERNAME` |
-
-> 💡 Các key Gemini, Cloudinary, Email đang chạy tốt có thể copy từ `appsettings.Development.json`. 🔐 **Không chia sẻ** file `.env` hay các key này qua chat, ảnh chụp màn hình hoặc tài liệu. Nếu từng lộ, hãy tạo lại key mới.
+| Thành phần | Công nghệ & Quy mô hiện tại |
+|---|---|
+| **Backend API** | .NET 10, ASP.NET Core Web API, Clean Architecture (Domain / Application / Infrastructure / API), CQRS với MediatR, **34 Controllers**, **187 Command/Query Handlers**, **57 Domain Entities** |
+| **Frontend Web** | React, TypeScript, Vite, CoreUI, Redux, `@hello-pangea/dnd`, **214 Views/Components**, **28 Service Modules** |
+| **Cơ sở dữ liệu** | PostgreSQL + EF Core (Global Soft-Delete Filters, Optimistic Concurrency `xmin`), **pgvector** cho tìm kiếm ngữ nghĩa AI |
+| **Thời gian thực** | SignalR (đồng bộ Kanban, Tin nhắn, Thông báo tức thì) + Web Push (VAPID) |
+| **AI & Tự động hóa** | Google Gemini API (Chatbot RAG theo quyền, Tạo việc nhanh, Phân rã Checklist, Tóm tắt thảo luận, Dự báo rủi ro dự án, Tổng hợp lịch biểu) + Rate Limiting theo người dùng + Bộ nhớ đệm phiên |
+| **Kiểm thử tự động** | xUnit + Moq + EF Core InMemory — **181 bài kiểm thử tự động đạt 100%** (`dotnet test -c Release`, 0 lỗi) |
+| **Vận hành & Triển khai** | Serilog (structured logging), `/health` Database Health Check, Docker + Docker Compose, Nginx Reverse Proxy, GitHub Actions CI/CD, Script sao lưu/khôi phục PostgreSQL |
 
 ---
 
-## 4. Bước 3 — Push code lên GitHub
+## 2. Các phân hệ chức năng chính
 
-`.env` và `appsettings.Development.json` đã bị `.gitignore` chặn nên sẽ **không** bị đẩy lên.
+### 2.1. Tổ chức, Nhân sự & Phân quyền (RBAC + Ngữ cảnh)
+- Quản lý **Phòng ban**, **Chức vụ**, **Hồ sơ nhân viên** (hỗ trợ nhập hàng loạt từ CSV kèm tệp mẫu bàn giao), **Tài khoản**, **Vai trò & Quyền chức năng**.
+- Xác thực **JWT Access/Refresh Token**, xác thực email, quên/đặt lại mật khẩu an toàn, **Quản lý & thu hồi phiên đăng nhập** theo từng thiết bị/IP.
+- **Khóa tự đăng ký công khai** theo mặc định (chỉ Admin cấp tài khoản hoặc chủ động bật lại qua cấu hình).
+- **Phân quyền hợp nhất 2 lớp (RBAC + Ngữ cảnh Dự án/Phòng ban):**
+  - **Admin:** Quản trị toàn hệ thống, tổ chức, phân quyền, nhật ký kiểm toán và phiên đăng nhập.
+  - **Trưởng phòng chủ quản:** Khởi tạo dự án của phòng ban, giám sát dự án trong phòng, chỉ định hoặc **chuyển giao Quản lý dự án (PM)** (hỗ trợ cả thành viên chính thức liên phòng ban đang tham gia dự án).
+  - **Quản lý dự án (PM):** Điều hành dự án, quản lý thành viên, phân công, phê duyệt/từ chối nghiệm thu, mở lại hoặc xóa mềm công việc.
+  - **Nhân viên (Member):** Tạo công việc, tạo nhãn mới, phân công đồng nghiệp ngang cấp cho công việc mình tạo, thực thi công việc được giao (kéo cột, Checklist, Nhãn, Tệp đính kèm), bình luận trao đổi. **Bị chặn hoàn toàn** thao tác tự gán, kéo cột, sửa Checklist/Nhãn/Tệp trên công việc của người khác.
+  - **Chỉ xem (Viewer):** Chế độ chỉ đọc 100% ở cả giao diện lẫn API.
 
+### 2.2. Quản lý Dự án & Bảng công việc Kanban
+- **Khởi tạo dự án chạy ngay (Phương án A):** Dự án sau khi tạo đi thẳng vào trạng thái **Đang hoạt động** với bảng Kanban chuẩn 4 cột (`Cần làm → Đang thực hiện → Chờ duyệt → Hoàn thành`).
+- Vòng đời dự án đầy đủ: *Đang lên kế hoạch, Đang hoạt động, Tạm dừng, Đã hoàn thành, Đã hủy* — đi kèm **ProjectGuard** tự động khóa ghi khi dự án ở chế độ chỉ đọc.
+- **Bảng Kanban thời gian thực:** Kéo thả mượt mà, giới hạn WIP mỗi cột, bộ lọc **"Việc của tôi"**, chuyển cột nhanh trên điện thoại, hiển thị nhãn màu (tối đa 3 nhãn + `+N`), cảnh báo quá hạn.
+- **Cổng kiểm duyệt nghiêm ngặt:** Công việc bắt buộc đi qua `Chờ duyệt` trước khi `Hoàn thành`; chỉ Admin/Trưởng phòng/PM mới có quyền phê duyệt hoặc yêu cầu chỉnh sửa (bắt buộc nhập lý do); việc `Hoàn thành` tự động khóa chỉnh sửa để bảo toàn KPI.
+- **Quản lý thành viên an toàn:** Kiểm tra và chuyển giao/bỏ gán công việc chưa xong trước khi gỡ thành viên khỏi dự án.
+
+### 2.3. Lịch biểu, Trao đổi, Tệp & Thùng rác
+- **Lịch biểu đa chế độ:** Xem theo Tháng, Tuần, Danh sách ngày (Agenda) và **Phân bổ tải nhân sự (Workload)**, kéo thả dời hạn, gửi nhắc hạn trực tiếp.
+- **Trao đổi & Thông báo:** Bình luận đa cấp có `@mention`, nhắn tin nội bộ realtime, trung tâm thông báo phân loại và thông báo đẩy trình duyệt.
+- **Quản lý tệp đính kèm:** Kiểm soát định dạng an toàn, giới hạn kích thước (25MB/tệp, 500MB/dự án), tích hợp lưu trữ Cloudinary/Local.
+- **Thùng rác (Recycle Bin):** Xóa mềm và **Khôi phục / Xóa vĩnh viễn** Dự án và Công việc an toàn theo đúng phạm vi quyền.
+
+### 2.4. Dashboard, Báo cáo & Nhật ký Kiểm toán
+- **Dashboard phân vai trò:** 4 chỉ số KPI trọng tâm theo đúng phạm vi quyền (nhân viên xem việc cá nhân; quản lý/Admin xem tổng quan dự án), kèm biểu đồ trạng thái, độ ưu tiên, hoạt động gần đây và Checklist khởi tạo cho Admin.
+- **Báo cáo 3 góc nhìn trọng tâm:** *Tiến độ dự án*, *Hiệu suất nhân viên*, *Tổng hợp phòng ban* (hỗ trợ lọc và xuất báo cáo).
+- **Nhật ký kiểm toán (Audit Log) & Hoạt động (Activity Log):** Giao diện so sánh **Trước thay đổi → Sau thay đổi** dễ đọc cho người không chuyên (ẩn dữ liệu JSON kỹ thuật trong mục mở rộng cho IT).
+
+### 2.5. Bộ Trợ lý AI tích hợp (Gemini + pgvector)
+- **Chatbot AI nội bộ:** Trả lời câu hỏi và tra cứu theo đúng phạm vi dự án/công việc người dùng có quyền xem; áp dụng **Rate Limiting theo người dùng** chống spam và kiểm soát chi phí token.
+- **4 công cụ AI năng suất:**
+  1. *AI Tạo việc nhanh* (điền sẵn tiêu đề, mô tả, ưu tiên, hạn chót, checklist từ câu lệnh tự nhiên).
+  2. *AI Trợ lý công việc* (phân rã đầu việc thành Checklist và tóm tắt bình luận thảo luận).
+  3. *AI Dự báo rủi ro dự án* (chấm điểm rủi ro 0–100, chẩn đoán và khuyến nghị hành động).
+  4. *AI Tổng hợp lịch công việc* (đối chiếu số liệu thật từ DB, liệt kê việc cần xử lý/quá hạn).
+- **Bộ nhớ đệm kết quả AI theo phiên (`sessionStorage`):** Lưu giữ kết quả phân tích 30 phút và tự quay lại màn hình phân tích sau khi bấm xem chi tiết công việc, tránh mất dữ liệu và tiết kiệm chi phí gọi lại AI.
+
+---
+
+## 3. Tài liệu liên quan
+
+- Kiến trúc & danh mục thư viện: [TECHNOLOGIES.md](./TECHNOLOGIES.md)
+- Hướng dẫn triển khai Docker / VPS / Nginx / GitHub Actions: [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
+- Hướng dẫn sao lưu & khôi phục dữ liệu: [docs/DEPLOYMENT_AND_BACKUP_GUIDE.md](./docs/DEPLOYMENT_AND_BACKUP_GUIDE.md)
+- Hướng dẫn kiểm thử UX & bàn giao: [docs/UX_FIXES_AND_TEST_GUIDE.md](./docs/UX_FIXES_AND_TEST_GUIDE.md)
+- Mẫu mô tả dự án cho CV & phỏng vấn: [docs/CV_PROJECT_SUMMARY.md](./docs/CV_PROJECT_SUMMARY.md)
+
+---
+
+## 4. Lệnh chạy nhanh cho lập trình viên
+
+### Chạy kiểm thử tự động (Backend)
 ```powershell
-# Backend: mở Terminal tại EnterpriseTaskManagement
-git push origin main
-
-# Frontend: mở Terminal tại FeManagement
-git push origin main
+dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj -c Release --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
 ```
 
----
-
-## 5. Bước 4 — Cài và chạy Backend trên VPS
-
-SSH vào VPS:
-
-```bash
-ssh root@IP_VPS_CUA_BAN
+### Cập nhật Database Migration (EF Core)
+```powershell
+dotnet ef migrations add <TenMigration> --project EnterpriseTaskManagement.Infrastructure --startup-project EnterpriseTaskManagement.API
+dotnet ef database update --project EnterpriseTaskManagement.Infrastructure --startup-project EnterpriseTaskManagement.API
 ```
-
-### 4.1. Cài Docker, Git, Nginx, Certbot (chỉ làm 1 lần)
-
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y git curl nginx certbot python3-certbot-nginx docker.io docker-compose-v2
-sudo systemctl enable --now docker
-sudo systemctl enable --now nginx
-```
-
-### 4.2. Mở tường lửa (SSH, HTTP, HTTPS)
-
-```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 'Nginx Full'
-sudo ufw --force enable
-```
-
-### 4.3. Clone mã nguồn
-
-```bash
-sudo mkdir -p /var/www/enterprise-task
-cd /var/www/enterprise-task
-git clone https://github.com/TEN_TAI_KHOAN/TEN_REPO_BACKEND.git .
-```
-
-> Repo **Private**: khi được hỏi mật khẩu, dán **Personal Access Token (PAT)** của GitHub.
-
-### 4.4. Tạo `.env` trên VPS
-
-```bash
-nano /var/www/enterprise-task/.env
-```
-
-1. Dán toàn bộ nội dung `.env` đã điền ở Bước 2 (chuột phải để dán).
-2. Lưu: `Ctrl + O` → `Enter` → thoát: `Ctrl + X`.
-3. Khóa quyền đọc file:
-
-```bash
-chmod 600 /var/www/enterprise-task/.env
-```
-
-### 4.5. Khởi chạy bằng Docker Compose
-
-```bash
-cd /var/www/enterprise-task
-docker compose up -d --build
-```
-
-Hệ thống sẽ tự: tải PostgreSQL 16 + pgvector, build .NET 8, rồi chạy `CREATE EXTENSION IF NOT EXISTS vector;` và `Database.Migrate()` để tạo bảng, roles, permissions.
-
-Kiểm tra:
-
-```bash
-docker compose ps
-docker compose logs -f backend
-```
-
-✅ Thấy `Cơ sở dữ liệu đã sẵn sàng!` và `Now listening on: http://[::]:5000` là thành công. Bấm `Ctrl + C` để thoát xem log.
-
-### 4.6. Nginx Reverse Proxy và HTTPS miễn phí
-
-**a) Tạo file cấu hình:**
-
-```bash
-sudo nano /etc/nginx/sites-available/etm-api.conf
-```
-
-**b) Dán nội dung (thay `api.yourdomain.com` bằng tên miền API thật):**
-
-```nginx
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-server {
-    listen 80;
-    server_name api.yourdomain.com;
-    client_max_body_size 50M;
-
-    # WebSocket cho SignalR (Chat, Notification, Kanban realtime)
-    location /hubs/ {
-        proxy_pass         http://127.0.0.1:5000;
-        proxy_http_version 1.1;
-        proxy_set_header   Upgrade $http_upgrade;
-        proxy_set_header   Connection $connection_upgrade;
-        proxy_set_header   Host $host;
-        proxy_set_header   X-Real-IP $remote_addr;
-        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
-
-    # RESTful API
-    location / {
-        proxy_pass         http://127.0.0.1:5000;
-        proxy_http_version 1.1;
-        proxy_set_header   Host $host;
-        proxy_set_header   X-Real-IP $remote_addr;
-        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-**c) Kích hoạt và cấp SSL:**
-
-```bash
-sudo ln -s /etc/nginx/sites-available/etm-api.conf /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-sudo certbot --nginx -d api.yourdomain.com
-```
-
-Certbot sẽ hỏi email → nhập email của bạn → gõ `Y` đồng ý. Xong, `https://api.yourdomain.com` đã có HTTPS.
-
----
-
-## 6. Bước 5 — Deploy Frontend lên Vercel
-
-1. Vào [vercel.com](https://vercel.com), đăng nhập bằng **GitHub**.
-2. **Add New… → Project** → chọn repo `FeManagement` → **Import**.
-3. Ở **Environment Variables**, thêm **1 biến**:
-   - **Name:** `VITE_API_BASE_URL`
-   - **Value:** `https://api.yourdomain.com` (không có `/` cuối)
-4. Bấm **Deploy**, đợi khoảng 30 giây.
-5. Gắn tên miền chính: **Settings → Domains** → nhập `yourdomain.com` → **Add**.
-
-Vercel tự nhận bản ghi DNS ở Bước 1 và cấp SSL cho cả `yourdomain.com` lẫn `www.yourdomain.com`.
-
-> Nhớ cập nhật `CORS_ORIGIN_2` trong `.env` trên VPS bằng link Vercel thật, rồi chạy `docker compose up -d`.
-
----
-
-## 7. Bước 6 — Bật CI/CD tự động (GitHub Actions)
-
-Sau bước này, mỗi lần `git push` Backend, GitHub tự SSH vào VPS và cập nhật Docker.
-
-1. Vào repo **Backend** trên GitHub.
-2. **Settings → Secrets and variables → Actions → New repository secret**.
-3. Tạo các secret sau:
-
-| Secret | Giá trị | Giải thích |
-| --- | --- | --- |
-| `VPS_HOST` | `103.xxx.xxx.xxx` | IP của VPS |
-| `VPS_PORT` | `22` | Cổng SSH |
-| `VPS_USER` | `root` hoặc `ubuntu` | Tài khoản đăng nhập |
-| `VPS_PASSWORD` | Mật khẩu SSH | Hoặc dùng `VPS_SSH_KEY` (khuyến nghị) |
-
-> 🔒 **Khuyến nghị:** dùng **SSH Key** thay mật khẩu (tạo bằng `ssh-keygen`, đặt public key vào `~/.ssh/authorized_keys` trên VPS, dán private key vào secret `VPS_SSH_KEY`). Nên dùng user thường thay vì `root`.
-
-### 🎉 Hoàn tất
-
-| Khi bạn sửa | Làm gì | Kết quả |
-| --- | --- | --- |
-| **Frontend** | `git push` | Vercel cập nhật sau khoảng 30 giây |
-| **Backend** | `git push` | GitHub Actions cập nhật Docker sau khoảng 1 phút |
-
----
-
-## 8. Phụ lục — Lệnh quản trị nhanh
-
-Chạy tại `/var/www/enterprise-task`:
-
-```bash
-docker compose ps                      # Trạng thái container
-docker compose logs -f backend         # Log Backend
-docker compose logs -f db              # Log PostgreSQL
-docker compose up -d                   # Áp dụng thay đổi .env
-docker compose restart                 # Khởi động lại toàn bộ
-
-# Sao lưu database ra file .sql
-docker exec -t etm_postgres_db pg_dump -U etm_admin EnterpriseTaskDb > backup_$(date +%F).sql
-```
-
-### Xử lý sự cố thường gặp
-
-| Triệu chứng | Cách kiểm tra |
-| --- | --- |
-| Frontend gọi API bị chặn | Kiểm tra `CORS_ORIGIN_*` trong `.env` và `VITE_API_BASE_URL` trên Vercel |
-| Chat/realtime không kết nối | Kiểm tra block `/hubs/` trong Nginx; Cloudflare phải để DNS only |
-| Backend không lên | `docker compose logs -f backend`, kiểm tra biến `.env` thiếu hoặc sai |
-| F5 bị 404 trên Frontend | Kiểm tra `vercel.json` đã được push |

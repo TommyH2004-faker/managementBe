@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # ------------------------------------------------------------
   # CSDL: PostgreSQL 16 tích hợp sẵn extension pgvector cho AI
@@ -11,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-EnterpriseTaskDb}
       POSTGRES_USER: ${POSTGRES_USER:-etm_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -19,9 +17,15 @@ services:
       - etm_network
     ports:
       - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   # ------------------------------------------------------------
-  # BACKEND: .NET 8 Web API + SignalR Hubs
+  # BACKEND: .NET 10 Web API + SignalR Hubs
   # ------------------------------------------------------------
   backend:
     build:
@@ -30,13 +34,14 @@ services:
     container_name: etm_backend_api
     restart: always
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-EnterpriseTaskDb};Username=${POSTGRES_USER:-etm_admin};Password=${POSTGRES_PASSWORD};Include Error Detail=true
+      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-EnterpriseTaskDb};Username=${POSTGRES_USER:-etm_admin};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       - JwtOptions__Issuer=EnterpriseTaskManagement
       - JwtOptions__Audience=EnterpriseTaskManagementClient
-      - JwtOptions__SecretKey=${JWT_SECRET_KEY}
+      - JwtOptions__SecretKey=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       - JwtOptions__ExpirationInMinutes=${JWT_EXPIRATION_MINUTES:-60}
       - JwtOptions__RefreshTokenExpirationInDays=${JWT_REFRESH_DAYS:-7}
       - AppUrls__BackendBaseUrl=${BACKEND_BASE_URL:-https://api.yourdomain.com}
@@ -45,6 +50,12 @@ services:
       - Cors__AllowedOrigins__0=${CORS_ORIGIN_0}
       - Cors__AllowedOrigins__1=${CORS_ORIGIN_1}
       - Cors__AllowedOrigins__2=${CORS_ORIGIN_2}
+      - Security__AllowSelfRegistration=${SECURITY_ALLOW_SELF_REGISTRATION:-false}
+      - Seed__AdminUsername=${SEED_ADMIN_USERNAME:-admin}
+      - Seed__AdminEmail=${SEED_ADMIN_EMAIL:-admin@company.local}
+      - Seed__AdminPassword=${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in .env}
+      - RateLimiting__AiPermitLimit=${RATE_LIMITING_AI_PERMIT_LIMIT:-15}
+      - RateLimiting__AiWindowSeconds=${RATE_LIMITING_AI_WINDOW_SECONDS:-60}
       # Cấu hình AI Gemini
       - AI__Gemini__ApiKey=${GEMINI_API_KEY}
       - AI__Gemini__ChatModel=gemini-flash-lite-latest
@@ -56,17 +67,25 @@ services:
       - Cloudinary__ApiKey=${CLOUDINARY_API_KEY}
       - Cloudinary__ApiSecret=${CLOUDINARY_API_SECRET}
       # Cấu hình Email SMTP
-      - EmailSettings__Host=smtp.gmail.com
-      - EmailSettings__Port=587
-      - EmailSettings__EnableSsl=true
+      - EmailSettings__Host=${EMAIL_HOST:-smtp.gmail.com}
+      - EmailSettings__Port=${EMAIL_PORT:-587}
+      - EmailSettings__EnableSsl=${EMAIL_ENABLE_SSL:-true}
       - EmailSettings__Username=${EMAIL_USERNAME}
       - EmailSettings__Password=${EMAIL_PASSWORD}
       - EmailSettings__FromEmail=${EMAIL_FROM_EMAIL}
-      - EmailSettings__FromName=Enterprise Task Management
+      - EmailSettings__FromName=${EMAIL_FROM_NAME:-MH Work}
     networks:
       - etm_network
     ports:
       - "127.0.0.1:5000:5000"
+    volumes:
+      - ./logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
 
 volumes:
   postgres_data:

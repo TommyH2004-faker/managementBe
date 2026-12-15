@@ -1,7 +1,9 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -14,7 +16,7 @@ using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.ApproveTaskReview;
 
-public sealed record ApproveTaskReviewCommand(Guid TaskId) : IRequest<Result>;
+public sealed record ApproveTaskReviewCommand(Guid TaskId, uint? Version = null) : IRequest<Result>;
 
 public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTaskReviewCommand, Result>
 {
@@ -27,6 +29,8 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
     private readonly IMediator _mediator;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IProjectAccessService? _projectAccessService;
+    private readonly ITaskColumnTransitionService? _transitionService;
+    private readonly IPublisher? _publisher;
 
     public ApproveTaskReviewCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -37,7 +41,9 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         IActivityTrail activity,
         IMediator mediator,
         IUnitOfWork unitOfWork,
-        IProjectAccessService? projectAccessService = null)
+        IProjectAccessService? projectAccessService = null,
+        ITaskColumnTransitionService? transitionService = null,
+        IPublisher? publisher = null)
     {
         _taskItemRepository = taskItemRepository;
         _columnRepository = columnRepository;
@@ -48,6 +54,8 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         _mediator = mediator;
         _unitOfWork = unitOfWork;
         _projectAccessService = projectAccessService;
+        _transitionService = transitionService;
+        _publisher = publisher;
     }
 
     public async Task<Result> Handle(ApproveTaskReviewCommand request, CancellationToken cancellationToken)
@@ -60,7 +68,7 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
             return Result.Failure(CommonErrors.NotFound);
 
         if (task.Status != TaskStatusEnum.Review)
-            return Result.Failure(new Error("Task.MustPassReviewBeforeDone", "Chỉ có thể phê duyệt công việc đang ở trạng thái Kiểm duyệt (Review).", ErrorType.Validation));
+            return Result.Failure(new Error("Task.AlreadyReviewed", "Công việc này không còn ở trạng thái Chờ duyệt hoặc đã được xử lý trước đó.", ErrorType.Conflict));
 
         var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
         if (project is null || project.IsDeleted)
@@ -91,15 +99,66 @@ public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTas
         if (doneCol is null)
             return Result.Failure(new Error("Board.DoneColumnNotFound", "Không tìm thấy cột 'Hoàn thành' trong bảng Kanban này.", Domain.Enums.ErrorType.NotFound));
 
-        // Use MoveTaskCommand to enforce all checks (WIP, predecessors, subtasks)
-        // Tắt Audit/Activity trong MoveTask nội bộ để chỉ ghi ĐÚNG 1 ActivityLog TaskApproved
+        // Luồng chuẩn: 1 transaction, 1 SaveChanges qua ITaskColumnTransitionService (không lồng MoveTaskCommand)
+        if (_transitionService is not null)
+        {
+            var transitionResult = await _transitionService.ExecuteTransitionAsync(
+                new TaskColumnTransitionRequest(
+                    TaskId: task.Id,
+                    TargetColumnId: doneCol.Id,
+                    Position: 0,
+                    ExpectedVersion: request.Version,
+                    IsReviewDecisionTransition: true,
+                    RequireReviewStatus: true,
+                    RequireManagerOrAdmin: true),
+                onBeforeSave: async (outcome, ct) =>
+                {
+                    await _audit.RecordAsync(
+                        AuditModule.ProjectManagement,
+                        AuditEntityType.Task,
+                        outcome.Task.Id,
+                        AuditAction.ChangeStatus,
+                        $"Phê duyệt hoàn thành công việc '{outcome.Task.Title}'.",
+                        cancellationToken: ct);
+
+                    await _activity.RecordAsync(
+                        ActivityType.TaskApproved,
+                        outcome.Task.Id,
+                        $"Đã phê duyệt hoàn thành công việc '{outcome.Task.Title}'",
+                        "Trạng thái: Review → Done",
+                        ct);
+                },
+                cancellationToken: cancellationToken);
+
+            if (transitionResult.IsFailure)
+                return Result.Failure(transitionResult.Error);
+
+            var outcome = transitionResult.Value!;
+            if (_publisher is not null)
+            {
+                await _publisher.Publish(
+                    new TaskCompletedEvent(
+                        outcome.Task.Id,
+                        outcome.Task.ProjectId,
+                        outcome.Task.BoardId,
+                        outcome.Task.Title,
+                        currentUserId,
+                        IsApproved: true),
+                    cancellationToken);
+            }
+
+            return Result.Success();
+        }
+
+        // Fallback cho unit test cũ khởi tạo handler bằng mock IMediator
         var moveResult = await _mediator.Send(
             new MoveTaskCommand(
                 task.Id,
                 doneCol.Id,
                 0,
                 SuppressAuditAndActivity: true,
-                IsReviewDecisionTransition: true),
+                IsReviewDecisionTransition: true,
+                Version: request.Version),
             cancellationToken);
         if (moveResult.IsFailure)
             return moveResult;

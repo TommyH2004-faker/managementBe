@@ -90,40 +90,20 @@ public sealed class ChecklistRepository : IChecklistRepository
                 child.ParentTaskId == task.Id &&
                 !child.IsDeleted &&
                 !child.IsArchived)
-            .Select(child => new
-            {
-                child.Id,
-                child.Progress,
-                child.StoryPoint
-            })
             .ToListAsync(cancellationToken);
 
         int progress;
 
-        if (children.Count > 0)
+        if (task.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done)
         {
-            var weightedChildren = children
-                .Where(child => child.StoryPoint > 0)
-                .ToList();
-
-            if (weightedChildren.Count > 0)
-            {
-                var totalStoryPoint = weightedChildren
-                    .Sum(child => child.StoryPoint);
-
-                var weightedProgress = weightedChildren
-                    .Sum(child => child.Progress * child.StoryPoint);
-
-                progress = (int)Math.Round(
-                    (double)weightedProgress / totalStoryPoint,
-                    MidpointRounding.AwayFromZero);
-            }
-            else
-            {
-                progress = (int)Math.Round(
-                    children.Average(child => child.Progress),
-                    MidpointRounding.AwayFromZero);
-            }
+            progress = 100;
+        }
+        else if (children.Count > 0)
+        {
+            // Trung bình đồng đều theo tiến độ các công việc con (không dùng StoryPoint).
+            progress = (int)Math.Round(
+                children.Average(child => child.Progress),
+                MidpointRounding.AwayFromZero);
         }
         else
         {

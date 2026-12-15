@@ -36,10 +36,11 @@ public sealed class ProjectAccessBehavior<TRequest, TResponse>
         var requestName = requestType.Name;
         var requestNamespace = requestType.Namespace ?? string.Empty;
 
-        // Bỏ qua các module Chat / Auth / AIChat không thuộc Project Management
+        // Bỏ qua các module Chat / Auth / AIChat / RecycleBin (RecycleBin thao tác trên bản ghi IsDeleted = true và tự kiểm tra quyền trong Handler)
         if (requestNamespace.Contains(".Chat.", StringComparison.Ordinal) ||
             requestNamespace.Contains(".ConversationChat.", StringComparison.Ordinal) ||
-            requestNamespace.Contains(".AIChat.", StringComparison.Ordinal))
+            requestNamespace.Contains(".AIChat.", StringComparison.Ordinal) ||
+            requestNamespace.Contains(".RecycleBin.", StringComparison.Ordinal))
         {
             return await next();
         }

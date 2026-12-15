@@ -39,8 +39,27 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using Serilog;
+using Serilog.Context;
 
 var builder = WebApplication.CreateBuilder(args);
+
+const string logOutputTemplate =
+    "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{TraceId}] {Message:lj}{NewLine}{Exception}";
+
+builder.Host.UseSerilog((_, _, loggerConfiguration) =>
+{
+    loggerConfiguration
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+        .Enrich.FromLogContext()
+        .WriteTo.Console(outputTemplate: logOutputTemplate)
+        .WriteTo.File(
+            "logs/etm-.log",
+            rollingInterval: Serilog.RollingInterval.Day,
+            retainedFileCountLimit: 30,
+            outputTemplate: logOutputTemplate);
+});
 
 // Kiểm tra cấu hình bắt buộc lúc khởi động để tránh lỗi ngầm khi deploy lên Server thật
 var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -120,6 +139,7 @@ builder.Services.AddScoped<
     IPermissionChecker,
     PermissionChecker>();
 builder.Services.AddScoped<IProjectAccessService, ProjectAccessService>();
+builder.Services.AddScoped<ITaskAssignmentGuard, TaskAssignmentGuard>();
 builder.Services.AddScoped<IDepartmentAccessService, DepartmentAccessService>();
 
 
@@ -280,6 +300,8 @@ builder.Services.AddScoped<IAuditTrail, AuditTrail>();
 builder.Services.AddScoped<IActivityTrail, ActivityTrail>();
 builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.ITaskScheduleValidator, EnterpriseTaskManagement.Application.Common.Services.TaskScheduleValidator>();
 builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.IWipLimitChecker, EnterpriseTaskManagement.Application.Common.Services.WipLimitChecker>();
+builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.IColumnConcurrencyGuard, EnterpriseTaskManagement.Infrastructure.Security.ColumnConcurrencyGuard>();
+builder.Services.AddScoped<EnterpriseTaskManagement.Application.Common.Services.ITaskColumnTransitionService, EnterpriseTaskManagement.Application.Common.Services.TaskColumnTransitionService>();
 builder.Services.Configure<TaskRulesOptions>(builder.Configuration.GetSection(TaskRulesOptions.SectionName));
 builder.Services.Configure<NotificationOptions>(builder.Configuration.GetSection(NotificationOptions.SectionName));
 builder.Services.Configure<WebPushOptions>(builder.Configuration.GetSection(WebPushOptions.SectionName));
@@ -375,6 +397,8 @@ var emailPermitLimit = builder.Configuration.GetValue("RateLimiting:EmailPermitL
 var emailWindowSeconds = builder.Configuration.GetValue("RateLimiting:EmailWindowSeconds", 300);
 var globalPermitLimit = builder.Configuration.GetValue("RateLimiting:GlobalPermitLimit", 180);
 var globalWindowSeconds = builder.Configuration.GetValue("RateLimiting:GlobalWindowSeconds", 60);
+var aiPermitLimit = builder.Configuration.GetValue("RateLimiting:AiPermitLimit", 15);
+var aiWindowSeconds = builder.Configuration.GetValue("RateLimiting:AiWindowSeconds", 60);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -382,14 +406,36 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, token) =>
     {
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
-        await context.HttpContext.Response.WriteAsJsonAsync(new
+        var httpContext = context.HttpContext;
+        var response = httpContext.Response;
+        var isAiRequest =
+            httpContext.Request.Path.StartsWithSegments("/api/v1/ai") ||
+            httpContext.Request.Path.StartsWithSegments("/api/v1/ai-chat") ||
+            httpContext.Request.Path.StartsWithSegments("/ai-chat");
+        var retryAfterSeconds = context.Lease.TryGetMetadata(
+            MetadataName.RetryAfter,
+            out TimeSpan retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : isAiRequest ? aiWindowSeconds : (int?)null;
+
+        response.StatusCode = StatusCodes.Status429TooManyRequests;
+        response.ContentType = "application/json; charset=utf-8";
+        if (retryAfterSeconds.HasValue)
+        {
+            response.Headers["Retry-After"] = retryAfterSeconds.Value.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var message = isAiRequest
+            ? $"Bạn đã gửi quá nhiều yêu cầu tới Trợ lý AI. Vui lòng chờ {retryAfterSeconds ?? aiWindowSeconds} giây rồi thử lại."
+            : "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi ít phút rồi thử lại.";
+
+        await response.WriteAsJsonAsync(new
         {
             status = StatusCodes.Status429TooManyRequests,
             errorCode = "TOO_MANY_REQUESTS",
-            message = "Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi ít phút rồi thử lại.",
-            traceId = context.HttpContext.TraceIdentifier
+            message,
+            traceId = httpContext.TraceIdentifier
         }, cancellationToken: token);
     };
 
@@ -434,6 +480,26 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             });
     });
+
+    options.AddPolicy("ai-user", httpContext =>
+    {
+        var userId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                     ?? httpContext.User.FindFirst("sub")?.Value;
+        var partitionKey = !string.IsNullOrWhiteSpace(userId)
+            ? $"ai:user:{userId}"
+            : $"ai:ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: partitionKey,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = aiPermitLimit,
+                Window = TimeSpan.FromSeconds(aiWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+
 options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
 {
     if (httpContext.Request.Path.StartsWithSegments("/hubs"))
@@ -470,6 +536,8 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddHealthChecks()
+    .AddCheck<EnterpriseTaskManagement.API.Common.Health.DatabaseHealthCheck>("postgresql");
 builder.Services.AddSwaggerGen(options =>
 {
     options.CustomSchemaIds(type => type.FullName?.Replace("+", ".") ?? type.Name);
@@ -488,6 +556,20 @@ var app = builder.Build();
 // ============================================================
 
 app.UseForwardedHeaders();
+
+app.UseSerilogRequestLogging(options =>
+{
+    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+        diagnosticContext.Set("TraceId", httpContext.TraceIdentifier);
+});
+
+app.Use(async (context, next) =>
+{
+    using (LogContext.PushProperty("TraceId", context.TraceIdentifier))
+    {
+        await next();
+    }
+});
 
 if (app.Environment.IsDevelopment())
 {
@@ -575,6 +657,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
+app.MapHealthChecks("/health").AllowAnonymous();
 
 // ============================================================
 // TỰ ĐỘNG TẠO EXTENSION VECTƠ & CHẠY DATABASE MIGRATIONS
@@ -587,18 +670,27 @@ using (var scope = app.Services.CreateScope())
     {
         var db = services.GetRequiredService<ApplicationDbContext>();
 
-        // pgvector là tùy chọn: thiếu thì chỉ cảnh báo, KHÔNG chặn migration
-        try
+        if (!db.Database.IsRelational())
         {
-            db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
+            logger.LogInformation("Đang dùng CSDL không quan hệ (InMemory) — bỏ qua Migration & Seeding khởi động.");
         }
-        catch (Exception ex)
+        else
         {
-            logger.LogWarning("pgvector chưa được cài trên PostgreSQL, bỏ qua. {Message}", ex.Message);
-        }
+            // pgvector là tùy chọn: thiếu thì chỉ cảnh báo, KHÔNG chặn migration
+            try
+            {
+                db.Database.ExecuteSqlRaw("CREATE EXTENSION IF NOT EXISTS vector;");
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("pgvector chưa được cài trên PostgreSQL, bỏ qua. {Message}", ex.Message);
+            }
 
-        logger.LogInformation("Đang áp dụng Database Migrations...");
-        db.Database.Migrate();
+            logger.LogInformation("Đang áp dụng Database Migrations...");
+            db.Database.Migrate();
+
+            var passwordHasher = services.GetRequiredService<EnterpriseTaskManagement.Application.Abstractions.Authentication.IPasswordHasher>();
+            FreshDatabaseSeeder.SeedIfNeeded(db, passwordHasher, builder.Configuration, logger);
 
         // Đồng bộ tính nhất quán dữ liệu Phòng ban <-> Chức vụ Nhân viên trong 1 Transaction lúc khởi động
         using (var tx = db.Database.BeginTransaction())
@@ -794,6 +886,7 @@ using (var scope = app.Services.CreateScope())
             db.SaveChanges();
             tx.Commit();
         }
+        }
 
         logger.LogInformation("Cơ sở dữ liệu đã sẵn sàng!");
     }
@@ -804,3 +897,5 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+public partial class Program { }

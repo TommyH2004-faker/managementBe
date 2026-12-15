@@ -7,6 +7,7 @@ using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetMessages;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EnterpriseTaskManagement.API.Controllers.AIChatController;
 
@@ -87,6 +88,7 @@ public sealed class AIChatController(IMediator mediator) : ApiController
     /// POST /api/v1/ai-chat/conversations/{conversationId}/messages
     /// </summary>
     [HttpPost("conversations/{conversationId:guid}/messages")]
+    [EnableRateLimiting("ai-user")]
     public async Task<IActionResult> SendMessage(
         Guid conversationId,
         [FromBody] AIChatSendMessageRequest request,

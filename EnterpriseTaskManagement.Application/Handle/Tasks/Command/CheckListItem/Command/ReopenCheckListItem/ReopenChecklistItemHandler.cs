@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -22,6 +23,7 @@ public sealed class ReopenChecklistItemHandler
     private readonly ITaskItemRepository? _taskRepository;
     private readonly ICurrentUser? _currentUser;
     private readonly IPublisher? _publisher;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public ReopenChecklistItemHandler(
         IChecklistItemRepository repository,
@@ -31,7 +33,8 @@ public sealed class ReopenChecklistItemHandler
         IActivityTrail activityTrail,
         ITaskItemRepository? taskRepository = null,
         ICurrentUser? currentUser = null,
-        IPublisher? publisher = null)
+        IPublisher? publisher = null,
+        IProjectAccessService? projectAccessService = null)
     {
         _repository = repository;
         _checklistRepository = checklistRepository;
@@ -41,6 +44,7 @@ public sealed class ReopenChecklistItemHandler
         _taskRepository = taskRepository;
         _currentUser = currentUser;
         _publisher = publisher;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result> Handle(
@@ -64,7 +68,9 @@ public sealed class ReopenChecklistItemHandler
         var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
             _taskRepository,
             checklist.TaskId,
-            cancellationToken);
+            cancellationToken,
+            _currentUser,
+            _projectAccessService);
         if (taskCheck.IsFailure)
             return Result.Failure(taskCheck.Error);
 
@@ -86,7 +92,7 @@ public sealed class ReopenChecklistItemHandler
         }
 
         var description =
-            $"Reopened checklist item {item.Id} in checklist {checklist.Id}.";
+            $"Đã bỏ đánh dấu hoàn thành mục '{item.Content}' trong danh sách kiểm tra '{checklist.Title}'.";
 
         await _auditTrail.RecordAsync(
             module: AuditModule.ProjectManagement,

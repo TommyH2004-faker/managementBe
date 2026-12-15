@@ -41,7 +41,7 @@ public sealed class WipLimitChecker : IWipLimitChecker
             return Result.Failure(new Error(
                 "Task.WipLimitExceeded",
                 $"Cột '{column.Name}' đã đạt giới hạn công việc tối đa (WIP Limit: {column.WipLimit}). Vui lòng hoàn thành hoặc chuyển bớt công việc trước.",
-                ErrorType.Validation));
+                ErrorType.Conflict));
         }
 
         return Result.Success();

@@ -87,9 +87,15 @@ public sealed class TaskAssignment : BaseEntity
         return Result.Success();
     }
 
-    public Result Restore()
+    public Result Restore(Guid? assignedBy = null)
     {
         IsActive = true;
+
+        if (assignedBy.HasValue && assignedBy.Value != Guid.Empty)
+        {
+            AssignedBy = assignedBy.Value;
+            AssignedAt = DateTime.UtcNow;
+        }
 
         UnassignedAt = null;
 

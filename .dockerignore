@@ -1,0 +1,27 @@
+# Không bao giờ đưa secrets, log hoặc cấu hình dev vào Docker build context
+.env
+.env.*
+**/appsettings.Development.json
+**/appsettings.Local.json
+
+# Thư mục biên dịch & cache
+**/bin/
+**/obj/
+.vs/
+.vscode/
+logs/
+TestResults/
+
+# Quản lý mã nguồn, CI & test (không cần trong container API)
+.git/
+.gitignore
+.github/
+EnterpriseTaskManagement.Tests/
+
+# Tài liệu, script vận hành & sơ đồ
+*.md
+docs/
+diagrams/
+deploy/
+scripts/
+load-tests/

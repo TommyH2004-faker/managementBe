@@ -5,6 +5,7 @@ using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Enums;
+using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using MediatR;
 using DepartmentEntity = EnterpriseTaskManagement.Domain.Entities.Organization.Department;
 using DepartmentMemberEntity = EnterpriseTaskManagement.Domain.Entities.Organization.DepartmentMember;
@@ -35,13 +36,28 @@ public sealed class GetAllDepartmentQueriesHandler
         GetAllDepartmentQueries request,
         CancellationToken cancellationToken)
     {
+        HashSet<Guid>? allowedDepartmentIds = null;
+
         if (_currentUser is not null && !_currentUser.IsAdmin)
         {
-            return Result.Failure<PagedList<DepartmentResponse>>(
-                new Error(
-                    "Department.Forbidden",
-                    "Tài khoản Nhân viên không có quyền truy cập danh mục quản lý Phòng ban.",
-                    ErrorType.Forbidden));
+            if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
+            {
+                return Result.Failure<PagedList<DepartmentResponse>>(
+                    new Error(
+                        "Department.Forbidden",
+                        "Tài khoản Nhân viên không có quyền truy cập danh mục quản lý Phòng ban.",
+                        ErrorType.Forbidden));
+            }
+
+            allowedDepartmentIds = await ResolveManagedDepartmentIdsAsync(actorUserId, cancellationToken);
+            if (allowedDepartmentIds.Count == 0)
+            {
+                return Result.Failure<PagedList<DepartmentResponse>>(
+                    new Error(
+                        "Department.Forbidden",
+                        "Tài khoản Nhân viên không có quyền truy cập danh mục quản lý Phòng ban.",
+                        ErrorType.Forbidden));
+            }
         }
         if (request.PageNumber < 1)
         {
@@ -57,7 +73,7 @@ public sealed class GetAllDepartmentQueriesHandler
 
         var skip = (request.PageNumber - 1) * request.PageSize;
         var take = request.PageSize;
-        var predicate = BuildPredicate(request);
+        var predicate = BuildPredicate(request, allowedDepartmentIds);
 
         var totalCount = await _departmentRepository.CountAsync(predicate, cancellationToken);
         if (totalCount == 0)
@@ -153,13 +169,79 @@ public sealed class GetAllDepartmentQueriesHandler
             totalCount));
     }
 
-    private static Expression<Func<DepartmentEntity, bool>> BuildPredicate(GetAllDepartmentQueries request)
+    private async Task<HashSet<Guid>> ResolveManagedDepartmentIdsAsync(
+        Guid actorUserId,
+        CancellationToken cancellationToken)
+    {
+        var managedIds = new HashSet<Guid>();
+
+        var activeDepts = await _departmentRepository.GetPagedAsync(
+            d => d.IsActive,
+            0,
+            500,
+            d => d.Name,
+            true,
+            cancellationToken) ?? new List<DepartmentEntity>();
+
+        if (activeDepts.Count == 0)
+            return managedIds;
+
+        var actorEmployees = _employeeProfileRepository is not null
+            ? (await _employeeProfileRepository.GetAllAsync(includeInactive: false, cancellationToken: cancellationToken)
+               ?? Array.Empty<EmployeeResponseDto>())
+                .Where(e => e.IsActive && (e.UserId == actorUserId || e.Id == actorUserId))
+                .ToList()
+            : new List<EmployeeResponseDto>();
+
+        var candidateIds = new HashSet<Guid> { actorUserId };
+        foreach (var emp in actorEmployees)
+        {
+            candidateIds.Add(emp.Id);
+            if (emp.UserId != Guid.Empty)
+                candidateIds.Add(emp.UserId);
+        }
+
+        foreach (var dept in activeDepts)
+        {
+            if (dept.ManagerUserId.HasValue && candidateIds.Contains(dept.ManagerUserId.Value))
+            {
+                managedIds.Add(dept.Id);
+                continue;
+            }
+
+            if (_departmentMemberRepository is not null)
+            {
+                var member = await _departmentMemberRepository.GetMemberAsync(dept.Id, actorUserId, cancellationToken);
+                if (member is { IsActive: true } &&
+                    (member.Role == DepartmentMemberRole.Head || member.Role == DepartmentMemberRole.DeputyHead))
+                {
+                    managedIds.Add(dept.Id);
+                    continue;
+                }
+            }
+
+            if (actorEmployees.Any(emp =>
+                    emp.DepartmentId == dept.Id &&
+                    (DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(emp.PositionCode, emp.PositionName) ||
+                     DepartmentManagerSyncHelper.IsDeputyManagerPosition(emp.PositionCode, emp.PositionName))))
+            {
+                managedIds.Add(dept.Id);
+            }
+        }
+
+        return managedIds;
+    }
+
+    private static Expression<Func<DepartmentEntity, bool>> BuildPredicate(
+        GetAllDepartmentQueries request,
+        HashSet<Guid>? allowedDepartmentIds = null)
     {
         var code = request.Code?.Trim().ToLower();
         var name = request.Name?.Trim().ToLower();
         var description = request.Description?.Trim().ToLower();
 
         return d =>
+            (allowedDepartmentIds == null || allowedDepartmentIds.Contains(d.Id)) &&
             (string.IsNullOrWhiteSpace(code) || d.Code.ToLower().Contains(code)) &&
             (string.IsNullOrWhiteSpace(name) || d.Name.ToLower().Contains(name)) &&
             (string.IsNullOrWhiteSpace(description) || d.Description.ToLower().Contains(description)) &&

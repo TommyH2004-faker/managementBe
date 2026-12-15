@@ -1,5 +1,6 @@
 
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -30,6 +31,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
     private readonly IAuditLogger _auditLogger;
     private readonly ICurrentRequestContext _currentRequestContext;
     private readonly IUserSessionRepository? _userSessionRepository;
+    private readonly IPermissionChecker? _permissionChecker;
 
     public LoginCommandHandler(
         IUserRepository userRepository,
@@ -41,7 +43,8 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         ICurrentRequestContext currentRequestContext,
         ILoginHistoryRepository loginHistoryRepository,
         IAuditLogger auditLogger,
-        IUserSessionRepository? userSessionRepository = null)
+        IUserSessionRepository? userSessionRepository = null,
+        IPermissionChecker? permissionChecker = null)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
@@ -53,6 +56,7 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
         _auditLogger = auditLogger;
         _currentRequestContext = currentRequestContext;
         _userSessionRepository = userSessionRepository;
+        _permissionChecker = permissionChecker;
     }
 
     public async Task<Result<LoginResponse>> Handle(
@@ -173,8 +177,13 @@ public class LoginCommandHandler : IRequestHandler<LoginCommand, Result<LoginRes
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+        var contextualPerms = _permissionChecker is not null
+            ? await _permissionChecker.GetContextualPermissionsAsync(user.Id, cancellationToken)
+            : Array.Empty<string>();
+
         var permissionCodes = permissions
             .Select(permission => permission.Code.ToString())
+            .Concat(contextualPerms)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 

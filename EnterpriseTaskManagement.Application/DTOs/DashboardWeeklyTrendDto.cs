@@ -9,15 +9,12 @@ public sealed record DashboardWeeklyTrendDto(
     DateTime StartDate,
     DateTime EndDate,
     int TasksCreated,
-    int TasksCompleted,
-    int TasksInProgress,
-    double CompletionRate
+    int TasksCompleted
 );
 
 public sealed record DashboardWeeklyTrendResponse(
     int TotalTasksCreated,
     int TotalTasksCompleted,
-    double AverageCompletionRate,
     IReadOnlyList<DashboardWeeklyTrendDto> Weeks
 );
 

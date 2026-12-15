@@ -31,6 +31,8 @@ public interface IRecycleBinRepository
     Task<Project?> GetDeletedProjectByIdAsync(Guid projectId, CancellationToken cancellationToken = default);
     Task<TaskItem?> GetDeletedTaskByIdAsync(Guid taskId, CancellationToken cancellationToken = default);
     Task<bool> IsParentProjectDeletedAsync(Guid projectId, CancellationToken cancellationToken = default);
+    Task<bool> CanUserManageProjectAsync(Project project, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> ActiveProjectCodeExistsAsync(string code, Guid excludeProjectId, CancellationToken cancellationToken = default);
     Task RestoreProjectAsync(Project project, CancellationToken cancellationToken = default);
     Task RestoreTaskAsync(TaskItem task, CancellationToken cancellationToken = default);
     Task HardDeleteProjectAsync(Project project, CancellationToken cancellationToken = default);

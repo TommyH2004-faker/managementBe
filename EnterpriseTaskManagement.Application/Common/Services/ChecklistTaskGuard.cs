@@ -1,3 +1,5 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -10,7 +12,8 @@ namespace EnterpriseTaskManagement.Application.Common.Services;
 /// <summary>
 /// Quy tắc nghiệp vụ dùng chung cho Checklist & CheckItem:
 /// 1. Khóa mọi thao tác chỉnh sửa Checklist/CheckItem (kể cả qua AI) khi Task đang ở trạng thái Done.
-/// 2. Tính trạng thái hoàn thành tổng thể của Checklist (chỉ Completed khi có ít nhất 1 mục active và 100% mục active đã hoàn thành).
+/// 2. Kiểm tra phân quyền hợp nhất: chỉ Admin, Trưởng phòng/PM dự án, Người tạo việc hoặc Người được giao việc mới được thao tác Checklist (chặn Viewer và thành viên ngoài cuộc).
+/// 3. Tính trạng thái hoàn thành tổng thể của Checklist (chỉ Completed khi có ít nhất 1 mục active và 100% mục active đã hoàn thành).
 /// </summary>
 public static class ChecklistTaskGuard
 {
@@ -27,7 +30,9 @@ public static class ChecklistTaskGuard
     public static async Task<Result<TaskItem?>> EnsureTaskEditableAsync(
         ITaskItemRepository? taskRepository,
         Guid taskId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ICurrentUser? currentUser = null,
+        IProjectAccessService? projectAccessService = null)
     {
         if (taskRepository is null)
             return Result.Success<TaskItem?>(null);
@@ -38,6 +43,21 @@ public static class ChecklistTaskGuard
 
         if (task.Status == TaskStatusEnum.Done)
             return Result.Failure<TaskItem?>(LockedWhenDoneError);
+
+        if (currentUser is not null && projectAccessService is not null)
+        {
+            var permissions = await TaskPermissionGuard.EvaluateAsync(
+                task,
+                currentUser,
+                projectAccessService,
+                cancellationToken);
+
+            if (permissions.IsViewerOnly)
+                return Result.Failure<TaskItem?>(TaskPermissionGuard.ViewerForbidden("chỉnh sửa danh sách kiểm tra"));
+
+            if (!permissions.CanExecuteTask)
+                return Result.Failure<TaskItem?>(TaskPermissionGuard.ExecuteTaskForbidden("chỉnh sửa danh sách kiểm tra của công việc này"));
+        }
 
         return Result.Success<TaskItem?>(task);
     }

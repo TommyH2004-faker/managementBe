@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Application.Features.AIAssistant.Queries.Forecast
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EnterpriseTaskManagement.API.Controllers;
 
@@ -21,6 +22,7 @@ public sealed record DraftProjectTaskApiRequest(
 [Authorize]
 [ApiController]
 [Route("api/v1/ai")]
+[EnableRateLimiting("ai-user")]
 public sealed class AIAssistantController(IMediator mediator) : ApiController
 {
     /// <summary>

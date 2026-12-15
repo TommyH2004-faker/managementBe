@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -18,6 +19,7 @@ public sealed class CreateChecklistHandler
     private readonly IActivityTrail _activityTrail;
     private readonly ITaskItemRepository? _taskRepository;
     private readonly ICurrentUser? _currentUser;
+    private readonly IProjectAccessService? _projectAccessService;
 
     public CreateChecklistHandler(
         IChecklistRepository checklistRepository,
@@ -25,7 +27,8 @@ public sealed class CreateChecklistHandler
         IAuditTrail auditTrail,
         IActivityTrail activityTrail,
         ITaskItemRepository? taskRepository = null,
-        ICurrentUser? currentUser = null)
+        ICurrentUser? currentUser = null,
+        IProjectAccessService? projectAccessService = null)
     {
         _checklistRepository = checklistRepository;
         _unitOfWork = unitOfWork;
@@ -33,6 +36,7 @@ public sealed class CreateChecklistHandler
         _activityTrail = activityTrail;
         _taskRepository = taskRepository;
         _currentUser = currentUser;
+        _projectAccessService = projectAccessService;
     }
 
     public async Task<Result<Guid>> Handle(
@@ -42,7 +46,9 @@ public sealed class CreateChecklistHandler
         var taskCheck = await ChecklistTaskGuard.EnsureTaskEditableAsync(
             _taskRepository,
             request.TaskId,
-            cancellationToken);
+            cancellationToken,
+            _currentUser,
+            _projectAccessService);
         if (taskCheck.IsFailure)
         {
             return Result.Failure<Guid>(taskCheck.Error);
@@ -64,7 +70,7 @@ public sealed class CreateChecklistHandler
             cancellationToken);
 
         var description =
-            $"Created checklist '{request.Title}' for task {request.TaskId}.";
+            $"Đã tạo danh sách kiểm tra '{request.Title}'.";
 
         await _auditTrail.RecordAsync(
             module: AuditModule.ProjectManagement,
@@ -83,7 +89,7 @@ public sealed class CreateChecklistHandler
         await _activityTrail.RecordAsync(
             activityType: ActivityType.ChecklistChanged,
             entityId: request.TaskId,
-            title: "Checklist created",
+            title: "Đã tạo danh sách kiểm tra",
             description: description,
             cancellationToken: cancellationToken);
 

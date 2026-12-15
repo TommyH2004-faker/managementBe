@@ -3,7 +3,6 @@ using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
-using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -16,15 +15,18 @@ public sealed class HardDeleteTaskCommandHandler : IRequestHandler<HardDeleteTas
     private readonly IRecycleBinRepository _recycleBinRepository;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public HardDeleteTaskCommandHandler(
         IRecycleBinRepository recycleBinRepository,
         ICurrentUser currentUser,
-        IAuditTrail audit)
+        IAuditTrail audit,
+        IUnitOfWork? unitOfWork = null)
     {
         _recycleBinRepository = recycleBinRepository;
         _currentUser = currentUser;
         _audit = audit;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<Result> Handle(HardDeleteTaskCommand request, CancellationToken cancellationToken)
@@ -39,7 +41,10 @@ public sealed class HardDeleteTaskCommandHandler : IRequestHandler<HardDeleteTas
 
         var project = await _recycleBinRepository.GetDeletedProjectByIdAsync(task.ProjectId, cancellationToken);
         bool isAdmin = _currentUser.IsAdmin;
-        bool isManager = project != null && project.ManagerId == currentUserId.Value;
+        bool isManager = project is not null && await _recycleBinRepository.CanUserManageProjectAsync(
+            project,
+            currentUserId.Value,
+            cancellationToken);
 
         if (!isAdmin && !isManager)
             return Result.Failure(CommonErrors.Forbidden);
@@ -53,6 +58,11 @@ public sealed class HardDeleteTaskCommandHandler : IRequestHandler<HardDeleteTas
             AuditAction.Delete,
             $"XÓA VĨNH VIỄN công việc '{task.Title}' khỏi hệ thống.",
             cancellationToken: cancellationToken);
+
+        if (_unitOfWork is not null)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Success();
     }

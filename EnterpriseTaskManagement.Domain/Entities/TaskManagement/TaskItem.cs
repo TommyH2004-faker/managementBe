@@ -715,9 +715,10 @@ public sealed class TaskItem : AggregateRoot
     private Result ApplyStatus(
         Enums.TaskManagementEnum.TaskStatus status)
     {
-        // Status và Progress độc lập.
-        // Chỉ cập nhật Status và CompletedDate.
         Status = status;
+
+        if (status == Enums.TaskManagementEnum.TaskStatus.Done)
+            Progress = 100;
 
         CompletedDate = status == Enums.TaskManagementEnum.TaskStatus.Done
             ? CompletedDate ?? DateTime.UtcNow

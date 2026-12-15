@@ -62,7 +62,8 @@ public sealed class MoveTaskAndApprovalGateTests
         IReadOnlyList<TaskItem>? subtasks = null,
         Mock<IActivityTrail>? activityMock = null,
         Mock<IPublisher>? publisherMock = null,
-        TaskRulesOptions? taskRules = null)
+        TaskRulesOptions? taskRules = null,
+        Mock<IChecklistRepository>? checklistRepositoryMock = null)
     {
         var taskRepo = new Mock<ITaskItemRepository>();
         taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
@@ -76,7 +77,7 @@ public sealed class MoveTaskAndApprovalGateTests
                 return task;
             });
 
-        var checklistRepo = new Mock<IChecklistRepository>();
+        var checklistRepo = checklistRepositoryMock ?? new Mock<IChecklistRepository>();
         checklistRepo.Setup(r => r.GetByTaskIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Checklist>());
 
         var depRepo = new Mock<ITaskDependencyRepository>();
@@ -188,6 +189,31 @@ public sealed class MoveTaskAndApprovalGateTests
             It.Is<string>(s => s.Contains("Tự duyệt")),
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoveTask_ReopeningDoneTask_RecalculatesProgress()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, _, inProgressCol, _, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, doneCol, TaskStatusEnum.Done, managerId);
+        var checklistRepository = new Mock<IChecklistRepository>();
+        var handler = BuildHandler(
+            project,
+            task,
+            inProgressCol,
+            managerId,
+            isAdmin: false,
+            checklistRepositoryMock: checklistRepository);
+
+        var result = await handler.Handle(
+            new MoveTaskCommand(task.Id, inProgressCol.Id, 0),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        checklistRepository.Verify(
+            repository => repository.RecalculateTaskProgressAsync(task.Id, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

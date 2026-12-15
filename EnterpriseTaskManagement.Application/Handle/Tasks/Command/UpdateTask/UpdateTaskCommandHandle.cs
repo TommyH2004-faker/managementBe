@@ -161,6 +161,12 @@ public sealed class UpdateTaskCommandHandler
 
         if (scheduleResult.IsFailure)
             return Result.Failure<UpdateTaskResult>(scheduleResult.Error);
+
+        if (request.Version.HasValue && request.Version.Value > 0)
+        {
+            _taskItemRepository.SetOriginalVersion(task, request.Version.Value);
+        }
+
         await _audit.RecordAsync(
         AuditModule.ProjectManagement, AuditEntityType.Task, task.Id, AuditAction.Update,
         $"Cập nhật task '{task.Title}'.",
@@ -214,6 +220,6 @@ public sealed class UpdateTaskCommandHandler
             }
         }
 
-        return Result.Success(new UpdateTaskResult(task.Id, warnings));
+        return Result.Success(new UpdateTaskResult(task.Id, warnings, _taskItemRepository.GetCurrentVersion(task)));
     }
 }

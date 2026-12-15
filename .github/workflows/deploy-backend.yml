@@ -14,6 +14,20 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore EnterpriseTaskManagement.sln
+
+      - name: Build solution
+        run: dotnet build EnterpriseTaskManagement.sln --configuration Release --no-restore
+
+      - name: Run tests
+        run: dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj --configuration Release --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
+
       - name: Deploy via SSH to VPS
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -21,18 +35,32 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
-          password: ${{ secrets.VPS_PASSWORD }}
           port: ${{ secrets.VPS_PORT || 22 }}
           script: |
+            set -e
             cd /var/www/enterprise-task
             
             echo "1. Pulling latest code from GitHub..."
             git pull origin main
             
             echo "2. Rebuilding and restarting Docker containers..."
-            docker compose up -d --build backend
+            docker compose up -d --build
             
-            echo "3. Cleaning up old unused images..."
+            echo "3. Waiting for backend health check..."
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1:5000/health >/dev/null; then
+                echo "Backend health check passed."
+                break
+              fi
+              if [ "$attempt" -eq 30 ]; then
+                echo "Backend health check failed."
+                docker compose logs --tail=100 backend
+                exit 1
+              fi
+              sleep 2
+            done
+
+            echo "4. Cleaning up old unused images..."
             docker image prune -f
             
             echo "Deploy Backend completed successfully!"

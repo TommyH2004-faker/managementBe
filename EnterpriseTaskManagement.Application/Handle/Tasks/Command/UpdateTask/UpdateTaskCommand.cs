@@ -7,7 +7,8 @@ namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 
 public sealed record UpdateTaskResult(
     Guid TaskId,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    uint Version = 0);
 
 [AuthorizePermission(PermissionConstants.Task.Update)]
 public sealed record UpdateTaskCommand(
@@ -16,5 +17,6 @@ public sealed record UpdateTaskCommand(
     string Description,
     TaskPriority Priority,
     DateTime? StartDate,
-    DateTime? DueDate
+    DateTime? DueDate,
+    uint? Version = null
 ) : IRequest<Result<UpdateTaskResult>>;

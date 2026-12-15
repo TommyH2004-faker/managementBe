@@ -1,6 +1,13 @@
-@EnterpriseTaskManagement.API_HostAddress = http://localhost:5249
+@EnterpriseTaskManagement.API_HostAddress = http://localhost:5000
 
-GET {{EnterpriseTaskManagement.API_HostAddress}}/weatherforecast/
+### Backend health
+GET {{EnterpriseTaskManagement.API_HostAddress}}/health
 Accept: application/json
 
-###
+### Public configuration at the existing auth route
+GET {{EnterpriseTaskManagement.API_HostAddress}}/auth/public-config
+Accept: application/json
+
+### Public configuration compatibility alias
+GET {{EnterpriseTaskManagement.API_HostAddress}}/api/auth/public-config
+Accept: application/json

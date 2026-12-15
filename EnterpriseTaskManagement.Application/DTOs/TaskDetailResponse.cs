@@ -18,6 +18,9 @@ public sealed class TaskDetailResponse
     public bool IsProjectManager { get; init; }
     public bool CanManageAssignees { get; init; }
     public bool CanManageSchedule { get; init; }
+    public bool CanExecuteTask { get; init; }
+    public bool CanMoveTask { get; init; }
+    public bool CanComment { get; init; }
     public bool CanApproveReview { get; init; }
     public bool CanReopenTask { get; init; }
     public bool CanDeleteTask { get; init; }
@@ -45,6 +48,8 @@ public sealed class TaskDetailResponse
     public string ReporterName { get; init; } = string.Empty;
 
     public int Position { get; init; }
+
+    public uint Version { get; init; }
 
     public int Progress { get; init; }
 

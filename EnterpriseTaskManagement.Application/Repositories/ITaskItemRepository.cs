@@ -78,4 +78,8 @@ public interface ITaskItemRepository
         int position,
         Domain.Enums.TaskManagementEnum.TaskStatus newStatus,
         CancellationToken cancellationToken = default);
+
+    void SetOriginalVersion(TaskItem task, uint expectedVersion) { }
+
+    uint GetCurrentVersion(TaskItem task) => 0;
 }

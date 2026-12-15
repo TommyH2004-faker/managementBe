@@ -65,6 +65,27 @@ public interface IProjectAccessService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Kiểm tra userId có đủ điều kiện làm Quản lý dự án (PM) cho một dự án cụ thể không:
+    /// thuộc phòng ban chủ quản HOẶC đang là thành viên chính thức (không phải Viewer/Thực tập sinh) trong chính dự án đó.
+    /// Trả null ở mặc định interface để tương thích ngược với unit test Moq (fallback về IsEligibleProjectManagerAsync).
+    /// </summary>
+    Task<bool?> IsEligibleProjectManagerForProjectAsync(
+        Guid projectId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<bool?>(null);
+
+    /// <summary>
+    /// Kiểm tra người gọi (không phải Admin) có quyền khởi tạo dự án cho phòng ban departmentId không (Trưởng phòng / Phó phòng / Cấp quản lý của phòng ban đó).
+    /// Trả null ở mặc định interface để tương thích ngược với các unit test dùng Moq.
+    /// </summary>
+    Task<bool?> CanCreateProjectInDepartmentAsync(
+        Guid userId,
+        Guid departmentId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<bool?>(null);
+
+    /// <summary>
     /// Kiểm tra userId có phải Trưởng phòng hiện tại của departmentId không.
     /// </summary>
     Task<bool> IsDepartmentHeadAsync(
@@ -78,6 +99,17 @@ public interface IProjectAccessService
     Task<bool> IsProjectManagerValidAsync(
         Guid projectId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Kiểm tra xem userId có đang được phân công (active) vào taskId hay không,
+    /// đồng thời cho biết taskId hiện có bất kỳ người thực hiện nào đang active hay chưa.
+    /// Trả null ở mặc định interface để tương thích ngược với các unit test Moq (fallback về task.Assignees).
+    /// </summary>
+    Task<(bool IsAssignee, bool HasActiveAssignees)?> GetTaskAssignmentStatusAsync(
+        Guid taskId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<(bool IsAssignee, bool HasActiveAssignees)?>(null);
 
     Task<Guid?> GetTaskProjectIdAsync(
         Guid taskId,

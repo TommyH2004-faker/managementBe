@@ -624,6 +624,9 @@ public sealed class ProjectRepository : IProjectRepository
         var isCurrentUserProjectManager = _currentUser.UserId.HasValue &&
             await _access.IsProjectManagerAsync(project.Id, _currentUser.UserId.Value, cancellationToken);
 
+        var isCurrentUserDepartmentHead = _currentUser.UserId.HasValue &&
+            await _access.IsDepartmentHeadAsync(_currentUser.UserId.Value, project.DepartmentId, cancellationToken);
+
         var hasInvalidManager = !await _access.IsProjectManagerValidAsync(project.Id, cancellationToken);
 
         var planningCycleKey = $"project-activate-req:{project.Id}:{(project.StatusChangedAt ?? project.CreatedAt).Ticks}";
@@ -665,7 +668,8 @@ public sealed class ProjectRepository : IProjectRepository
             AllowedActions = ProjectPolicy.GetAllowedActions(
                 project.Status,
                 _currentUser.IsAdmin,
-                isCurrentUserProjectManager),
+                isCurrentUserProjectManager,
+                isCurrentUserDepartmentHead),
             CreatedAt = project.CreatedAt,
             UpdatedAt = project.UpdatedAt,
             Members = members,
@@ -1077,7 +1081,7 @@ public sealed class ProjectRepository : IProjectRepository
             {
                 t.Status,
                 t.Progress,
-                t.StoryPoint
+                t.DueDate
             })
             .ToListAsync(cancellationToken);
 
@@ -1089,23 +1093,24 @@ public sealed class ProjectRepository : IProjectRepository
         var inProgressTasks = tasks.Count(
             t => t.Status == DomainTaskStatus.InProgress);
 
+        var reviewTasks = tasks.Count(
+            t => t.Status == DomainTaskStatus.Review);
+
         var todoTasks = tasks.Count(
             t => t.Status == DomainTaskStatus.Todo);
 
-        var weightedTasks = tasks
-            .Where(t => t.StoryPoint > 0)
-            .ToList();
+        var startOfTodayUtc = DateTime.UtcNow.Date;
+        var overdueTaskCount = tasks.Count(
+            t => t.Status != DomainTaskStatus.Done &&
+                 t.DueDate.HasValue &&
+                 t.DueDate.Value < startOfTodayUtc);
 
-        var overallProgress = weightedTasks.Count > 0
+        // Trung bình đồng đều tiến độ các công việc lá (không dùng StoryPoint).
+        var overallProgress = totalTasks > 0
             ? (int)Math.Round(
-                weightedTasks.Sum(t => t.Progress * t.StoryPoint)
-                / (double)weightedTasks.Sum(t => t.StoryPoint),
+                tasks.Average(t => t.Progress),
                 MidpointRounding.AwayFromZero)
-            : totalTasks > 0
-                ? (int)Math.Round(
-                    tasks.Average(t => t.Progress),
-                    MidpointRounding.AwayFromZero)
-                : 0;
+            : 0;
 
         var milestones = await _db.ProjectMilestones
             .AsNoTracking()
@@ -1130,7 +1135,9 @@ public sealed class ProjectRepository : IProjectRepository
             TotalTasks = totalTasks,
             CompletedTasks = completedTasks,
             InProgressTasks = inProgressTasks,
+            ReviewTasks = reviewTasks,
             TodoTasks = todoTasks,
+            OverdueTaskCount = overdueTaskCount,
 
             TotalMilestones = milestones.Count,
 

@@ -18,7 +18,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace EnterpriseTaskManagement.API.Controllers.TaskController;
 
-public sealed record RejectReviewRequest(string Reason);
+public sealed record ApproveReviewRequest(uint? Version = null);
+public sealed record RejectReviewRequest(string Reason, uint? Version = null);
 
 [ApiController]
 [Route("api/v1")]
@@ -55,13 +56,24 @@ public sealed class TaskController(IMediator mediator) : ApiController
         [FromBody] UpdateTaskRequest request,
         CancellationToken cancellationToken)
     {
+        if (!request.Version.HasValue || request.Version.Value == 0)
+        {
+            return HandleResult(
+                Domain.Common.Results.Result.Failure(
+                    new Domain.Common.Results.Error(
+                        "Task.VersionRequired",
+                        "Thiếu thông tin phiên bản dữ liệu (version). Vui lòng tải lại công việc trước khi lưu.",
+                        Domain.Enums.ErrorType.Validation)));
+        }
+
         var command = new UpdateTaskCommand(
             taskId,
             request.Title,
             request.Description,
             request.Priority,
             request.StartDate,
-            request.DueDate);
+            request.DueDate,
+            request.Version);
 
         var result = await mediator.Send(
             command,
@@ -74,7 +86,8 @@ public sealed class TaskController(IMediator mediator) : ApiController
         string Description,
         TaskPriority Priority,
         DateTime? StartDate,
-        DateTime? DueDate
+        DateTime? DueDate,
+        uint? Version = null
     );
         // ============================================================
         // MOVE TASK
@@ -91,7 +104,8 @@ public sealed class TaskController(IMediator mediator) : ApiController
         var command = new MoveTaskCommand(
             taskId,
             request.ColumnId,
-            request.Position);
+            request.Position,
+            Version: request.Version);
 
         var result = await mediator.Send(
             command,
@@ -118,7 +132,8 @@ public sealed class TaskController(IMediator mediator) : ApiController
     /// </summary>
     public sealed record MoveTaskRequest(
         Guid ColumnId,
-        int Position);
+        int Position,
+        uint? Version = null);
 
     // ============================================================
     // GET TASKS IN BOARD
@@ -243,9 +258,9 @@ public sealed class TaskController(IMediator mediator) : ApiController
         var s2 = today.AddDays(2).ToString("yyyy-MM-dd");
         var d2 = today.AddDays(7).ToString("yyyy-MM-dd");
 
-        var csv = "Title,Description,Priority,StartDate,DueDate,StoryPoint,EstimateHour\r\n" +
-                  $"Thiết kế giao diện người dùng,Mô tả chi tiết công việc,Medium,{s1},{d1},3,8\r\n" +
-                  $"Xây dựng API Backend,Viết REST API và validation,High,{s2},{d2},5,16\r\n";
+        var csv = "Title,Description,Priority,StartDate,DueDate\r\n" +
+                  $"Thiết kế giao diện người dùng,Mô tả chi tiết công việc,Medium,{s1},{d1}\r\n" +
+                  $"Xây dựng API Backend,Viết REST API và validation,High,{s2},{d2}\r\n";
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         return File(bytes, "text/csv; charset=utf-8", "Mau_Import_CongViec.csv");
     }
@@ -257,9 +272,10 @@ public sealed class TaskController(IMediator mediator) : ApiController
     [HttpPost("tasks/{taskId:guid}/review/approve")]
     public async Task<IActionResult> ApproveReview(
         Guid taskId,
-        CancellationToken cancellationToken)
+        [FromBody] ApproveReviewRequest? request = null,
+        CancellationToken cancellationToken = default)
     {
-        var command = new ApproveTaskReviewCommand(taskId);
+        var command = new ApproveTaskReviewCommand(taskId, request?.Version);
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }
@@ -270,7 +286,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         [FromBody] RejectReviewRequest request,
         CancellationToken cancellationToken)
     {
-        var command = new RejectTaskReviewCommand(taskId, request?.Reason ?? string.Empty);
+        var command = new RejectTaskReviewCommand(taskId, request?.Reason ?? string.Empty, request?.Version);
         var result = await mediator.Send(command, cancellationToken);
         return HandleResult(result);
     }

@@ -5,8 +5,10 @@ public sealed record DashboardSummaryDto(
     int TotalProjects,
     int TotalTasks,
     int CompletedTasks,
+    int TasksCompletedLast28Days,
     int InProgressTasks,
     int OverdueTasks,
     int TasksDueToday,
-    IReadOnlyList<DashboardTaskStatusDto> TasksByStatus , 
-    IReadOnlyList<DashboardTaskPriorityDto> TasksByPriority);
+    IReadOnlyList<DashboardTaskStatusDto> TasksByStatus,
+    IReadOnlyList<DashboardTaskPriorityDto> TasksByPriority,
+    bool IsPersonalTaskScope = false);

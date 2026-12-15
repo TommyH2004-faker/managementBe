@@ -7,7 +7,8 @@ public static class ProjectPolicy
     public static IReadOnlyList<string> GetAllowedActions(
         ProjectStatus status,
         bool isAdmin,
-        bool isManager = false)
+        bool isManager = false,
+        bool isDepartmentHead = false)
     {
         var actions = new List<string>
         {
@@ -42,9 +43,16 @@ public static class ProjectPolicy
             ]);
         }
 
+        // Chỉ Admin hoặc Trưởng phòng chủ quản mới được chuyển giao Quản lý dự án (PM thường không tự chuyển)
+        if (status is ProjectStatus.Planning or ProjectStatus.Active or ProjectStatus.OnHold &&
+            (isAdmin || isDepartmentHead))
+        {
+            actions.Add("change_manager");
+        }
+
         if (isAdmin || isManager)
         {
-            if (status is ProjectStatus.Planning or ProjectStatus.Cancelled)
+            if (status != ProjectStatus.Completed)
                 actions.Add("delete");
 
             switch (status)

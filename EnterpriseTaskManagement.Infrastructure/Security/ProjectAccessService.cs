@@ -112,6 +112,32 @@ public sealed class ProjectAccessService : IProjectAccessService
         return Result.Success();
     }
 
+    public async Task<(bool IsAssignee, bool HasActiveAssignees)?> GetTaskAssignmentStatusAsync(
+        Guid taskId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (taskId == Guid.Empty)
+            return (false, false);
+
+        var activeAssigneeIds = await _db.TaskAssignments
+            .AsNoTracking()
+            .Where(a => a.TaskId == taskId && a.IsActive)
+            .Select(a => a.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (activeAssigneeIds.Count == 0)
+            return (false, false);
+
+        if (userId == Guid.Empty)
+            return (false, true);
+
+        var candidateIds = await ResolveCandidateIdsAsync(userId, cancellationToken);
+        var isAssignee = activeAssigneeIds.Any(id => candidateIds.Contains(id));
+        return (isAssignee, true);
+    }
+
     public async Task<bool> IsDepartmentHeadAsync(
         Guid userId,
         Guid departmentId,
@@ -234,7 +260,7 @@ public sealed class ProjectAccessService : IProjectAccessService
         if (isHeadMember)
             return true;
 
-        // 3. Thuộc phòng ban departmentId (active) VÀ có chức vụ cấp Quản lý/Leader trong chính phòng ban đó
+        // 3. Thuộc phòng ban departmentId (active) và là nhân sự chính thức (loại trừ Thực tập sinh)
         var belongsToDepartment =
             (employeeProfile is not null && employeeProfile.DepartmentId == dept.Id) ||
             await _db.DepartmentMembers
@@ -256,14 +282,162 @@ public sealed class ProjectAccessService : IProjectAccessService
                 .Select(p => new { p.Code, p.Name })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (pos is not null &&
-                Application.Handle.Department.DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(pos.Code, pos.Name))
+            if (pos is not null)
             {
-                return true;
+                var combinedLower = $"{pos.Code} {pos.Name}".ToLowerInvariant();
+                if (combinedLower.Contains("intern") || combinedLower.Contains("thực tập"))
+                {
+                    return false;
+                }
             }
         }
 
-        return false;
+        return true;
+    }
+
+    public async Task<bool?> IsEligibleProjectManagerForProjectAsync(
+        Guid projectId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (projectId == Guid.Empty || userId == Guid.Empty)
+            return false;
+
+        var projectInfo = await _db.Projects
+            .AsNoTracking()
+            .Where(p => p.Id == projectId && !p.IsDeleted)
+            .Select(p => new { p.Id, p.DepartmentId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (projectInfo is null)
+            return false;
+
+        // 1. Đủ điều kiện theo phòng ban chủ quản (nhân sự chính thức hoặc Trưởng phòng)
+        if (projectInfo.DepartmentId != Guid.Empty &&
+            await IsEligibleProjectManagerAsync(userId, projectInfo.DepartmentId, cancellationToken))
+        {
+            return true;
+        }
+
+        // 2. Hoặc đang là thành viên chính thức (active, không phải Viewer, không phải Thực tập sinh) của chính dự án này
+        var employeeProfile = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(e => e.IsActive && !e.IsDeleted && (e.UserId == userId || e.Id == userId))
+            .Select(e => new { e.Id, e.UserId, e.PositionId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (employeeProfile is null)
+            return false;
+
+        var resolvedUserId = employeeProfile.UserId != Guid.Empty ? employeeProfile.UserId : userId;
+
+        var userIsActive = await _db.Users
+            .AsNoTracking()
+            .AnyAsync(u =>
+                u.Id == resolvedUserId &&
+                !u.IsDeleted &&
+                u.Status == Domain.Enums.IdentityEnum.UserStatus.Active,
+                cancellationToken);
+
+        if (!userIsActive)
+            return false;
+
+        if (employeeProfile.PositionId != Guid.Empty)
+        {
+            var pos = await _db.Positions
+                .AsNoTracking()
+                .Where(p => p.Id == employeeProfile.PositionId && p.IsActive)
+                .Select(p => new { p.Code, p.Name })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (pos is not null)
+            {
+                var combinedLower = $"{pos.Code} {pos.Name}".ToLowerInvariant();
+                if (combinedLower.Contains("intern") || combinedLower.Contains("thực tập"))
+                    return false;
+            }
+        }
+
+        var candidateIds = new HashSet<Guid> { userId, resolvedUserId, employeeProfile.Id };
+        return await _db.ProjectMembers
+            .AsNoTracking()
+            .AnyAsync(pm =>
+                pm.ProjectId == projectId &&
+                pm.IsActive &&
+                pm.Role != Domain.Enums.ProjectManagementEnum.ProjectMemberRole.Viewer &&
+                candidateIds.Contains(pm.EmployeeId),
+                cancellationToken);
+    }
+
+    public async Task<bool?> CanCreateProjectInDepartmentAsync(
+        Guid userId,
+        Guid departmentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || departmentId == Guid.Empty)
+            return false;
+
+        var dept = await _db.Departments
+            .AsNoTracking()
+            .Where(d => d.Id == departmentId && d.IsActive && !d.IsDeleted)
+            .Select(d => new { d.Id, d.ManagerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (dept is null)
+            return false;
+
+        var employeeProfile = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(e => e.IsActive && !e.IsDeleted && (e.UserId == userId || e.Id == userId))
+            .Select(e => new { e.Id, e.UserId, e.DepartmentId, e.PositionId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var resolvedUserId = employeeProfile?.UserId is Guid epUid && epUid != Guid.Empty
+            ? epUid
+            : userId;
+
+        var candidateIds = new HashSet<Guid> { userId, resolvedUserId };
+        if (employeeProfile is not null)
+            candidateIds.Add(employeeProfile.Id);
+
+        if (dept.ManagerUserId.HasValue && candidateIds.Contains(dept.ManagerUserId.Value))
+            return true;
+
+        var isHeadOrDeputy = await _db.DepartmentMembers
+            .AsNoTracking()
+            .AnyAsync(dm =>
+                dm.DepartmentId == dept.Id &&
+                dm.IsActive &&
+                (dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head ||
+                 dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.DeputyHead) &&
+                candidateIds.Contains(dm.UserId),
+                cancellationToken);
+
+        if (isHeadOrDeputy)
+            return true;
+
+        var belongsToDepartment =
+            (employeeProfile is not null && employeeProfile.DepartmentId == dept.Id) ||
+            await _db.DepartmentMembers
+                .AsNoTracking()
+                .AnyAsync(dm =>
+                    dm.DepartmentId == dept.Id &&
+                    dm.IsActive &&
+                    candidateIds.Contains(dm.UserId),
+                    cancellationToken);
+
+        if (!belongsToDepartment || employeeProfile is null || employeeProfile.PositionId == Guid.Empty)
+            return false;
+
+        var pos = await _db.Positions
+            .AsNoTracking()
+            .Where(p => p.Id == employeeProfile.PositionId && p.IsActive)
+            .Select(p => new { p.Code, p.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return pos is not null &&
+               (Application.Handle.Department.DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(pos.Code, pos.Name) ||
+                Application.Handle.Department.DepartmentManagerSyncHelper.IsDeputyManagerPosition(pos.Code, pos.Name));
     }
 
     public async Task<bool> IsProjectManagerValidAsync(
@@ -279,10 +453,10 @@ public sealed class ProjectAccessService : IProjectAccessService
             .Select(p => new { p.ManagerId, p.DepartmentId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (projectInfo is null || projectInfo.ManagerId == Guid.Empty || projectInfo.DepartmentId == Guid.Empty)
+        if (projectInfo is null || projectInfo.ManagerId == Guid.Empty)
             return false;
 
-        return await IsEligibleProjectManagerAsync(projectInfo.ManagerId, projectInfo.DepartmentId, cancellationToken);
+        return await IsEligibleProjectManagerForProjectAsync(projectId, projectInfo.ManagerId, cancellationToken) ?? false;
     }
 
     private async Task<HashSet<Guid>> ResolveCandidateIdsAsync(
@@ -357,7 +531,7 @@ public sealed class ProjectAccessService : IProjectAccessService
                     cancellationToken);
 
             if (isActivePmMember &&
-                await IsEligibleProjectManagerAsync(userId, projectInfo.DepartmentId, cancellationToken))
+                (await IsEligibleProjectManagerForProjectAsync(projectId, userId, cancellationToken) ?? false))
             {
                 return true;
             }

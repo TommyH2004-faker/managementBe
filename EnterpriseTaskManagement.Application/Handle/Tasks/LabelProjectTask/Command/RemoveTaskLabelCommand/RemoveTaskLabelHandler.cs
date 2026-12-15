@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.RemoveTaskLabelCommand;
 
 using EnterpriseTaskManagement.Application.Repositories;
@@ -58,19 +59,30 @@ public sealed class RemoveTaskLabelHandler
                 CommonErrors.NotFound);
         }
 
-        if (_projectAccessService is not null &&
-            !_currentUser.IsAdmin &&
-            _currentUser.UserId is Guid currentUserId &&
-            currentUserId != Guid.Empty)
+        if (_projectAccessService is not null)
         {
             var task = await _taskRepository.GetByIdAsync(request.TaskId, cancellationToken);
-            if (task is not null &&
-                await _projectAccessService.IsViewerOnlyAsync(task.ProjectId, currentUserId, cancellationToken))
+            if (task is not null)
             {
-                return Result.Failure(new Error(
-                    "Label.ViewerForbidden",
-                    "Thành viên có quyền Chỉ xem không thể gỡ nhãn khỏi công việc.",
-                    ErrorType.Forbidden));
+                var permissions = await TaskPermissionGuard.EvaluateAsync(
+                    task,
+                    _currentUser,
+                    _projectAccessService,
+                    cancellationToken);
+
+                if (permissions.IsViewerOnly)
+                {
+                    return Result.Failure(new Error(
+                        "Label.ViewerForbidden",
+                        "Thành viên có quyền Chỉ xem không thể gỡ nhãn khỏi công việc.",
+                        ErrorType.Forbidden));
+                }
+
+                if (!permissions.CanExecuteTask)
+                {
+                    return Result.Failure(
+                        TaskPermissionGuard.ExecuteTaskForbidden("gỡ nhãn khỏi công việc này"));
+                }
             }
         }
 

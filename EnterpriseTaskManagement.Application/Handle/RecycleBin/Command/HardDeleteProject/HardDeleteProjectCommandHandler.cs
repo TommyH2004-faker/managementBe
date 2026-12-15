@@ -16,15 +16,18 @@ public sealed class HardDeleteProjectCommandHandler : IRequestHandler<HardDelete
     private readonly IRecycleBinRepository _recycleBinRepository;
     private readonly ICurrentUser _currentUser;
     private readonly IAuditTrail _audit;
+    private readonly IUnitOfWork? _unitOfWork;
 
     public HardDeleteProjectCommandHandler(
         IRecycleBinRepository recycleBinRepository,
         ICurrentUser currentUser,
-        IAuditTrail audit)
+        IAuditTrail audit,
+        IUnitOfWork? unitOfWork = null)
     {
         _recycleBinRepository = recycleBinRepository;
         _currentUser = currentUser;
         _audit = audit;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<Result> Handle(HardDeleteProjectCommand request, CancellationToken cancellationToken)
@@ -45,6 +48,11 @@ public sealed class HardDeleteProjectCommandHandler : IRequestHandler<HardDelete
             AuditAction.Delete,
             $"XÓA VĨNH VIỄN dự án '{project.Name}' và toàn bộ công việc liên quan khỏi hệ thống.",
             cancellationToken: cancellationToken);
+
+        if (_unitOfWork is not null)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Success();
     }

@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -17,7 +18,7 @@ using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 
-public sealed record RejectTaskReviewCommand(Guid TaskId, string Reason) : IRequest<Result>;
+public sealed record RejectTaskReviewCommand(Guid TaskId, string Reason, uint? Version = null) : IRequest<Result>;
 
 public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskReviewCommand, Result>
 {
@@ -32,6 +33,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
     private readonly INotificationService _notificationService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IProjectAccessService? _projectAccessService;
+    private readonly ITaskColumnTransitionService? _transitionService;
 
     public RejectTaskReviewCommandHandler(
         ITaskItemRepository taskItemRepository,
@@ -44,7 +46,8 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         ITaskNotificationRecipientResolver taskRecipientResolver,
         INotificationService notificationService,
         IUnitOfWork unitOfWork,
-        IProjectAccessService? projectAccessService = null)
+        IProjectAccessService? projectAccessService = null,
+        ITaskColumnTransitionService? transitionService = null)
     {
         _taskItemRepository = taskItemRepository;
         _columnRepository = columnRepository;
@@ -57,6 +60,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         _notificationService = notificationService;
         _unitOfWork = unitOfWork;
         _projectAccessService = projectAccessService;
+        _transitionService = transitionService;
     }
 
     public async Task<Result> Handle(RejectTaskReviewCommand request, CancellationToken cancellationToken)
@@ -76,7 +80,7 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
             return Result.Failure(CommonErrors.NotFound);
 
         if (task.Status != TaskStatusEnum.Review)
-            return Result.Failure(new Error("Task.NotInReviewStatus", "Chỉ có thể từ chối kiểm duyệt đối với công việc đang ở trạng thái Kiểm duyệt (Review).", ErrorType.Validation));
+            return Result.Failure(new Error("Task.AlreadyReviewed", "Công việc này không còn ở trạng thái Chờ duyệt hoặc đã được xử lý trước đó.", ErrorType.Conflict));
 
         var project = await _projectRepository.GetByIdAsync(task.ProjectId, cancellationToken);
         if (project is null || project.IsDeleted)
@@ -107,35 +111,73 @@ public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskR
         if (inProgressCol is null)
             return Result.Failure(new Error("Board.ColumnNotFound", "Không tìm thấy cột 'Đang thực hiện' (InProgress) trong bảng Kanban này.", ErrorType.NotFound));
 
-        // Chuyển về cột InProgress (tắt thông báo TaskMoved và ActivityLog TaskMoved nội bộ để chỉ ghi ĐÚNG 1 TaskRejected)
-        var moveResult = await _mediator.Send(
-            new MoveTaskCommand(
+        // Luồng chuẩn: 1 transaction, 1 SaveChanges qua ITaskColumnTransitionService (không lồng MoveTaskCommand)
+        if (_transitionService is not null)
+        {
+            var transitionResult = await _transitionService.ExecuteTransitionAsync(
+                new TaskColumnTransitionRequest(
+                    TaskId: task.Id,
+                    TargetColumnId: inProgressCol.Id,
+                    Position: 0,
+                    ExpectedVersion: request.Version,
+                    IsReviewDecisionTransition: true,
+                    RequireReviewStatus: true,
+                    RequireManagerOrAdmin: true),
+                onBeforeSave: async (outcome, ct) =>
+                {
+                    await _audit.RecordAsync(
+                        AuditModule.ProjectManagement,
+                        AuditEntityType.Task,
+                        outcome.Task.Id,
+                        AuditAction.ChangeStatus,
+                        $"Yêu cầu sửa lại công việc '{outcome.Task.Title}'. Lý do: {trimmedReason}",
+                        cancellationToken: ct);
+
+                    await _activity.RecordAsync(
+                        ActivityType.TaskRejected,
+                        outcome.Task.Id,
+                        $"Yêu cầu chỉnh sửa công việc '{outcome.Task.Title}'",
+                        $"Trạng thái: Review → InProgress. Lý do: {trimmedReason}",
+                        ct);
+                },
+                cancellationToken: cancellationToken);
+
+            if (transitionResult.IsFailure)
+                return Result.Failure(transitionResult.Error);
+        }
+        else
+        {
+            // Fallback cho unit test cũ khởi tạo handler bằng mock IMediator
+            var moveResult = await _mediator.Send(
+                new MoveTaskCommand(
+                    task.Id,
+                    inProgressCol.Id,
+                    0,
+                    SuppressMovedNotification: true,
+                    SuppressAuditAndActivity: true,
+                    IsReviewDecisionTransition: true,
+                    Version: request.Version),
+                cancellationToken);
+            if (moveResult.IsFailure)
+                return moveResult;
+
+            await _audit.RecordAsync(
+                AuditModule.ProjectManagement,
+                AuditEntityType.Task,
                 task.Id,
-                inProgressCol.Id,
-                0,
-                SuppressMovedNotification: true,
-                SuppressAuditAndActivity: true,
-                IsReviewDecisionTransition: true),
-            cancellationToken);
-        if (moveResult.IsFailure)
-            return moveResult;
+                AuditAction.ChangeStatus,
+                $"Yêu cầu sửa lại công việc '{task.Title}'. Lý do: {trimmedReason}",
+                cancellationToken: cancellationToken);
 
-        await _audit.RecordAsync(
-            AuditModule.ProjectManagement,
-            AuditEntityType.Task,
-            task.Id,
-            AuditAction.ChangeStatus,
-            $"Yêu cầu sửa lại công việc '{task.Title}'. Lý do: {trimmedReason}",
-            cancellationToken: cancellationToken);
+            await _activity.RecordAsync(
+                ActivityType.TaskRejected,
+                task.Id,
+                $"Yêu cầu chỉnh sửa công việc '{task.Title}'",
+                $"Trạng thái: Review → InProgress. Lý do: {trimmedReason}",
+                cancellationToken: cancellationToken);
 
-        await _activity.RecordAsync(
-            ActivityType.TaskRejected,
-            task.Id,
-            $"Yêu cầu chỉnh sửa công việc '{task.Title}'",
-            $"Trạng thái: Review → InProgress. Lý do: {trimmedReason}",
-            cancellationToken: cancellationToken);
-
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         // Gửi thông báo lý do yêu cầu chỉnh sửa tới các Assignees đang active của Task (trừ actor)
         try

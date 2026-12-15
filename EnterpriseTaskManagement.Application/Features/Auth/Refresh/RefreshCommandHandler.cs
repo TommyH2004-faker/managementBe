@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -28,6 +29,7 @@ public sealed class RefreshCommandHandler
     private readonly ICurrentRequestContext _currentRequestContext;
     private readonly IConfiguration _configuration;
     private readonly IAuditLogger? _auditLogger;
+    private readonly IPermissionChecker? _permissionChecker;
 
     public RefreshCommandHandler(
         IJwtProvider jwtProvider,
@@ -38,7 +40,8 @@ public sealed class RefreshCommandHandler
         IUnitOfWork unitOfWork,
         ICurrentRequestContext currentRequestContext,
         IConfiguration configuration,
-        IAuditLogger? auditLogger = null)
+        IAuditLogger? auditLogger = null,
+        IPermissionChecker? permissionChecker = null)
     {
         _jwtProvider = jwtProvider;
         _tokenFactory = tokenFactory;
@@ -49,6 +52,7 @@ public sealed class RefreshCommandHandler
         _currentRequestContext = currentRequestContext;
         _configuration = configuration;
         _auditLogger = auditLogger;
+        _permissionChecker = permissionChecker;
     }
 
     public async Task<Result<RefreshTokenResponse>> Handle(
@@ -301,8 +305,13 @@ public sealed class RefreshCommandHandler
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
+            var contextualPerms = _permissionChecker is not null
+                ? await _permissionChecker.GetContextualPermissionsAsync(user.Id, cancellationToken)
+                : Array.Empty<string>();
+
             var permissionCodes = permissions
                 .Select(permission => permission.Code.ToString())
+                .Concat(contextualPerms)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 

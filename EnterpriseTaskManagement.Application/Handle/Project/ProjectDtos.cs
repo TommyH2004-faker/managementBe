@@ -97,7 +97,9 @@ public sealed class ProjectProgress
     public int TotalTasks { get; init; }
     public int CompletedTasks { get; init; }
     public int InProgressTasks { get; init; }
+    public int ReviewTasks { get; init; }
     public int TodoTasks { get; init; }
+    public int OverdueTaskCount { get; init; }
     public int TotalMilestones { get; init; }
     public int CompletedMilestones { get; init; }
     public IReadOnlyList<MilestoneProgress> MilestoneBreakdown { get; init; } = [];
@@ -187,6 +189,8 @@ public sealed class TaskCard
 
     public int Position { get; set; }
 
+    public uint Version { get; set; }
+
     public int Progress { get; set; }
 
     public int StoryPoint { get; set; }
@@ -230,6 +234,10 @@ public sealed class TaskAssigneeCard
     public string Username { get; set; } = string.Empty;
 
     public bool IsFormerMember { get; set; }
+
+    public Guid AssignedBy { get; set; }
+
+    public bool CanRemove { get; set; } = true;
 }
 public sealed class TaskLabelCard
 {

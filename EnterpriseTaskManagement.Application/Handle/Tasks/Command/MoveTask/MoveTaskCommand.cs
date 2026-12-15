@@ -11,5 +11,6 @@ public sealed record MoveTaskCommand(
     int Position,
     bool SuppressMovedNotification = false,
     bool SuppressAuditAndActivity = false,
-    bool IsReviewDecisionTransition = false
+    bool IsReviewDecisionTransition = false,
+    uint? Version = null
 ) : IRequest<Result>;

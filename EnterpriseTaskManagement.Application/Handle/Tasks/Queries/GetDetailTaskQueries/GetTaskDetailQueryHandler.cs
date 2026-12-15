@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Features.Projects;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.GetDetailTaskQueries;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Query.GetTaskDetail;
@@ -72,18 +73,30 @@ public sealed class GetTaskDetailQueryHandler
         }
 
         var currentUserId = _currentUser.UserId;
-        bool isAdmin = _currentUser.IsAdmin;
-        bool isManager = project != null && currentUserId.HasValue
-            && await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken);
-        bool isReporter = currentUserId.HasValue && task.ReporterId == currentUserId.Value;
-        bool canManageAssignees = isAdmin || isManager || isReporter;
-        bool canManageSchedule = isAdmin || isManager || isReporter;
-        bool canApproveReview = isAdmin || isManager;
-        bool canReopenTask = (isAdmin || isManager) && task.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done;
-        bool canDeleteTask = (isAdmin || isManager) && task.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+        var permissions = await TaskPermissionGuard.EvaluateAsync(
+            task,
+            _currentUser,
+            _projectAccessService,
+            cancellationToken);
 
-        var activeAssigneeIds = task.Assignees
+        bool isAdmin = permissions.IsAdmin;
+        bool isManager = permissions.IsProjectManager;
+        bool isReporter = permissions.IsReporter;
+        bool isViewerOnly = permissions.IsViewerOnly;
+        bool canManageAssignees = permissions.CanManageAssignees;
+        bool canManageSchedule = permissions.CanManageContentAndSchedule;
+        bool canExecuteTask = permissions.CanExecuteTask;
+        bool canMoveTask = permissions.CanMoveTask;
+        bool canComment = permissions.CanComment;
+        bool canApproveReview = permissions.CanApproveReview;
+        bool canReopenTask = permissions.CanApproveReview && task.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+        bool canDeleteTask = permissions.CanDeleteTask && task.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done;
+
+        var activeAssignments = task.Assignees
             .Where(a => a.IsActive)
+            .ToList();
+
+        var activeAssigneeIds = activeAssignments
             .Select(a => a.EmployeeId)
             .Distinct()
             .ToList();
@@ -105,9 +118,26 @@ public sealed class GetTaskDetailQueryHandler
             }
         }
 
+        var actorCandidateIds = new HashSet<Guid>();
+        if (currentUserId.HasValue && currentUserId.Value != Guid.Empty)
+        {
+            actorCandidateIds.Add(currentUserId.Value);
+            foreach (var m in activeMembers.Where(x => x.IsActive && x.User?.EmployeeProfile is not null))
+            {
+                if (m.EmployeeId == currentUserId.Value || m.User!.EmployeeProfile!.UserId == currentUserId.Value)
+                {
+                    actorCandidateIds.Add(m.EmployeeId);
+                    actorCandidateIds.Add(m.User.EmployeeProfile.Id);
+                    if (m.User.EmployeeProfile.UserId != Guid.Empty)
+                        actorCandidateIds.Add(m.User.EmployeeProfile.UserId);
+                }
+            }
+        }
+
         var assigneeCards = new List<TaskAssigneeCard>(activeAssigneeIds.Count);
         foreach (var aid in activeAssigneeIds)
         {
+            var matchedAssignment = activeAssignments.FirstOrDefault(a => a.EmployeeId == aid);
             var matchedActiveMember = activeMembers.FirstOrDefault(m =>
                 m.EmployeeId == aid ||
                 (m.User?.EmployeeProfile is not null &&
@@ -128,12 +158,21 @@ public sealed class GetTaskDetailQueryHandler
                 }
             }
 
+            var assignedBy = matchedAssignment?.AssignedBy ?? Guid.Empty;
+            var canRemove = canManageAssignees && (
+                isAdmin ||
+                isManager ||
+                actorCandidateIds.Contains(aid) ||
+                (assignedBy != Guid.Empty && actorCandidateIds.Contains(assignedBy)));
+
             assigneeCards.Add(new TaskAssigneeCard
             {
                 Id = aid,
                 FullName = fullName,
                 Username = username,
-                IsFormerMember = !activeParticipantIds.Contains(aid)
+                IsFormerMember = !activeParticipantIds.Contains(aid),
+                AssignedBy = assignedBy,
+                CanRemove = canRemove
             });
         }
 
@@ -152,6 +191,9 @@ public sealed class GetTaskDetailQueryHandler
             IsProjectManager = isManager,
             CanManageAssignees = canManageAssignees,
             CanManageSchedule = canManageSchedule,
+            CanExecuteTask = canExecuteTask,
+            CanMoveTask = canMoveTask,
+            CanComment = canComment,
             CanApproveReview = canApproveReview,
             CanReopenTask = canReopenTask,
             CanDeleteTask = canDeleteTask,
@@ -179,6 +221,8 @@ public sealed class GetTaskDetailQueryHandler
             ReporterName = reporter?.FullName ?? string.Empty,
 
             Position = task.Position,
+
+            Version = _taskItemRepository.GetCurrentVersion(task),
 
             Progress = task.Progress,
 

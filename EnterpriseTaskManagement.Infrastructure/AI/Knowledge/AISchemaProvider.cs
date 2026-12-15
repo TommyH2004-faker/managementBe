@@ -158,17 +158,7 @@ public sealed class AISchemaProvider : IAISchemaProvider
                         "progress", "Progress", "number",
                         "Phần trăm hoàn thành công việc.",
                         ComparableOperators,
-                        groupable: true),
-
-                    Field(
-                        "storyPoint", "StoryPoint", "number",
-                        "Điểm ước lượng công việc.",
-                        ComparableOperators),
-
-                    Field(
-                        "estimateHour", "EstimateHour", "number",
-                        "Số giờ ước lượng công việc.",
-                        ComparableOperators)
+                        groupable: true)
                 ]
             },
 

@@ -57,7 +57,11 @@ public sealed class GetMemberByProjectIdQueryHandler
             .Where(m =>
                 m.IsActive &&
                 m.User != null &&
-                m.User.EmployeeProfile != null)
+                !m.User.IsDeleted &&
+                m.User.Status == Domain.Enums.IdentityEnum.UserStatus.Active &&
+                m.User.EmployeeProfile != null &&
+                !m.User.EmployeeProfile.IsDeleted &&
+                m.User.EmployeeProfile.IsActive)
             .Select(m =>
             {
                 var empId = m.User.EmployeeProfile!.Id;

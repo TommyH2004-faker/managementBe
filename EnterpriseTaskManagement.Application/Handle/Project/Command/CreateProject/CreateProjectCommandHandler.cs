@@ -81,10 +81,15 @@ public sealed class CreateProjectCommandHandler
             _currentUser.UserId is Guid creatorUserId &&
             creatorUserId != Guid.Empty)
         {
-            var canCreateInDepartment = await _projectAccessService.IsEligibleProjectManagerAsync(
-                creatorUserId,
-                request.DepartmentId,
-                cancellationToken);
+            var canCreateInDepartment =
+                await _projectAccessService.CanCreateProjectInDepartmentAsync(
+                    creatorUserId,
+                    request.DepartmentId,
+                    cancellationToken)
+                ?? await _projectAccessService.IsEligibleProjectManagerAsync(
+                    creatorUserId,
+                    request.DepartmentId,
+                    cancellationToken);
             if (!canCreateInDepartment)
             {
                 return Result.Failure<ProjectDetail>(new Error(
@@ -105,7 +110,7 @@ public sealed class CreateProjectCommandHandler
             {
                 return Result.Failure<ProjectDetail>(new Error(
                     "Project.InvalidManager",
-                    "Quản lý dự án không hợp lệ. Quản lý dự án phải có tài khoản đang hoạt động, thuộc đúng phòng ban chủ quản và là Trưởng phòng hoặc có chức vụ cấp Quản lý/Leader trong phòng ban đó.",
+                    "Quản lý dự án không hợp lệ. Quản lý dự án phải là nhân sự chính thức đang hoạt động và thuộc đúng phòng ban chủ quản.",
                     ErrorType.Validation));
             }
         }
@@ -131,6 +136,9 @@ public sealed class CreateProjectCommandHandler
         }
 
         var project = projectResult.Value!;
+
+        // Phương án A: Tạo dự án xong chuyển sang Đang hoạt động (Active) ngay để đội ngũ bắt tay tạo và thực hiện công việc luôn
+        project.Start(_currentUser.UserId);
 
         // 1. BẮT BUỘC Quản lý dự án (Project.ManagerId) là thành viên dự án với vai trò ProjectManager
         var managerMemberResult = project.EnsureManagerMember(request.ManagerId);

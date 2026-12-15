@@ -126,6 +126,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
 
             // Progress
             Position = t.Position,
+            Version = EF.Property<uint>(t, "xmin"),
             Progress = t.Progress,
             StoryPoint = t.StoryPoint,
             EstimateHour = t.EstimateHour,
@@ -406,6 +407,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
             Status = t.Status.ToString(),
 
             Position = t.Position,
+            Version = EF.Property<uint>(t, "xmin"),
             Progress = t.Progress,
             StoryPoint = t.StoryPoint,
             EstimateHour = t.EstimateHour,
@@ -563,6 +565,7 @@ public sealed class KanbanBoardRepository : IKanbanBoardRepository
             Status = t.Status.ToString(),
 
             Position = t.Position,
+            Version = EF.Property<uint>(t, "xmin"),
             Progress = t.Progress,
             StoryPoint = t.StoryPoint,
             EstimateHour = t.EstimateHour,

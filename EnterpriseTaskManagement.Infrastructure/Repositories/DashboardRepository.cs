@@ -1,5 +1,6 @@
 
 using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
@@ -17,13 +18,16 @@ public sealed class DashboardRepository : IDashboardRepository
 {
     private readonly ApplicationDbContext _db;
     private readonly IProjectAccessService _projectAccess;
+    private readonly ICurrentUser? _currentUser;
 
     public DashboardRepository(
         ApplicationDbContext db,
-        IProjectAccessService projectAccess)
+        IProjectAccessService projectAccess,
+        ICurrentUser? currentUser = null)
     {
         _db = db;
         _projectAccess = projectAccess;
+        _currentUser = currentUser;
     }
 
     public async Task<DashboardSummaryDto> GetSummaryAsync(
@@ -34,7 +38,7 @@ public sealed class DashboardRepository : IDashboardRepository
         // =====================================================
         // 1. XÁC ĐỊNH KHOẢNG THỜI GIAN
         // =====================================================
-        // Mặc định: 28 ngày theo lịch, bao gồm ngày hôm nay.
+        // Mặc định không giới hạn CreatedAt; khoảng 28 ngày chỉ dùng cho thẻ hoàn thành gần đây.
         // Các mốc ngày sử dụng UTC để nhất quán với dữ liệu.
 
         var now = DateTime.UtcNow;
@@ -84,7 +88,7 @@ public sealed class DashboardRepository : IDashboardRepository
         var totalDepartments = await _db.Departments
             .AsNoTracking()
             .CountAsync(
-                department => department.IsActive,
+                department => department.IsActive && !department.IsDeleted,
                 cancellationToken);
 
         // =====================================================
@@ -93,7 +97,7 @@ public sealed class DashboardRepository : IDashboardRepository
         var totalEmployees = await _db.EmployeeProfiles
             .AsNoTracking()
             .CountAsync(
-                employee => employee.IsActive,
+                employee => employee.IsActive && !employee.IsDeleted,
                 cancellationToken);
 
         // =====================================================
@@ -110,18 +114,79 @@ public sealed class DashboardRepository : IDashboardRepository
             .CountAsync(cancellationToken);
 
         // =====================================================
-        // 5. QUERY TASK THEO KHOẢNG THỜI GIAN
+        // 5. QUERY TASK THEO KHOẢNG THỜI GIAN & PHẠM VI VAI TRÒ
         // =====================================================
-        // Giả định TaskItem có CreatedAt kiểu DateTime UTC.
-        // Chỉ tính task chưa xóa và chưa lưu trữ.
-        var tasksQuery = _db.TaskItems
+        // Thống nhất với Tổng quan dự án: chỉ đếm công việc lá chưa xóa và chưa lưu trữ.
+        // Với Nhân viên thường (không phải Admin / PM / Trưởng phòng), chỉ tính việc giao trực tiếp cho mình.
+        bool isPersonalTaskScope = false;
+        Guid? actorUserId = _currentUser?.UserId;
+        Guid? actorEmpId = _currentUser?.EmployeeId;
+
+        if (_currentUser is not null &&
+            !_currentUser.IsAdmin &&
+            actorUserId.HasValue &&
+            actorUserId.Value != Guid.Empty)
+        {
+            var uid = actorUserId.Value;
+            var isSupervisor = await _db.Projects
+                    .AsNoTracking()
+                    .AnyAsync(p =>
+                        !p.IsDeleted &&
+                        (p.ManagerId == uid ||
+                         (actorEmpId.HasValue && p.ManagerId == actorEmpId.Value) ||
+                         _db.EmployeeProfiles.Any(ep => ep.Id == p.ManagerId && ep.UserId == uid)),
+                        cancellationToken)
+                || await _db.Departments
+                    .AsNoTracking()
+                    .AnyAsync(d =>
+                        d.IsActive &&
+                        !d.IsDeleted &&
+                        ((d.ManagerUserId.HasValue &&
+                          (d.ManagerUserId.Value == uid ||
+                           (actorEmpId.HasValue && d.ManagerUserId.Value == actorEmpId.Value))) ||
+                         _db.DepartmentMembers.Any(dm =>
+                             dm.DepartmentId == d.Id &&
+                             dm.IsActive &&
+                             dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head &&
+                             dm.UserId == uid)),
+                        cancellationToken);
+
+            isPersonalTaskScope = !isSupervisor;
+        }
+
+        var baseScopedTasks = _db.TaskItems
             .AsNoTracking()
             .Where(task =>
                 scopedProjectIds.Contains(task.ProjectId) &&
                 !task.IsDeleted &&
                 !task.IsArchived &&
+                !_db.TaskItems.Any(child =>
+                    child.ParentTaskId == task.Id &&
+                    !child.IsDeleted &&
+                    !child.IsArchived));
+
+        if (isPersonalTaskScope && actorUserId.HasValue)
+        {
+            var uid = actorUserId.Value;
+            baseScopedTasks = baseScopedTasks.Where(task =>
+                _db.TaskAssignments.Any(a =>
+                    a.TaskId == task.Id &&
+                    a.IsActive &&
+                    (a.EmployeeId == uid ||
+                     (actorEmpId.HasValue && a.EmployeeId == actorEmpId.Value) ||
+                     _db.EmployeeProfiles.Any(ep =>
+                         ep.UserId == uid &&
+                         a.EmployeeId == ep.Id))));
+        }
+
+        var tasksQuery = baseScopedTasks;
+
+        if (fromDate.HasValue && toDate.HasValue)
+        {
+            tasksQuery = tasksQuery.Where(task =>
                 task.CreatedAt >= startDate &&
                 task.CreatedAt < endExclusive);
+        }
 
         // =====================================================
         // 6. TỔNG TASK TRONG KỲ
@@ -135,6 +200,15 @@ public sealed class DashboardRepository : IDashboardRepository
         var completedTasks = await tasksQuery
             .CountAsync(
                 task => task.Status == TaskStatus.Done,
+                cancellationToken);
+
+        var completedTasksLast28Days = await baseScopedTasks
+            .CountAsync(
+                task =>
+                    task.Status == TaskStatus.Done &&
+                    task.CompletedDate.HasValue &&
+                    task.CompletedDate.Value >= today.AddDays(-27) &&
+                    task.CompletedDate.Value < startOfTomorrow,
                 cancellationToken);
 
         // =====================================================
@@ -225,11 +299,13 @@ public sealed class DashboardRepository : IDashboardRepository
             TotalProjects: totalProjects,
             TotalTasks: totalTasks,
             CompletedTasks: completedTasks,
+            TasksCompletedLast28Days: completedTasksLast28Days,
             InProgressTasks: inProgressTasks,
             OverdueTasks: overdueTasks,
             TasksDueToday: tasksDueToday,
             TasksByStatus: tasksByStatus,
-            TasksByPriority: tasksByPriority
+            TasksByPriority: tasksByPriority,
+            IsPersonalTaskScope: isPersonalTaskScope
         );
     }
 
@@ -321,8 +397,7 @@ public sealed class DashboardRepository : IDashboardRepository
                 t.Id,
                 t.CreatedAt,
                 t.CompletedDate,
-                t.Status,
-                t.DueDate
+                t.Status
             })
             .ToListAsync(cancellationToken);
 
@@ -339,36 +414,22 @@ public sealed class DashboardRepository : IDashboardRepository
                 ((t.CompletedDate.HasValue && t.CompletedDate.Value >= iStart && t.CompletedDate.Value < iEnd) ||
                  (!t.CompletedDate.HasValue && t.CreatedAt >= iStart && t.CreatedAt < iEnd)));
 
-            var inProgressInInterval = recentTasks.Count(t =>
-                t.Status == TaskStatus.InProgress &&
-                t.CreatedAt < iEnd);
-
-            double completionRate = createdInInterval > 0
-                ? Math.Round((double)completedInInterval / createdInInterval * 100, 1)
-                : (completedInInterval > 0 ? 100.0 : 0.0);
-
             weekList.Add(new DashboardWeeklyTrendDto(
                 WeekNumber: i + 1,
                 WeekLabel: iLabel,
                 StartDate: iStart,
                 EndDate: iEnd.AddDays(-1),
                 TasksCreated: createdInInterval,
-                TasksCompleted: completedInInterval,
-                TasksInProgress: inProgressInInterval,
-                CompletionRate: completionRate
+                TasksCompleted: completedInInterval
             ));
         }
 
         int totalCreated = weekList.Sum(w => w.TasksCreated);
         int totalCompleted = weekList.Sum(w => w.TasksCompleted);
-        double avgCompletionRate = totalCreated > 0
-            ? Math.Round((double)totalCompleted / totalCreated * 100, 1)
-            : (totalCompleted > 0 ? 100.0 : 0.0);
 
         return new DashboardWeeklyTrendResponse(
             TotalTasksCreated: totalCreated,
             TotalTasksCompleted: totalCompleted,
-            AverageCompletionRate: avgCompletionRate,
             Weeks: weekList
         );
     }

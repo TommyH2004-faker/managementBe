@@ -61,20 +61,24 @@ public sealed class ChangeProjectManagerCommandHandler
         if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
             return Result.Failure(CommonErrors.Unauthorized);
 
-        if (!_currentUser.IsAdmin)
-        {
-            return Result.Failure(new Error(
-                "Project.ChangeManagerRequiresAdmin",
-                "Chỉ Quản trị viên hệ thống (Admin) mới có quyền chuyển giao Quản lý dự án.",
-                ErrorType.Forbidden));
-        }
-
         if (request.ProjectId == Guid.Empty || request.NewManagerId == Guid.Empty)
             return Result.Failure(CommonErrors.Validation);
 
         var project = await _projectRepository.GetByIdAsync(request.ProjectId, cancellationToken);
         if (project is null || project.IsDeleted)
             return Result.Failure(ProjectErrors.ProjectNotFound);
+
+        var isDepartmentHead = !_currentUser.IsAdmin &&
+            _projectAccessService is not null &&
+            await _projectAccessService.IsDepartmentHeadAsync(actorUserId, project.DepartmentId, cancellationToken);
+
+        if (!_currentUser.IsAdmin && !isDepartmentHead)
+        {
+            return Result.Failure(new Error(
+                "Project.ChangeManagerRequiresAdmin",
+                "Chỉ Quản trị viên hệ thống (Admin) hoặc Trưởng phòng chủ quản mới có quyền chuyển giao Quản lý dự án.",
+                ErrorType.Forbidden));
+        }
 
         var guardResult = ProjectGuard.EnsureAllowed(project, ProjectOperation.ManageMembers, isAdminOrManager: true);
         if (guardResult.IsFailure)
@@ -92,18 +96,24 @@ public sealed class ChangeProjectManagerCommandHandler
         if (targetUser is null)
             return Result.Failure(ProjectErrors.ProjectMemberUserNotFound);
 
-        // R1 + R2: PM mới bắt buộc phải hợp lệ theo IsEligibleProjectManagerAsync của đúng phòng ban chủ quản
+        // Cho phép chuyển giao PM cho thành viên chính thức của dự án (kể cả liên phòng ban) hoặc nhân sự chính thức thuộc phòng ban chủ quản
         if (_projectAccessService is not null)
         {
-            var isEligible = await _projectAccessService.IsEligibleProjectManagerAsync(
+            var isEligibleForProject = await _projectAccessService.IsEligibleProjectManagerForProjectAsync(
+                project.Id,
                 resolvedNewManagerUserId,
-                project.DepartmentId,
                 cancellationToken);
+            var isEligible = isEligibleForProject
+                ?? await _projectAccessService.IsEligibleProjectManagerAsync(
+                    resolvedNewManagerUserId,
+                    project.DepartmentId,
+                    cancellationToken);
+
             if (!isEligible)
             {
                 return Result.Failure(new Error(
                     "Project.InvalidManager",
-                    "Quản lý dự án mới không hợp lệ. Người được chọn phải đang hoạt động, thuộc đúng phòng ban chủ quản và là Trưởng phòng hoặc có chức vụ cấp Quản lý/Leader trong phòng ban đó.",
+                    "Quản lý dự án mới không hợp lệ. Người được chọn phải là thành viên chính thức đang tham gia dự án (không phải Chỉ xem/Thực tập sinh) hoặc nhân sự chính thức thuộc phòng ban chủ quản.",
                     ErrorType.Validation));
             }
         }
