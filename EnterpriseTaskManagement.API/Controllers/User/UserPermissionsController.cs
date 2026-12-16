@@ -73,7 +73,24 @@ public sealed class UserPermissionsController : ControllerBase
         var result = await _mediator.Send(command, cancellationToken);
 
         if (result.IsFailure)
-            return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
+        {
+            var statusCode = result.Error.Type switch
+            {
+                ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+                ErrorType.NotFound => StatusCodes.Status404NotFound,
+                ErrorType.Conflict => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest
+            };
+
+            return StatusCode(statusCode, new
+            {
+                isSuccess = false,
+                statusCode,
+                code = result.Error.Code,
+                errorCode = result.Error.Code,
+                message = result.Error.Description
+            });
+        }
 
         return Ok(result);
     }

@@ -43,7 +43,7 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
                                 <tr>
                                     <td style="background:#1d4ed8;padding:28px 32px;color:#ffffff;text-align:center;">
                                         <h1 style="margin:0;font-size:24px;font-weight:700;">Đặt lại mật khẩu</h1>
-                                        <p style="margin:8px 0 0;color:#dbeafe;font-size:14px;">Hệ thống Quản lý Công việc Doanh nghiệp</p>
+                                        <p style="margin:8px 0 0;color:#dbeafe;font-size:14px;">MH Work — Quản lý Dự án &amp; Công việc</p>
                                     </td>
                                 </tr>
                                 <tr>
@@ -63,7 +63,7 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
                                 </tr>
                                 <tr>
                                     <td style="background:#f8fafc;padding:18px 32px;text-align:center;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;">
-                                        Email tự động từ Hệ thống Quản lý Công việc Doanh nghiệp. Vui lòng không trả lời email này.
+                                        Email tự động từ MH Work. Vui lòng không trả lời email này.
                                     </td>
                                 </tr>
                             </table>
@@ -76,7 +76,7 @@ public class ForgotpasswordIntergrationEventHandle : INotificationHandler<Forgot
 
         await _emailService.SendEmailAsync(
             notification.Email,
-            "Đặt lại mật khẩu tài khoản",
+            "[MH Work] Đặt lại mật khẩu tài khoản",
             body,
             cancellationToken);
     }

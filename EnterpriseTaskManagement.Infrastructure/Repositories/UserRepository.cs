@@ -226,6 +226,7 @@ public class UserRepository : IUserRepository
         var normalizedUsername = username.Trim().ToLowerInvariant();
 
         return _context.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .AnyAsync(
                 u => u.Username.Value.ToLower() == normalizedUsername
@@ -242,6 +243,7 @@ public class UserRepository : IUserRepository
         var normalizedEmail = email.Trim().ToLowerInvariant();
 
         return _context.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .AnyAsync(
                 u => u.Email.Value.ToLower() == normalizedEmail

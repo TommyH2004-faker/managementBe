@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using MediatR;
 
@@ -42,7 +43,8 @@ public sealed class VerifyEmailCommandHandler
             return Result.Failure(
                 new Error(
                     "User.NotFound",
-                    "Không tìm thấy tài khoản."));
+                    "Không tìm thấy tài khoản cần xác thực.",
+                    ErrorType.NotFound));
         }
 
 
@@ -64,7 +66,8 @@ public sealed class VerifyEmailCommandHandler
             return Result.Failure(
                 new Error(
                     "EmailVerification.Invalid",
-                    "Email hoặc mã xác thực không hợp lệ."));
+                    "Email hoặc mã xác thực không hợp lệ.",
+                    ErrorType.Validation));
         }
 
         var verificationResult =

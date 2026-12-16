@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -26,15 +27,24 @@ public sealed class GetPagedEmployeesQueryHandler
     private readonly IEmployeeProfileRepository _employeeRepository;
     private readonly ILogger<GetPagedEmployeesQueryHandler> _logger;
     private readonly ICurrentUser? _currentUser;
+    private readonly IUserRepository? _userRepository;
+    private readonly IDepartmentRepository? _departmentRepository;
+    private readonly IDepartmentMemberRepository? _departmentMemberRepository;
 
     public GetPagedEmployeesQueryHandler(
         IEmployeeProfileRepository employeeRepository,
         ILogger<GetPagedEmployeesQueryHandler> logger,
-        ICurrentUser? currentUser = null)
+        ICurrentUser? currentUser = null,
+        IUserRepository? userRepository = null,
+        IDepartmentRepository? departmentRepository = null,
+        IDepartmentMemberRepository? departmentMemberRepository = null)
     {
         _employeeRepository = employeeRepository;
         _logger = logger;
         _currentUser = currentUser;
+        _userRepository = userRepository;
+        _departmentRepository = departmentRepository;
+        _departmentMemberRepository = departmentMemberRepository;
     }
 
     public async Task<Result<PagedList<EmployeeResponseDto>>> Handle(
@@ -48,8 +58,12 @@ public sealed class GetPagedEmployeesQueryHandler
 
             var effectiveDepartmentId = request.DepartmentId;
             var effectiveIncludeInactive = request.IncludeInactive;
+            HashSet<Guid>? managedDepartmentIds = null;
 
-            // Phân quyền theo phòng ban: Role Employee (không phải Admin) chỉ được xem danh sách nhân viên active thuộc đúng phòng ban của mình
+            // Phân quyền theo phạm vi:
+            // - Admin hoặc Role được cấp EMPLOYEE.CREATE/UPDATE (HR): xem toàn công ty.
+            // - Trưởng/Phó phòng: xem nhân sự trong phòng ban mình quản lý.
+            // - Nhân viên thường: chỉ xem đồng nghiệp đang hoạt động trong phòng ban của mình.
             if (_currentUser is not null && !_currentUser.IsAdmin)
             {
                 if (!_currentUser.UserId.HasValue || _currentUser.UserId.Value == Guid.Empty)
@@ -57,21 +71,48 @@ public sealed class GetPagedEmployeesQueryHandler
                     return Result.Failure<PagedList<EmployeeResponseDto>>(CommonErrors.Unauthorized);
                 }
 
-                var viewerProfile = await _employeeRepository.GetByUserIdAsync(
-                    _currentUser.UserId.Value,
+                var scope = await DepartmentManagerSyncHelper.ResolveEmployeeManagementScopeAsync(
+                    _currentUser,
+                    _userRepository,
+                    _departmentRepository,
+                    _departmentMemberRepository,
+                    _employeeRepository,
                     cancellationToken);
 
-                if (viewerProfile is null || !viewerProfile.IsActive || viewerProfile.DepartmentId == Guid.Empty)
+                if (!scope.HasFullAccess)
                 {
-                    return Result.Success(PagedList<EmployeeResponseDto>.Create(
-                        new List<EmployeeResponseDto>(),
-                        page,
-                        size,
-                        0));
-                }
+                    if (scope.ManagedDepartmentIds.Count > 0)
+                    {
+                        managedDepartmentIds = scope.ManagedDepartmentIds;
+                        if (request.DepartmentId.HasValue &&
+                            !managedDepartmentIds.Contains(request.DepartmentId.Value))
+                        {
+                            return Result.Success(PagedList<EmployeeResponseDto>.Create(
+                                new List<EmployeeResponseDto>(),
+                                page,
+                                size,
+                                0));
+                        }
+                    }
+                    else
+                    {
+                        var viewerProfile = await _employeeRepository.GetByUserIdAsync(
+                            _currentUser.UserId.Value,
+                            cancellationToken);
 
-                effectiveDepartmentId = viewerProfile.DepartmentId;
-                effectiveIncludeInactive = false;
+                        if (viewerProfile is null || !viewerProfile.IsActive || viewerProfile.DepartmentId == Guid.Empty)
+                        {
+                            return Result.Success(PagedList<EmployeeResponseDto>.Create(
+                                new List<EmployeeResponseDto>(),
+                                page,
+                                size,
+                                0));
+                        }
+
+                        effectiveDepartmentId = viewerProfile.DepartmentId;
+                        effectiveIncludeInactive = false;
+                    }
+                }
             }
 
             var allFiltered = await _employeeRepository.GetAllAsync(
@@ -80,6 +121,13 @@ public sealed class GetPagedEmployeesQueryHandler
                 request.PositionId,
                 effectiveIncludeInactive,
                 cancellationToken);
+
+            if (managedDepartmentIds is not null)
+            {
+                allFiltered = allFiltered
+                    .Where(e => e.DepartmentId.HasValue && managedDepartmentIds.Contains(e.DepartmentId.Value))
+                    .ToList();
+            }
 
             var totalCount = allFiltered.Count;
             var items = allFiltered

@@ -3,6 +3,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
@@ -31,6 +32,7 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditTrail _audit;
+    private readonly ICurrentUser? _currentUser;
 
     public BulkImportEmployeesCommandHandler(
         IUserRepository userRepository,
@@ -42,7 +44,8 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
         ITemporaryPasswordGenerator temporaryPasswordGenerator,
         IRoleRepository roleRepository,
         IUnitOfWork unitOfWork,
-        IAuditTrail audit)
+        IAuditTrail audit,
+        ICurrentUser? currentUser = null)
     {
         _userRepository = userRepository;
         _employeeRepository = employeeRepository;
@@ -54,10 +57,27 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
         _roleRepository = roleRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<BulkImportResultDto>> Handle(BulkImportEmployeesCommand request, CancellationToken cancellationToken)
     {
+        var scope = await DepartmentManagerSyncHelper.ResolveEmployeeManagementScopeAsync(
+            _currentUser,
+            _userRepository,
+            _departmentRepository,
+            _departmentMemberRepository,
+            _employeeRepository,
+            cancellationToken,
+            allowUpdatePermissionAsFullAccess: false);
+
+        if (!scope.CanManageAnyDepartment)
+        {
+            return Result.Failure<BulkImportResultDto>(new Error(
+                "Employee.ImportForbidden",
+                "Bạn không có quyền nhập danh sách nhân sự.",
+                ErrorType.Forbidden));
+        }
         var readResult = await TabularImportReader.ReadRowsAsync(
             request.FileStream,
             request.FileName,
@@ -87,6 +107,9 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
         var errors = new List<BulkImportErrorDto>();
         int successCount = 0;
         int totalRows = rows.Count - 1;
+        var seenEmpCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reservedUsernames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 1; i < rows.Count; i++)
         {
@@ -112,6 +135,18 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
                 continue;
             }
 
+            if (!seenEmpCodes.Add(empCode))
+            {
+                errors.Add(new BulkImportErrorDto(rowNumber, empCode, $"Mã nhân viên '{empCode}' bị trùng lặp ngay trong tệp tải lên."));
+                continue;
+            }
+
+            if (!seenEmails.Add(email))
+            {
+                errors.Add(new BulkImportErrorDto(rowNumber, email, $"Email '{email}' bị trùng lặp ngay trong tệp tải lên."));
+                continue;
+            }
+
             // Check duplicate in DB
             if (await _employeeRepository.ExistsByEmployeeCodeAsync(empCode, cancellationToken))
             {
@@ -133,6 +168,12 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
                 continue;
             }
 
+            if (!scope.CanManageDepartment(dept.Id))
+            {
+                errors.Add(new BulkImportErrorDto(rowNumber, deptCode, $"Bạn chỉ được nhập nhân sự vào phòng ban do mình phụ trách (không có quyền nhập vào '{dept.Name}')."));
+                continue;
+            }
+
             // Position
             var pos = await _positionRepository.GetByCodeAsync(posCode, cancellationToken);
             if (pos is null || !pos.IsActive)
@@ -141,26 +182,64 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
                 continue;
             }
 
+            if (!scope.HasFullAccess && DepartmentManagerSyncHelper.IsManagerPosition(pos.Code, pos.Name))
+            {
+                errors.Add(new BulkImportErrorDto(rowNumber, posCode, "Chỉ Quản trị viên hoặc Nhân sự mới có quyền bổ nhiệm chức danh Trưởng phòng."));
+                continue;
+            }
+
             // Create User + Employee
             var existingUser = await _userRepository.GetByEmailAsync(email, cancellationToken);
             User user;
+            string? tempPassword = null;
+            bool isNewlyCreatedAccount = false;
+
             if (existingUser is not null)
             {
-                user = existingUser;
-            }
-            else
-            {
-                var username = email.Split('@')[0];
-                var usernameResult = Username.Create(username);
-                var emailResult = Email.Create(email);
-
-                if (usernameResult.IsFailure || emailResult.IsFailure)
+                var existingProfile = await _employeeRepository.GetByUserIdAsync(existingUser.Id, cancellationToken);
+                if (existingProfile is not null)
                 {
-                    errors.Add(new BulkImportErrorDto(rowNumber, email, "Tên đăng nhập hoặc Email không đúng định dạng."));
+                    errors.Add(new BulkImportErrorDto(rowNumber, email, $"Email '{email}' đã gắn với một hồ sơ nhân viên khác."));
                     continue;
                 }
 
-                var tempPassword = _temporaryPasswordGenerator.Generate();
+                if (existingUser.Status == UserStatus.Locked)
+                {
+                    errors.Add(new BulkImportErrorDto(rowNumber, email, $"Tài khoản '{email}' đang bị khóa."));
+                    continue;
+                }
+
+                user = existingUser;
+                if (!user.IsEmailVerified || user.Status == UserStatus.PendingActivation)
+                {
+                    user.ActivateAsAdminCreatedAccount();
+                }
+
+                user.AssignRole(employeeRole.Id);
+            }
+            else
+            {
+                var emailResult = Email.Create(email);
+                if (emailResult.IsFailure)
+                {
+                    errors.Add(new BulkImportErrorDto(rowNumber, email, emailResult.Error.Description));
+                    continue;
+                }
+
+                var generatedUsername = await GenerateUniqueUsernameAsync(
+                    empCode,
+                    email,
+                    reservedUsernames,
+                    cancellationToken);
+                var usernameResult = Username.Create(generatedUsername);
+
+                if (usernameResult.IsFailure)
+                {
+                    errors.Add(new BulkImportErrorDto(rowNumber, email, usernameResult.Error.Description));
+                    continue;
+                }
+
+                tempPassword = _temporaryPasswordGenerator.Generate();
                 var passwordHash = _passwordHasher.Hash(tempPassword);
                 var passwordCredential = PasswordCredential.Create(
                     passwordHash,
@@ -186,6 +265,8 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
                 user.ActivateAsAdminCreatedAccount();
                 user.AssignRole(employeeRole.Id);
                 await _userRepository.AddAsync(user, cancellationToken);
+                reservedUsernames.Add(generatedUsername);
+                isNewlyCreatedAccount = true;
             }
 
             var profileResult = EmployeeProfile.Create(
@@ -202,19 +283,34 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
                 continue;
             }
 
-            var employee = profileResult.Value;
+            var employee = profileResult.Value!;
             employee.SetJoinedDate(DateTime.UtcNow);
 
             await _employeeRepository.AddAsync(employee, cancellationToken);
 
+            var targetDeptRole = DepartmentManagerSyncHelper.MapPositionToDepartmentRole(
+                pos.Code,
+                pos.Name);
+
             var memberResult = DepartmentMember.Create(
                 dept.Id,
-                employee.Id,
-                DepartmentMemberRole.Member);
+                user.Id,
+                targetDeptRole);
 
             if (memberResult.IsSuccess)
             {
-                await _departmentMemberRepository.AddAsync(memberResult.Value, cancellationToken);
+                await _departmentMemberRepository.AddAsync(memberResult.Value!, cancellationToken);
+            }
+
+            if (isNewlyCreatedAccount && tempPassword is not null)
+            {
+                user.RaiseEmployeeCreated(
+                    employee.Id,
+                    empCode,
+                    fullName,
+                    tempPassword,
+                    dept.Name,
+                    pos.Name);
             }
 
             successCount++;
@@ -238,6 +334,39 @@ public sealed class BulkImportEmployeesCommandHandler : IRequestHandler<BulkImpo
             errors.Count,
             errors
         ));
+    }
+
+    private async Task<string> GenerateUniqueUsernameAsync(
+        string employeeCode,
+        string email,
+        HashSet<string> reservedUsernames,
+        CancellationToken cancellationToken)
+    {
+        var baseUsername = employeeCode.Trim().ToLowerInvariant();
+        if (baseUsername.Length < 3)
+        {
+            baseUsername = email.Split('@')[0].Trim().ToLowerInvariant();
+        }
+        if (baseUsername.Length < 3)
+        {
+            baseUsername = baseUsername.PadRight(3, '0');
+        }
+        if (baseUsername.Length > 26)
+        {
+            baseUsername = baseUsername[..26];
+        }
+
+        var candidate = baseUsername;
+        var suffix = 1;
+
+        while (reservedUsernames.Contains(candidate) ||
+               await _userRepository.ExistsByUsernameAsync(candidate, cancellationToken: cancellationToken))
+        {
+            candidate = $"{baseUsername}{suffix}";
+            suffix++;
+        }
+
+        return candidate;
     }
 
     private static (string FirstName, string LastName) SplitFullName(string fullName)

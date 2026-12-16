@@ -49,5 +49,7 @@ public sealed class EmailVerificationConfiguration
 
         // Hỗ trợ query theo email
         builder.HasIndex(x => x.Email);
+
+        builder.Ignore(x => x.DomainEvents);
     }
 }

@@ -10,4 +10,5 @@ public sealed record CreateEmployeeCommand(
     string Email,
     Guid DepartmentId,
     Guid PositionId,
-    DateTime? JoinedDate = null ): IRequest<Result<CreateEmployeeResponse>>;
+    DateTime? JoinedDate = null,
+    Guid? PendingUserId = null): IRequest<Result<CreateEmployeeResponse>>;

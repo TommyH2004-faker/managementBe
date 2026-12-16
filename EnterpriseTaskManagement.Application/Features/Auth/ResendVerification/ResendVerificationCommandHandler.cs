@@ -54,7 +54,7 @@ public sealed class ResendVerificationCommandHandler
             return Result.Success();
         }
 
-        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var code = await GenerateUniqueVerificationCodeAsync(cancellationToken);
         var verificationResult = EmailVerification.Create(
             user.Id,
             user.Email.Value,
@@ -71,5 +71,20 @@ public sealed class ResendVerificationCommandHandler
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
+    }
+
+    private async Task<string> GenerateUniqueVerificationCodeAsync(
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var candidate = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            if (await _emailVerificationRepository.GetByCodeAsync(candidate, cancellationToken) is null)
+            {
+                return candidate;
+            }
+        }
+
+        return $"{RandomNumberGenerator.GetInt32(100000, 1000000)}{RandomNumberGenerator.GetInt32(10, 100)}";
     }
 }

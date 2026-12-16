@@ -5,6 +5,7 @@ using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
@@ -20,6 +21,8 @@ public sealed class CreateUserCommandHandler
     private readonly IRoleRepository _roleRepository;
     private readonly IAuditTrail _audit;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IEmployeeProfileRepository? _employeeRepository;
+    private readonly IDepartmentRepository? _departmentRepository;
 
     public CreateUserCommandHandler(
         IUserRepository userRepository,
@@ -27,7 +30,9 @@ public sealed class CreateUserCommandHandler
         IEmailVerificationRepository emailVerificationRepository,
         IRoleRepository roleRepository,
         IAuditTrail audit,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IEmployeeProfileRepository? employeeRepository = null,
+        IDepartmentRepository? departmentRepository = null)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
@@ -35,6 +40,8 @@ public sealed class CreateUserCommandHandler
         _roleRepository = roleRepository;
         _audit = audit;
         _unitOfWork = unitOfWork;
+        _employeeRepository = employeeRepository;
+        _departmentRepository = departmentRepository;
     }
 
     public async Task<Result<Guid>> Handle(
@@ -42,41 +49,7 @@ public sealed class CreateUserCommandHandler
         CancellationToken cancellationToken)
     {
         // ============================================================
-        // 1. Check duplicate username
-        // ============================================================
-
-        var existingByUsername =
-            await _userRepository.GetByUsernameAsync(
-                request.Username,
-                cancellationToken);
-
-        if (existingByUsername is not null)
-        {
-            return Result.Failure<Guid>(
-                new Error(
-                    "User.UsernameExists",
-                    "Username is already taken."));
-        }
-
-        // ============================================================
-        // 2. Check duplicate email
-        // ============================================================
-
-        var existingByEmail =
-            await _userRepository.GetByEmailAsync(
-                request.Email,
-                cancellationToken);
-
-        if (existingByEmail is not null)
-        {
-            return Result.Failure<Guid>(
-                new Error(
-                    "User.EmailExists",
-                    "Email is already taken."));
-        }
-
-        // ============================================================
-        // 3. Create Username Value Object
+        // 1. Create & Validate Username + Email Value Objects
         // ============================================================
 
         var usernameResult =
@@ -88,10 +61,6 @@ public sealed class CreateUserCommandHandler
                 usernameResult.Error);
         }
 
-        // ============================================================
-        // 4. Create Email Value Object
-        // ============================================================
-
         var emailResult =
             Email.Create(request.Email);
 
@@ -99,6 +68,42 @@ public sealed class CreateUserCommandHandler
         {
             return Result.Failure<Guid>(
                 emailResult.Error);
+        }
+
+        // ============================================================
+        // 2. Check duplicate username & email (including soft-deleted rows)
+        // ============================================================
+
+        var usernameExists =
+            await _userRepository.ExistsByUsernameAsync(
+                usernameResult.Value!.Value,
+                cancellationToken: cancellationToken);
+
+        if (usernameExists)
+        {
+            return Result.Failure<Guid>(
+                new Error(
+                    "User.UsernameExists",
+                    "Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên đăng nhập khác.",
+                    ErrorType.Conflict));
+        }
+
+        var emailExists =
+            await _userRepository.ExistsByEmailAsync(
+                emailResult.Value!.Value,
+                cancellationToken: cancellationToken)
+            || (_employeeRepository is not null &&
+                await _employeeRepository.ExistsByEmailAsync(
+                    emailResult.Value!.Value,
+                    cancellationToken));
+
+        if (emailExists)
+        {
+            return Result.Failure<Guid>(
+                new Error(
+                    "User.EmailExists",
+                    "Địa chỉ email này đã được đăng ký trong hệ thống. Vui lòng dùng email khác hoặc đăng nhập.",
+                    ErrorType.Conflict));
         }
 
         // ============================================================
@@ -130,6 +135,30 @@ public sealed class CreateUserCommandHandler
         //     - Raise UserRegisterDomainEvent
         // ============================================================
 
+        Guid? validatedDepartmentId = null;
+        if (request.RequestedDepartmentId.HasValue &&
+            request.RequestedDepartmentId.Value != Guid.Empty &&
+            _departmentRepository is not null)
+        {
+            var dept = await _departmentRepository.GetByIdAsync(
+                request.RequestedDepartmentId.Value,
+                cancellationToken);
+
+            if (dept is null || !dept.IsActive)
+            {
+                return Result.Failure<Guid>(new Error(
+                    "Department.NotFound",
+                    "Phòng ban bạn chọn không tồn tại hoặc đã ngừng hoạt động.",
+                    ErrorType.Validation));
+            }
+
+            validatedDepartmentId = dept.Id;
+        }
+        else if (request.RequestedDepartmentId.HasValue && request.RequestedDepartmentId.Value != Guid.Empty)
+        {
+            validatedDepartmentId = request.RequestedDepartmentId.Value;
+        }
+
         var userResult =
             User.Register(
                 usernameResult.Value!,
@@ -137,7 +166,8 @@ public sealed class CreateUserCommandHandler
                 passwordCredential,
                 request.FirstName,
                 request.LastName,
-                request.Gender);
+                request.Gender,
+                validatedDepartmentId);
 
         if (userResult.IsFailure)
         {
@@ -149,13 +179,10 @@ public sealed class CreateUserCommandHandler
         user.RaiseRegistered();
 
         // ============================================================
-        // 8. Create email verification
+        // 8. Create email verification (unique 6-digit code, 30-minute expiry)
         // ============================================================
 
-        var verificationCode =
-            RandomNumberGenerator
-                .GetInt32(100000, 1000000)
-                .ToString();
+        var verificationCode = await GenerateUniqueVerificationCodeAsync(cancellationToken);
 
         var verificationResult =
             EmailVerification.Create(
@@ -163,7 +190,7 @@ public sealed class CreateUserCommandHandler
                 emailResult.Value!.Value,
                 usernameResult.Value!.Value,
                 verificationCode,
-                DateTime.UtcNow.AddMinutes(5));
+                DateTime.UtcNow.AddMinutes(30));
 
         if (verificationResult.IsFailure)
         {
@@ -249,5 +276,27 @@ public sealed class CreateUserCommandHandler
         // ============================================================
 
         return Result.Success(user.Id);
+    }
+
+    private async Task<string> GenerateUniqueVerificationCodeAsync(
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var candidate = RandomNumberGenerator
+                .GetInt32(100000, 1000000)
+                .ToString();
+
+            var existing = await _emailVerificationRepository.GetByCodeAsync(
+                candidate,
+                cancellationToken);
+
+            if (existing is null)
+            {
+                return candidate;
+            }
+        }
+
+        return $"{RandomNumberGenerator.GetInt32(100000, 1000000)}{RandomNumberGenerator.GetInt32(10, 100)}";
     }
 }

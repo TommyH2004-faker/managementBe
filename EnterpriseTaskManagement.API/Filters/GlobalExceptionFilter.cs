@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace EnterpriseTaskManagement.API.Filters;
 
@@ -79,6 +80,32 @@ public class GlobalExceptionFilter : IExceptionFilter
                 status = StatusCodes.Status409Conflict,
                 errorCode = "CONCURRENCY_CONFLICT",
                 message = "Dữ liệu này vừa được một thành viên khác cập nhật. Hệ thống đã đồng bộ lại phiên bản mới nhất, vui lòng kiểm tra và thao tác lại.",
+                traceId = context.HttpContext.TraceIdentifier
+            })
+            {
+                StatusCode = StatusCodes.Status409Conflict
+            };
+
+            context.ExceptionHandled = true;
+            return;
+        }
+
+        // PostgreSQL Unique Constraint Violation (23505) khi 2 request tạo trùng mã/tên cùng thời điểm
+        if (context.Exception is DbUpdateException dbUpdateEx &&
+            dbUpdateEx.GetBaseException() is PostgresException pgEx &&
+            pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            _logger.LogWarning(
+                pgEx,
+                "PostgreSQL unique constraint violation ({Constraint}) on {Path}.",
+                pgEx.ConstraintName,
+                context.HttpContext.Request.Path);
+
+            context.Result = new ObjectResult(new
+            {
+                status = StatusCodes.Status409Conflict,
+                errorCode = "DUPLICATE_RECORD",
+                message = "Dữ liệu bị trùng lặp (mã hoặc tên đã tồn tại trong hệ thống). Vui lòng kiểm tra lại.",
                 traceId = context.HttpContext.TraceIdentifier
             })
             {

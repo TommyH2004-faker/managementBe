@@ -27,15 +27,44 @@ public sealed class EmailService : IEmailService
         string htmlBody,
         CancellationToken cancellationToken = default)
     {
+        var host = _settings.Host?.Trim() ?? string.Empty;
+        var username = _settings.Username?.Trim() ?? string.Empty;
+        var fromEmail = string.IsNullOrWhiteSpace(_settings.FromEmail)
+            ? username
+            : _settings.FromEmail.Trim();
+        var fromName = string.IsNullOrWhiteSpace(_settings.FromName)
+            ? "MH Work"
+            : _settings.FromName.Trim();
+        var rawPassword = _settings.Password?.Trim() ?? string.Empty;
+        var password = host.Contains("gmail.com", StringComparison.OrdinalIgnoreCase)
+            ? rawPassword.Replace(" ", string.Empty, StringComparison.Ordinal)
+            : rawPassword;
+        var port = _settings.Port > 0 ? _settings.Port : 587;
+
+        if (string.IsNullOrWhiteSpace(host) ||
+            string.IsNullOrWhiteSpace(fromEmail) ||
+            string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(password))
+        {
+            var configError =
+                "EmailSettings chưa được cấu hình đầy đủ (cần Host, Username, Password/AppPassword và FromEmail).";
+            _logger.LogError(
+                "Không thể gửi email '{Subject}' tới {Email}: {Reason}",
+                subject,
+                toEmail,
+                configError);
+            throw new InvalidOperationException(configError);
+        }
+
         var message = new MimeMessage();
 
         message.From.Add(
             new MailboxAddress(
-                _settings.FromName,
-                _settings.FromEmail));
+                fromName,
+                fromEmail));
 
         message.To.Add(
-            MailboxAddress.Parse(toEmail));
+            MailboxAddress.Parse(toEmail.Trim()));
 
         message.Subject = subject;
 
@@ -48,21 +77,21 @@ public sealed class EmailService : IEmailService
 
         var socketOptions = !_settings.EnableSsl
             ? SecureSocketOptions.None
-            : _settings.Port == 465
+            : port == 465
                 ? SecureSocketOptions.SslOnConnect
                 : SecureSocketOptions.StartTls;
 
         try
         {
             await smtp.ConnectAsync(
-                _settings.Host,
-                _settings.Port,
+                host,
+                port,
                 socketOptions,
                 cancellationToken);
 
             await smtp.AuthenticateAsync(
-                _settings.Username,
-                _settings.Password,
+                username,
+                password,
                 cancellationToken);
 
             await smtp.SendAsync(

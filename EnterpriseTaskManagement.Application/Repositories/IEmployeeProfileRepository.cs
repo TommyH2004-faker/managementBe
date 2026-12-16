@@ -55,4 +55,7 @@ public interface IEmployeeProfileRepository
 
     Task<IReadOnlyList<PendingAccountResponseDto>> GetPendingAccountsAsync(
         CancellationToken cancellationToken = default);
+
+    Task<string> GenerateNextEmployeeCodeAsync(
+        CancellationToken cancellationToken = default);
 }

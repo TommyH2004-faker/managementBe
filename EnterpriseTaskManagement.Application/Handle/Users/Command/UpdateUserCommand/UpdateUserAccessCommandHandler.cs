@@ -2,6 +2,8 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
+using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using MediatR;
@@ -16,19 +18,22 @@ public sealed class UpdateUserAccessCommandHandler
     private readonly IAuditTrail _audit;
     private readonly IPermissionRepository _permissionRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IEmployeeProfileRepository? _employeeRepository;
 
     public UpdateUserAccessCommandHandler(
         IUserRepository userRepository,
         IRoleRepository roleRepository,
         IAuditTrail audit,
         IUnitOfWork unitOfWork,
-        IPermissionRepository permissionRepository)
+        IPermissionRepository permissionRepository,
+        IEmployeeProfileRepository? employeeRepository = null)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
         _permissionRepository = permissionRepository;
+        _employeeRepository = employeeRepository;
     }
 
     public async Task<Result> Handle(
@@ -44,6 +49,46 @@ public sealed class UpdateUserAccessCommandHandler
             return Result.Failure(UserErrors.NotFound);
         }
 
+        var usernameCheck = Username.Create(request.Username);
+        if (usernameCheck.IsFailure)
+            return Result.Failure(usernameCheck.Error);
+
+        var emailCheck = Email.Create(request.Email);
+        if (emailCheck.IsFailure)
+            return Result.Failure(emailCheck.Error);
+
+        var normalizedUsername = usernameCheck.Value!.Value;
+        var normalizedEmail = emailCheck.Value!.Value;
+
+        if (await _userRepository.ExistsByUsernameAsync(normalizedUsername, excludeUserId: user.Id, cancellationToken: cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "User.UsernameExists",
+                "Tên đăng nhập này đã được tài khoản khác sử dụng.",
+                ErrorType.Conflict));
+        }
+
+        if (await _userRepository.ExistsByEmailAsync(normalizedEmail, excludeUserId: user.Id, cancellationToken: cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "User.EmailExists",
+                "Địa chỉ email này đã được tài khoản khác sử dụng.",
+                ErrorType.Conflict));
+        }
+
+        if (_employeeRepository is not null)
+        {
+            var excludeEmpId = user.EmployeeProfile?.Id ?? Guid.Empty;
+            var emailTakenByOtherEmployee = excludeEmpId != Guid.Empty
+                ? await _employeeRepository.ExistsByEmailAsync(normalizedEmail, excludeEmpId, cancellationToken)
+                : await _employeeRepository.ExistsByEmailAsync(normalizedEmail, cancellationToken);
+
+            if (emailTakenByOtherEmployee)
+            {
+                return Result.Failure(EmployeeErrors.EmailAlreadyExists);
+            }
+        }
+
         // ==========================================
         // 1. Update User information
         // ==========================================
@@ -53,8 +98,8 @@ public sealed class UpdateUserAccessCommandHandler
             Status = (int)user.Status, RoleIds = user.UserRoles.Select(x => x.RoleId).ToList()
         };
         var updateResult = user.Update(
-            request.Username,
-            request.Email,
+            normalizedUsername,
+            normalizedEmail,
             request.FullName,
             (UserStatus)request.Status);
 

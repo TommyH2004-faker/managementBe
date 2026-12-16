@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
+using EnterpriseTaskManagement.Application.Features.Auth.CheckAvailability;
 using EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
 using EnterpriseTaskManagement.Application.Features.Auth.Login;
 using EnterpriseTaskManagement.Application.Features.Auth.Logout;
@@ -465,6 +466,58 @@ public sealed class AuthController : ApiController
         {
             allowSelfRegistration = _configuration.GetValue<bool>("Security:AllowSelfRegistration")
         });
+    }
+
+    [HttpGet("public-departments")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetPublicDepartments(
+        [FromServices] EnterpriseTaskManagement.Application.Repositories.IDepartmentRepository departmentRepository,
+        CancellationToken cancellationToken)
+    {
+        if (!_configuration.GetValue<bool>("Security:AllowSelfRegistration"))
+        {
+            return Ok(Array.Empty<object>());
+        }
+
+        var departments = await departmentRepository.GetPagedAsync(
+            d => d.IsActive && !d.IsDeleted,
+            0,
+            200,
+            d => d.Name,
+            true,
+            cancellationToken);
+
+        return Ok(departments.Select(d => new
+        {
+            id = d.Id,
+            code = d.Code,
+            name = d.Name
+        }));
+    }
+
+    [HttpGet("check-availability")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-refresh")]
+    public async Task<IActionResult> CheckRegistrationAvailability(
+        [FromQuery] string? username,
+        [FromQuery] string? email,
+        CancellationToken cancellationToken)
+    {
+        if (!_configuration.GetValue<bool>("Security:AllowSelfRegistration"))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                isSuccess = false,
+                statusCode = StatusCodes.Status403Forbidden,
+                code = "Auth.SelfRegistrationDisabled",
+                message = "Tính năng tự đăng ký hiện đang tắt."
+            });
+        }
+
+        var result = await _mediator.Send(
+            new CheckRegistrationAvailabilityQuery(username, email),
+            cancellationToken);
+        return HandleResult(result);
     }
 
     [HttpGet("verify-email")]

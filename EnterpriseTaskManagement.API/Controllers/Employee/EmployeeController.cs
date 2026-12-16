@@ -36,6 +36,21 @@ public sealed class EmployeeController : ApiController
         return HandleResult(result);
     }
 
+    [HttpGet("next-code")]
+    [Authorize(Policy = PermissionConstants.Employee.Create)]
+    public async Task<IActionResult> GetNextEmployeeCode(
+        [FromServices] EnterpriseTaskManagement.Application.Repositories.IEmployeeProfileRepository employeeRepository,
+        CancellationToken cancellationToken)
+    {
+        var nextCode = await employeeRepository.GenerateNextEmployeeCodeAsync(cancellationToken);
+        return Ok(new
+        {
+            isSuccess = true,
+            statusCode = StatusCodes.Status200OK,
+            data = nextCode
+        });
+    }
+
     [HttpPost]
     [Authorize(Policy = PermissionConstants.Employee.Create)]
     public async Task<IActionResult> Create(

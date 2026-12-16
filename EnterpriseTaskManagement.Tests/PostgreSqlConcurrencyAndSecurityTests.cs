@@ -1,44 +1,18 @@
-using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text.Json;
-using EnterpriseTaskManagement.Application.Abstractions.Authentication;
-using EnterpriseTaskManagement.Application.Common.Authorization;
-using EnterpriseTaskManagement.Application.Features.AIChat.DTOs;
-using EnterpriseTaskManagement.Application.Features.AIChat.Interfaces;
-using EnterpriseTaskManagement.Domain.Common.ValueObjects;
-using EnterpriseTaskManagement.Domain.Entities.AI;
-using EnterpriseTaskManagement.Domain.Entities.Identity;
-using EnterpriseTaskManagement.Domain.Entities.Kanban;
-using EnterpriseTaskManagement.Domain.Entities.Organization;
-using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
-using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
-using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
-using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
-using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
-using EnterpriseTaskManagement.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using Npgsql;
+using EnterpriseTaskManagement.Tests.TestInfrastructure;
 using Xunit.Abstractions;
 using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
 
 namespace EnterpriseTaskManagement.Tests;
 
 /// <summary>
-/// Bộ test tích hợp chạy trên PostgreSQL THẬT (provider Npgsql, áp dụng đủ Migrations, bật EnableRetryOnFailure).
-/// Mỗi lần chạy tự tạo database test tạm (etm_pg_test_&lt;guid&gt;) và DROP sau khi xong — tuyệt đối không chạm DB chính.
+/// Bộ kiểm thử tích hợp chạy trên PostgreSQL 15 THẬT (Npgsql + đủ Migrations + EnableRetryOnFailure).
+/// Mỗi bài test đều theo đúng 3 bước: Arrange (Chuẩn bị) -> Act (Thực thi) -> Assert (Kiểm tra).
+/// Phần hạ tầng dựng DB tạm và seed dữ liệu nằm gọn trong TestInfrastructure/PostgreSqlTestApiFactory.cs.
 /// </summary>
 [Trait("Category", "PostgreSql")]
 public sealed class PostgreSqlConcurrencyAndSecurityTests
@@ -51,116 +25,84 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
         _output = output;
     }
 
-    private static string? ExtractErrorCode(string body)
-    {
-        if (string.IsNullOrWhiteSpace(body)) return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("errorCode", out var ec) && ec.ValueKind == JsonValueKind.String)
-                return ec.GetString();
-            if (root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String)
-                return c.GetString();
-            if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
-            {
-                if (err.TryGetProperty("code", out var nested) && nested.ValueKind == JsonValueKind.String)
-                    return nested.GetString();
-            }
-        }
-        catch
-        {
-            // ignore non-json
-        }
-        return null;
-    }
-
     // =========================================================================
-    // TH1-400: PUT /api/v1/tasks/{id} thiếu version -> 400 Bad Request
+    // TH1-400: Cập nhật công việc mà không gửi kèm version -> 400 Bad Request
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH1_UpdateTask_WithoutVersion_Returns400()
     {
+        // 1. Arrange
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
         using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
 
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
-        var missingVersionResp = await client.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
+        // 2. Act: Gửi PUT thiếu trường version
+        var resp = await client.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
         {
             title = "Tiêu đề mới không có version",
             description = "Mô tả",
             priority = 2
         });
 
-        var body = await missingVersionResp.Content.ReadAsStringAsync();
-        Assert.Equal(HttpStatusCode.BadRequest, missingVersionResp.StatusCode);
-        Assert.Equal("Task.VersionRequired", ExtractErrorCode(body));
+        // 3. Assert
+        var body = await resp.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        Assert.Equal("Task.VersionRequired", TestHelpers.ExtractErrorCode(body));
     }
 
     // =========================================================================
-    // TH1: 2 request sửa cùng phiên bản xmin thật trên PostgreSQL (20 vòng)
+    // TH1: 2 người cùng sửa 1 công việc với cùng phiên bản xmin (lặp 20 vòng)
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH1_ConcurrentUpdateSameVersion_20Loops_OneSucceedsOneGets409()
     {
+        // 1. Arrange
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
-
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
         for (int loop = 1; loop <= ConcurrencyLoops; loop++)
         {
             using var clientA = factory.CreateAuthenticatedClient(ctx.AdminToken);
             using var clientB = factory.CreateAuthenticatedClient(ctx.AdminToken);
 
-            var detailJson = await clientA.GetStringAsync($"/api/v1/tasks/{ctx.TodoTaskId}");
+            // Lấy phiên bản xmin hiện tại của công việc
             uint currentVersion;
-            using (var doc = JsonDocument.Parse(detailJson))
-            {
+            using (var doc = JsonDocument.Parse(await clientA.GetStringAsync($"/api/v1/tasks/{ctx.TodoTaskId}")))
                 currentVersion = doc.RootElement.GetProperty("data").GetProperty("version").GetUInt32();
-            }
-            Assert.True(currentVersion > 0, $"Kỳ vọng xmin > 0 từ PostgreSQL, nhận được {currentVersion}");
+            Assert.True(currentVersion > 0);
 
-            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            var reqA = Task.Run(async () =>
+            // 2. Act: Cả 2 người cùng bấm Lưu với cùng currentVersion tại 1 thời điểm
+            var responses = await TestHelpers.RunConcurrentlyAsync(new Func<Task<HttpResponseMessage>>[]
             {
-                await startGate.Task;
-                return await clientA.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
+                () => clientA.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
                 {
                     title = $"PG Loop {loop} - User A",
                     description = $"Desc A {loop}",
                     priority = 2,
                     version = currentVersion
-                });
-            });
-
-            var reqB = Task.Run(async () =>
-            {
-                await startGate.Task;
-                return await clientB.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
+                }),
+                () => clientB.PutAsJsonAsync($"/api/v1/tasks/{ctx.TodoTaskId}", new
                 {
                     title = $"PG Loop {loop} - User B",
                     description = $"Desc B {loop}",
                     priority = 3,
                     version = currentVersion
-                });
+                })
             });
 
-            startGate.SetResult();
-            var responses = await Task.WhenAll(reqA, reqB);
-
+            // 3. Assert: Đúng 1 người lưu thành công (200), người kia bị chặn (409)
             var okCount = responses.Count(r => r.StatusCode == HttpStatusCode.OK);
             var conflictCount = responses.Count(r => r.StatusCode == HttpStatusCode.Conflict);
-
             Assert.True(okCount == 1 && conflictCount == 1,
                 $"Vòng {loop}: Kỳ vọng 1 OK và 1 Conflict (409), thực tế: [{responses[0].StatusCode}, {responses[1].StatusCode}]");
         }
 
+        // Xác minh EF Core thực sự gửi câu UPDATE có kiểm tra xmin xuống PostgreSQL
         var xminUpdateSql = factory.SqlCapture.Commands.FirstOrDefault(s =>
             s.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) &&
             s.Contains("TaskItems", StringComparison.OrdinalIgnoreCase) &&
@@ -171,8 +113,7 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
     }
 
     // =========================================================================
-    // TH2-Create: 10 request tạo task song song vào cột WIP=5 còn 1 chỗ (20 vòng)
-    // + Xác minh provider Npgsql và câu SQL SELECT ... FOR UPDATE thật
+    // TH2-Create: 10 người cùng tạo việc vào cột WIP=5 đang có 4 việc (lặp 20 vòng)
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH2_CreateTask_ConcurrentIntoWipColumn_20Loops_NeverExceedsWipLimit()
@@ -180,11 +121,11 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
-
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
         for (int loop = 1; loop <= ConcurrencyLoops; loop++)
         {
+            // 1. Arrange: Cột giới hạn 5 việc, đã có sẵn 4 việc (chỉ còn đúng 1 chỗ trống)
             var wipColId = await factory.CreateColumnWithTasksAsync(
                 ctx.ProjectId, ctx.BoardId, ctx.AdminUserId,
                 columnName: $"PG-Todo-WIP-{loop}",
@@ -192,11 +133,10 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
                 wipLimit: 5,
                 existingTaskCount: 4);
 
-            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var tasks = Enumerable.Range(1, 10).Select(idx => Task.Run(async () =>
+            // 2. Act: Bắn đồng thời 10 request POST tạo công việc vào cùng cột này
+            var actions = Enumerable.Range(1, 10).Select(idx => (Func<Task<(HttpStatusCode StatusCode, string? ErrorCode)>>)(async () =>
             {
                 using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
-                await startGate.Task;
                 var resp = await client.PostAsJsonAsync($"/api/v1/projects/{ctx.ProjectId}/tasks", new
                 {
                     projectId = ctx.ProjectId,
@@ -210,24 +150,21 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
                     labelIds = Array.Empty<Guid>()
                 });
                 var body = await resp.Content.ReadAsStringAsync();
-                return (resp.StatusCode, ErrorCode: ExtractErrorCode(body), Body: body);
-            })).ToArray();
+                return (resp.StatusCode, TestHelpers.ExtractErrorCode(body));
+            }));
 
-            startGate.SetResult();
-            var results = await Task.WhenAll(tasks);
+            var results = await TestHelpers.RunConcurrentlyAsync(actions);
 
+            // 3. Assert: Đúng 1 thành công, 9 bị chặn 409 Task.WipLimitExceeded, DB đúng 5 việc
             var succeeded = results.Count(r => r.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created);
-            var wipConflicts = results.Count(r =>
-                r.StatusCode == HttpStatusCode.Conflict &&
-                string.Equals(r.ErrorCode, "Task.WipLimitExceeded", StringComparison.Ordinal));
+            var wipConflicts = results.Count(r => r.StatusCode == HttpStatusCode.Conflict && r.ErrorCode == "Task.WipLimitExceeded");
 
             Assert.True(succeeded == 1 && wipConflicts == 9,
-                $"Vòng {loop}: Kỳ vọng 1 thành công & 9 409 (Task.WipLimitExceeded). Thực tế: ok={succeeded}, wip409={wipConflicts}. Chi tiết: {string.Join(" | ", results.Select(r => $"{r.StatusCode}:{r.ErrorCode}"))}");
-
-            var countInDb = await factory.CountActiveTasksInColumnAsync(wipColId);
-            Assert.Equal(5, countInDb);
+                $"Vòng {loop}: Kỳ vọng 1 thành công & 9 409 (Task.WipLimitExceeded). Thực tế: ok={succeeded}, wip409={wipConflicts}.");
+            Assert.Equal(5, await factory.CountActiveTasksInColumnAsync(wipColId));
         }
 
+        // Xác minh câu SQL khóa dòng FOR UPDATE thật đã chạy xuống PostgreSQL
         var forUpdateSql = factory.SqlCapture.Commands.FirstOrDefault(s =>
             s.Contains("FOR UPDATE", StringComparison.OrdinalIgnoreCase) &&
             s.Contains("KanbanColumns", StringComparison.OrdinalIgnoreCase));
@@ -237,7 +174,7 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
     }
 
     // =========================================================================
-    // TH2-Move: 10 task từ 10 cột nguồn riêng biệt cùng kéo vào cột InProgress WIP=5 còn 1 chỗ (20 vòng)
+    // TH2-Move: 10 việc từ 10 cột nguồn cùng kéo vào cột WIP=5 đang có 4 việc (lặp 20 vòng)
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH2_MoveTask_ConcurrentIntoWipColumn_20Loops_NeverExceedsWipLimit()
@@ -245,11 +182,11 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
-
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
         for (int loop = 1; loop <= ConcurrencyLoops; loop++)
         {
+            // 1. Arrange: Cột đích InProgress WIP=5 có sẵn 4 việc + 10 task nguồn nằm ở 10 cột riêng biệt
             var targetColId = await factory.CreateColumnWithTasksAsync(
                 ctx.ProjectId, ctx.BoardId, ctx.AdminUserId,
                 columnName: $"PG-InProg-WIP-{loop}",
@@ -262,21 +199,15 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
             {
                 var srcColId = await factory.CreateColumnWithTasksAsync(
                     ctx.ProjectId, ctx.BoardId, ctx.AdminUserId,
-                    columnName: $"PG-SrcTodo-L{loop}-{i}",
-                    columnType: ColumnType.Todo,
-                    wipLimit: 0,
-                    existingTaskCount: 0);
-                var taskInfo = await factory.AddTaskToColumnAsync(
-                    ctx.ProjectId, ctx.BoardId, srcColId, ctx.AdminUserId,
-                    $"PG MoveSrc L{loop}-{i}", TaskStatusEnum.Todo);
-                sourceTasks.Add(taskInfo);
+                    $"PG-SrcTodo-L{loop}-{i}", ColumnType.Todo, wipLimit: 0, existingTaskCount: 0);
+                sourceTasks.Add(await factory.AddTaskToColumnAsync(
+                    ctx.ProjectId, ctx.BoardId, srcColId, ctx.AdminUserId, $"PG MoveSrc L{loop}-{i}", TaskStatusEnum.Todo));
             }
 
-            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var moveTasks = sourceTasks.Select(src => Task.Run(async () =>
+            // 2. Act: Kéo đồng thời cả 10 task vào cột đích
+            var actions = sourceTasks.Select(src => (Func<Task<(HttpStatusCode StatusCode, string? ErrorCode)>>)(async () =>
             {
                 using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
-                await startGate.Task;
                 var resp = await client.PutAsJsonAsync($"/api/v1/tasks/{src.TaskId}/move", new
                 {
                     columnId = targetColId,
@@ -284,78 +215,64 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
                     version = src.Version
                 });
                 var body = await resp.Content.ReadAsStringAsync();
-                return (resp.StatusCode, ErrorCode: ExtractErrorCode(body), Body: body);
-            })).ToArray();
+                return (resp.StatusCode, TestHelpers.ExtractErrorCode(body));
+            }));
 
-            startGate.SetResult();
-            var results = await Task.WhenAll(moveTasks);
+            var results = await TestHelpers.RunConcurrentlyAsync(actions);
 
+            // 3. Assert: Đúng 1 OK, 9 nhận 409 Task.WipLimitExceeded, DB đúng 5 việc
             var succeeded = results.Count(r => r.StatusCode == HttpStatusCode.OK);
-            var wipConflicts = results.Count(r =>
-                r.StatusCode == HttpStatusCode.Conflict &&
-                string.Equals(r.ErrorCode, "Task.WipLimitExceeded", StringComparison.Ordinal));
+            var wipConflicts = results.Count(r => r.StatusCode == HttpStatusCode.Conflict && r.ErrorCode == "Task.WipLimitExceeded");
 
             Assert.True(succeeded == 1 && wipConflicts == 9,
-                $"Vòng {loop}: Kỳ vọng 1 OK & 9 409 (Task.WipLimitExceeded). Thực tế: ok={succeeded}, wip409={wipConflicts}. Chi tiết: {string.Join(" | ", results.Select(r => $"{r.StatusCode}:{r.ErrorCode}"))}");
-
-            var countInDb = await factory.CountActiveTasksInColumnAsync(targetColId);
-            Assert.Equal(5, countInDb);
+                $"Vòng {loop}: Kỳ vọng 1 OK & 9 409 (Task.WipLimitExceeded). Thực tế: ok={succeeded}, wip409={wipConflicts}.");
+            Assert.Equal(5, await factory.CountActiveTasksInColumnAsync(targetColId));
         }
     }
 
     // =========================================================================
-    // TH2-Restore & TH2-Review vào cột đã đầy WIP trên PostgreSQL
+    // TH2-Restore & TH2-Review: Khôi phục / Duyệt / Từ chối vào cột đã đầy WIP -> 409
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH2_RestoreAndReview_IntoFullWipColumn_Returns409WipLimitExceeded()
     {
+        // 1. Arrange
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
         using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
 
-        // 1. Restore vào cột đầy WIP
-        var colId = await factory.CreateColumnWithTasksAsync(
-            ctx.ProjectId, ctx.BoardId, ctx.AdminUserId,
-            columnName: "PG-Restore-WIP-Col",
-            columnType: ColumnType.Todo,
-            wipLimit: 2,
-            existingTaskCount: 2);
-
+        // Ca 1: Khôi phục task từ Thùng rác vào cột đã đầy WIP (2/2)
+        var fullTodoCol = await factory.CreateColumnWithTasksAsync(
+            ctx.ProjectId, ctx.BoardId, ctx.AdminUserId, "PG-Restore-WIP-Col", ColumnType.Todo, wipLimit: 2, existingTaskCount: 2);
         var deletedTask = await factory.AddTaskToColumnAsync(
-            ctx.ProjectId, ctx.BoardId, colId, ctx.AdminUserId,
-            "PG Deleted Task", TaskStatusEnum.Todo, softDeleted: true);
+            ctx.ProjectId, ctx.BoardId, fullTodoCol, ctx.AdminUserId, "PG Deleted Task", TaskStatusEnum.Todo, softDeleted: true);
 
         var restoreResp = await client.PostAsync($"/api/v1/recycle-bin/tasks/{deletedTask.TaskId}/restore", null);
-        var restoreBody = await restoreResp.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Conflict, restoreResp.StatusCode);
-        Assert.Equal("Task.WipLimitExceeded", ExtractErrorCode(restoreBody));
+        Assert.Equal("Task.WipLimitExceeded", TestHelpers.ExtractErrorCode(await restoreResp.Content.ReadAsStringAsync()));
 
-        // 2. Approve & Reject vào cột đầy WIP
+        // Ca 2: Phê duyệt (vào Done đã đầy) & Từ chối (về InProgress đã đầy)
         await factory.SetColumnWipAndFillAsync(ctx.DoneColumnId, ctx.ProjectId, ctx.BoardId, ctx.AdminUserId, wipLimit: 1, status: TaskStatusEnum.Done);
         await factory.SetColumnWipAndFillAsync(ctx.InProgressColumnId, ctx.ProjectId, ctx.BoardId, ctx.AdminUserId, wipLimit: 1, status: TaskStatusEnum.InProgress);
-
         var reviewTask = await factory.AddTaskToColumnAsync(
-            ctx.ProjectId, ctx.BoardId, ctx.ReviewColumnId, ctx.AdminUserId,
-            "PG Task Chờ Duyệt WIP Full", TaskStatusEnum.Review);
+            ctx.ProjectId, ctx.BoardId, ctx.ReviewColumnId, ctx.AdminUserId, "PG Task Chờ Duyệt WIP Full", TaskStatusEnum.Review);
 
         var approveResp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/approve", new { version = reviewTask.Version });
-        var approveBody = await approveResp.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Conflict, approveResp.StatusCode);
-        Assert.Equal("Task.WipLimitExceeded", ExtractErrorCode(approveBody));
+        Assert.Equal("Task.WipLimitExceeded", TestHelpers.ExtractErrorCode(await approveResp.Content.ReadAsStringAsync()));
 
         var rejectResp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/reject", new
         {
             reason = "Cần chỉnh sửa bổ sung trước khi hoàn thành",
             version = reviewTask.Version
         });
-        var rejectBody = await rejectResp.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Conflict, rejectResp.StatusCode);
-        Assert.Equal("Task.WipLimitExceeded", ExtractErrorCode(rejectBody));
+        Assert.Equal("Task.WipLimitExceeded", TestHelpers.ExtractErrorCode(await rejectResp.Content.ReadAsStringAsync()));
     }
 
     // =========================================================================
-    // TH3: Duyệt và từ chối cùng lúc trên PostgreSQL thật (20 vòng)
+    // TH3: Một người Phê duyệt, một người Từ chối cùng lúc (lặp 20 vòng)
     // =========================================================================
     [Fact]
     public async Task PostgreSql_TH3_ConcurrentApproveAndReject_20Loops_ExactlyOneWinsAndHistoryMatches()
@@ -363,48 +280,39 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
-
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
         for (int loop = 1; loop <= ConcurrencyLoops; loop++)
         {
+            // 1. Arrange: 1 công việc đang ở cột Chờ duyệt (Review)
             var reviewTask = await factory.AddTaskToColumnAsync(
                 ctx.ProjectId, ctx.BoardId, ctx.ReviewColumnId, ctx.AdminUserId,
                 $"PG Review Race Task #{loop}", TaskStatusEnum.Review);
 
-            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            var approveCall = Task.Run(async () =>
+            // 2. Act: Bắn đồng thời 1 lệnh Approve và 1 lệnh Reject với cùng version
+            var results = await TestHelpers.RunConcurrentlyAsync(new Func<Task<(string Action, HttpStatusCode StatusCode)>>[]
             {
-                using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
-                await startGate.Task;
-                var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/approve", new
+                async () =>
                 {
-                    version = reviewTask.Version
-                });
-                return (Action: "Approve", resp.StatusCode);
+                    using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+                    var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/approve", new { version = reviewTask.Version });
+                    return ("Approve", resp.StatusCode);
+                },
+                async () =>
+                {
+                    using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+                    var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/reject", new
+                    {
+                        reason = $"Lý do từ chối hợp lệ vòng {loop}",
+                        version = reviewTask.Version
+                    });
+                    return ("Reject", resp.StatusCode);
+                }
             });
 
-            var rejectCall = Task.Run(async () =>
-            {
-                using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
-                await startGate.Task;
-                var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/reject", new
-                {
-                    reason = $"Lý do từ chối hợp lệ vòng {loop}",
-                    version = reviewTask.Version
-                });
-                return (Action: "Reject", resp.StatusCode);
-            });
-
-            startGate.SetResult();
-            var results = await Task.WhenAll(approveCall, rejectCall);
-
-            var okCount = results.Count(r => r.StatusCode == HttpStatusCode.OK);
-            var conflictCount = results.Count(r => r.StatusCode == HttpStatusCode.Conflict);
-
-            Assert.True(okCount == 1 && conflictCount == 1,
-                $"Vòng {loop}: Kỳ vọng 1 OK và 1 Conflict (409). Thực tế: {results[0].Action}={results[0].StatusCode}, {results[1].Action}={results[1].StatusCode}");
+            // 3. Assert: Đúng 1 người thắng (200), người kia nhận 409, và chỉ có đúng 1 ActivityLog khớp trạng thái cuối
+            Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.OK));
+            Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
 
             var (finalStatus, decisionActivities) = await factory.GetTaskStatusAndReviewActivitiesAsync(reviewTask.TaskId);
             Assert.Single(decisionActivities);
@@ -423,7 +331,7 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
     }
 
     // =========================================================================
-    // Bảo mật 1: SQL Injection thật trên PostgreSQL (thực thi SQL thật, kiểm tra bảng không bị DROP và không lộ dòng)
+    // Bảo mật 1: Gửi chuỗi SQL Injection vào API tìm kiếm -> trả 200, không 500, không lộ dữ liệu
     // =========================================================================
     [Theory]
     [InlineData("' OR '1'='1")]
@@ -431,474 +339,65 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
     [InlineData("\" UNION SELECT * FROM \"Users\" --")]
     public async Task PostgreSql_Security1_SqlInjectionPayloadsInSearchApis_Return200Without500OrDataLeak(string payload)
     {
+        // 1. Arrange
         await using var factory = new PostgreSqlTestApiFactory();
         await factory.InitializeDatabaseAsync();
         var ctx = await factory.SeedWorkspaceAsync();
         using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
-        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", await factory.GetProviderNameAsync());
-
-        var encoded = Uri.EscapeDataString(payload);
-        var resp = await client.GetAsync($"/api/v1/getalltasks?page=1&pageSize=10&search={encoded}");
+        // 2. Act
+        var resp = await client.GetAsync($"/api/v1/getalltasks?page=1&pageSize=10&search={Uri.EscapeDataString(payload)}");
         var body = await resp.Content.ReadAsStringAsync();
 
+        // 3. Assert: Trả 200 rỗng và dữ liệu gốc trong bảng TaskItems vẫn còn nguyên
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         using var doc = JsonDocument.Parse(body);
-        var items = doc.RootElement.GetProperty("data").GetProperty("items");
-        Assert.Equal(0, items.GetArrayLength());
-
-        // Đảm bảo dữ liệu gốc vẫn còn nguyên sau payload DROP TABLE
-        var countAfter = await factory.CountActiveTasksInColumnAsync(ctx.TodoColumnId);
-        Assert.Equal(1, countAfter);
+        Assert.Equal(0, doc.RootElement.GetProperty("data").GetProperty("items").GetArrayLength());
+        Assert.Equal(1, await factory.CountActiveTasksInColumnAsync(ctx.TodoColumnId));
     }
 
     // =========================================================================
-    // TEST INFRASTRUCTURE: PostgreSQL thật với DB tạm cô lập + SqlCaptureInterceptor
+    // Chống lỗi 500 khi nhiều request cùng tạo nhãn trùng tên (PostgreSQL 23505 -> 409 Conflict)
     // =========================================================================
-    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    [Fact]
+    public async Task PostgreSql_UniqueViolation23505_ConcurrentCreateDuplicateLabel_NeverReturns500()
     {
-        public ConcurrentQueue<string> Commands { get; } = new();
+        await using var factory = new PostgreSqlTestApiFactory();
+        await factory.InitializeDatabaseAsync();
+        var ctx = await factory.SeedWorkspaceAsync();
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
 
-        public override InterceptionResult<DbDataReader> ReaderExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        for (int loop = 1; loop <= 10; loop++)
         {
-            Commands.Enqueue(command.CommandText);
-            return base.ReaderExecuting(command, eventData, result);
-        }
+            var labelName = $"RaceLabel-{loop}";
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            Commands.Enqueue(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override InterceptionResult<int> NonQueryExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
-        {
-            Commands.Enqueue(command.CommandText);
-            return base.NonQueryExecuting(command, eventData, result);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            Commands.Enqueue(command.CommandText);
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
-
-    private sealed record SeededWorkspace(
-        Guid AdminUserId,
-        string AdminToken,
-        Guid ProjectId,
-        Guid BoardId,
-        Guid TodoColumnId,
-        Guid InProgressColumnId,
-        Guid ReviewColumnId,
-        Guid DoneColumnId,
-        Guid TodoTaskId);
-
-    private sealed class PostgreSqlTestApiFactory : WebApplicationFactory<Program>
-    {
-        private readonly string _testDbName = $"etm_pg_test_{Guid.NewGuid():N}";
-        private readonly string _adminConnStr;
-        private readonly string _testConnStr;
-
-        public SqlCaptureInterceptor SqlCapture { get; } = new();
-
-        public PostgreSqlTestApiFactory()
-        {
-            var baseConnStr = ResolveBaseConnectionString();
-
-            var adminBuilder = new NpgsqlConnectionStringBuilder(baseConnStr)
+            // 2. Act: Bắn đồng thời 5 request tạo cùng 1 tên nhãn
+            var actions = Enumerable.Range(1, 5).Select(_ => (Func<Task<(HttpStatusCode StatusCode, string? ErrorCode)>>)(async () =>
             {
-                Database = "postgres",
-                Pooling = false
-            };
-            _adminConnStr = adminBuilder.ConnectionString;
-
-            var testBuilder = new NpgsqlConnectionStringBuilder(baseConnStr)
-            {
-                Database = _testDbName,
-                MaxPoolSize = 50
-            };
-            _testConnStr = testBuilder.ConnectionString;
-
-            if (!_testDbName.StartsWith("etm_pg_test_", StringComparison.Ordinal))
-                throw new InvalidOperationException("Safety guard: Test DB name must start with etm_pg_test_");
-        }
-
-        private static string ResolveBaseConnectionString()
-        {
-            var envConn = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION");
-            if (!string.IsNullOrWhiteSpace(envConn))
-                return envConn;
-
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir is not null)
-            {
-                var candidate = Path.Combine(dir.FullName, "EnterpriseTaskManagement.API", "appsettings.Development.json");
-                if (File.Exists(candidate))
+                using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+                var resp = await client.PostAsJsonAsync($"/api/v1/projects/{ctx.ProjectId}/labels", new
                 {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(candidate));
-                    if (doc.RootElement.TryGetProperty("ConnectionStrings", out var cs) &&
-                        cs.TryGetProperty("DefaultConnection", out var dc) &&
-                        !string.IsNullOrWhiteSpace(dc.GetString()))
-                    {
-                        return dc.GetString()!;
-                    }
-                }
-                dir = dir.Parent;
-            }
-
-            throw new InvalidOperationException(
-                "Không tìm thấy chuỗi kết nối PostgreSQL cục bộ. Hãy đặt biến môi trường TEST_POSTGRES_CONNECTION hoặc appsettings.Development.json.");
-        }
-
-        public async Task InitializeDatabaseAsync()
-        {
-            // Tạo database test tạm trên PostgreSQL thật
-            await using (var conn = new NpgsqlConnection(_adminConnStr))
-            {
-                await conn.OpenAsync();
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = $"""CREATE DATABASE "{_testDbName}";""";
-                await cmd.ExecuteNonQueryAsync();
-            }
-
-            // Khởi động Host & áp dụng toàn bộ Migrations thật (Program.cs tự gọi Migrate() + SeedIfNeeded() khi IsRelational() == true)
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var pending = await db.Database.GetPendingMigrationsAsync();
-            if (pending.Any())
-            {
-                await db.Database.MigrateAsync();
-            }
-        }
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:DefaultConnection", _testConnStr);
-            builder.UseSetting("JwtOptions:SecretKey", "SuperSecretTestKeyForEnterpriseTaskManagement2026!@#");
-            builder.UseSetting("JwtOptions:Issuer", "EnterpriseTaskManagement.Test");
-            builder.UseSetting("JwtOptions:Audience", "EnterpriseTaskManagement.Test");
-            builder.UseSetting("JwtOptions:AccessTokenExpirationMinutes", "60");
-
-            builder.ConfigureServices(services =>
-            {
-                // Đăng ký lại Npgsql với EnableRetryOnFailure(3) + SqlCaptureInterceptor để xác minh cả retry và câu SQL FOR UPDATE thật
-                services.RemoveAll(typeof(DbContextOptions<ApplicationDbContext>));
-                services.RemoveAll(typeof(IDbContextOptionsConfiguration<ApplicationDbContext>));
-                services.RemoveAll(typeof(ApplicationDbContext));
-                services.AddDbContext<ApplicationDbContext>(options =>
-                {
-                    options.UseNpgsql(_testConnStr, npgsql =>
-                    {
-                        npgsql.EnableRetryOnFailure(3);
-                    });
-                    options.AddInterceptors(SqlCapture);
+                    name = labelName,
+                    color = "#0d6efd",
+                    description = "Concurrent duplicate test"
                 });
+                var body = await resp.Content.ReadAsStringAsync();
+                return (resp.StatusCode, TestHelpers.ExtractErrorCode(body));
+            }));
 
-                // Gỡ background hosted services để không gây nhiễu log/DB trong test
-                var hostedDescriptors = services
-                    .Where(d => d.ServiceType == typeof(IHostedService))
-                    .ToList();
-                foreach (var desc in hostedDescriptors)
-                {
-                    services.Remove(desc);
-                }
+            var results = await TestHelpers.RunConcurrentlyAsync(actions);
 
-                // Giả lập Gemini để không gọi mạng ngoài
-                services.RemoveAll(typeof(IGeminiChatService));
-                services.AddScoped<IGeminiChatService, FakeGeminiChatService>();
-                services.RemoveAll(typeof(IEmbeddingService));
-                services.AddScoped<IEmbeddingService, FakeEmbeddingService>();
-            });
+            // 3. Assert: Không có lỗi 500; đúng 1 thành công và 4 bị chặn (409 DUPLICATE_RECORD hoặc 400 Label.DuplicateName)
+            Assert.DoesNotContain(results, r => r.StatusCode == HttpStatusCode.InternalServerError);
+
+            var okCount = results.Count(r => r.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created);
+            var rejectedCount = results.Count(r =>
+                (r.StatusCode == HttpStatusCode.Conflict && r.ErrorCode == "DUPLICATE_RECORD") ||
+                (r.StatusCode == HttpStatusCode.BadRequest && r.ErrorCode == "Label.DuplicateName"));
+
+            Assert.True(okCount == 1 && rejectedCount == 4,
+                $"Vòng {loop}: Kỳ vọng 1 thành công & 4 bị chặn, thực tế: {string.Join(" | ", results.Select(r => $"{r.StatusCode}:{r.ErrorCode}"))}");
         }
-
-        public async Task<string?> GetProviderNameAsync()
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            await Task.CompletedTask;
-            return db.Database.ProviderName;
-        }
-
-        public HttpClient CreateAuthenticatedClient(string jwtToken)
-        {
-            var client = CreateClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwtToken);
-            return client;
-        }
-
-        public async Task<SeededWorkspace> SeedWorkspaceAsync()
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var jwtProvider = scope.ServiceProvider.GetRequiredService<IJwtProvider>();
-
-            var adminRole = await db.Roles
-                .Include(r => r.RolePermissions)
-                .FirstOrDefaultAsync(r => r.Code.Value == "SUPER_ADMIN");
-
-            var permissions = await db.Permissions.ToListAsync();
-            if (adminRole is null)
-            {
-                adminRole = Role.Create(RoleCode.Create("SUPER_ADMIN").Value!, "Super Admin", "Test Admin").Value!;
-                foreach (var p in permissions)
-                    adminRole.AssignPermission(p);
-                db.Roles.Add(adminRole);
-                await db.SaveChangesAsync();
-            }
-
-            var suffix = Guid.NewGuid().ToString("N")[..8];
-            var adminUser = User.Register(
-                Username.Create($"pgadmin_{suffix}").Value!,
-                Email.Create($"pgadmin_{suffix}@test.local").Value!,
-                PasswordCredential.Create("hashed_password", "BCrypt"),
-                "Admin",
-                "Postgres",
-                Gender.Male).Value!;
-            adminUser.ActivateAsAdminCreatedAccount();
-            adminUser.AssignRole(adminRole.Id);
-            db.Users.Add(adminUser);
-
-            var dept = Department.Create($"DEPT-{suffix}", $"Phòng kiểm thử {suffix}", "Test", true).Value!;
-            db.Departments.Add(dept);
-
-            var sessionToken = Guid.NewGuid();
-            var session = UserSession.Create(
-                adminUser.Id,
-                sessionToken,
-                "127.0.0.1",
-                "xUnit-PG",
-                DateTime.UtcNow.AddHours(2)).Value!;
-            db.UserSessions.Add(session);
-
-            var project = Project.Create(
-                $"PG-{suffix}",
-                $"Dự án kiểm thử PG {suffix}",
-                "Dự án chạy trên PostgreSQL thật",
-                dept.Id,
-                adminUser.Id,
-                DateTime.UtcNow.Date.AddDays(-1),
-                DateTime.UtcNow.Date.AddDays(30),
-                ProjectPriority.High).Value!;
-            project.Start(adminUser.Id);
-            project.AddMember(adminUser.Id, ProjectMemberRole.ProjectManager);
-            db.Projects.Add(project);
-
-            var board = KanbanBoard.Create(project.Id, "Bảng chính PG", "Kanban PG").Value!;
-            board.CreateDefaultColumns();
-            db.KanbanBoards.Add(board);
-
-            var todoCol = board.Columns.Single(c => c.ColumnType == ColumnType.Todo);
-            var inProgCol = board.Columns.Single(c => c.ColumnType == ColumnType.InProgress);
-            var reviewCol = board.Columns.Single(c => c.ColumnType == ColumnType.Review);
-            var doneCol = board.Columns.Single(c => c.ColumnType == ColumnType.Done);
-
-            var todoTask = TaskItem.Create(
-                project.Id, board.Id, todoCol.Id,
-                "Công việc khởi tạo PG", "Mô tả ban đầu",
-                TaskType.Task, TaskPriority.Medium, adminUser.Id, null, null).Value!;
-            todoTask.ChangeStatus(TaskStatusEnum.Todo);
-            todoTask.SetPosition(0);
-            db.TaskItems.Add(todoTask);
-
-            await db.SaveChangesAsync();
-
-            var token = jwtProvider.GenerateAccessToken(
-                adminUser,
-                new[] { adminRole },
-                permissions,
-                session.Id,
-                sessionToken);
-
-            return new SeededWorkspace(
-                adminUser.Id,
-                token,
-                project.Id,
-                board.Id,
-                todoCol.Id,
-                inProgCol.Id,
-                reviewCol.Id,
-                doneCol.Id,
-                todoTask.Id);
-        }
-
-        public async Task<Guid> CreateColumnWithTasksAsync(
-            Guid projectId,
-            Guid boardId,
-            Guid reporterId,
-            string columnName,
-            ColumnType columnType,
-            int wipLimit,
-            int existingTaskCount)
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            var col = KanbanColumn.Create(boardId, columnName, columnType, 10).Value!;
-            if (wipLimit > 0)
-                col.SetWipLimit(wipLimit);
-            db.KanbanColumns.Add(col);
-
-            var status = columnType switch
-            {
-                ColumnType.InProgress => TaskStatusEnum.InProgress,
-                ColumnType.Review => TaskStatusEnum.Review,
-                ColumnType.Done => TaskStatusEnum.Done,
-                _ => TaskStatusEnum.Todo
-            };
-
-            for (int i = 0; i < existingTaskCount; i++)
-            {
-                var task = TaskItem.Create(
-                    projectId, boardId, col.Id,
-                    $"Existing {columnName} #{i + 1}", "Seed",
-                    TaskType.Task, TaskPriority.Medium, reporterId, null, null).Value!;
-                task.ChangeStatus(status);
-                task.SetPosition(i);
-                db.TaskItems.Add(task);
-            }
-
-            await db.SaveChangesAsync();
-            return col.Id;
-        }
-
-        public async Task<(Guid TaskId, uint Version)> AddTaskToColumnAsync(
-            Guid projectId,
-            Guid boardId,
-            Guid columnId,
-            Guid reporterId,
-            string title,
-            TaskStatusEnum status,
-            bool softDeleted = false)
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            var task = TaskItem.Create(
-                projectId, boardId, columnId,
-                title, "Seed task",
-                TaskType.Task, TaskPriority.Medium, reporterId, null, null).Value!;
-            task.ChangeStatus(status);
-            task.SetPosition(0);
-            if (softDeleted)
-                task.SoftDelete(reporterId);
-
-            db.TaskItems.Add(task);
-            await db.SaveChangesAsync();
-            return (task.Id, db.Entry(task).Property<uint>("xmin").CurrentValue);
-        }
-
-        public async Task SetColumnWipAndFillAsync(
-            Guid columnId,
-            Guid projectId,
-            Guid boardId,
-            Guid reporterId,
-            int wipLimit,
-            TaskStatusEnum status)
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
-            var col = await db.KanbanColumns.SingleAsync(c => c.Id == columnId);
-            col.SetWipLimit(wipLimit);
-
-            var currentCount = await db.TaskItems.CountAsync(t => t.ColumnId == columnId && !t.IsDeleted);
-            for (int i = currentCount; i < wipLimit; i++)
-            {
-                var task = TaskItem.Create(
-                    projectId, boardId, columnId,
-                    $"Filler {status} #{i + 1}", "Seed filler",
-                    TaskType.Task, TaskPriority.Low, reporterId, null, null).Value!;
-                task.ChangeStatus(status);
-                task.SetPosition(i);
-                db.TaskItems.Add(task);
-            }
-
-            await db.SaveChangesAsync();
-        }
-
-        public async Task<int> CountActiveTasksInColumnAsync(Guid columnId)
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            return await db.TaskItems.CountAsync(t => t.ColumnId == columnId && !t.IsDeleted);
-        }
-
-        public async Task<(TaskStatusEnum Status, List<ActivityType> ReviewActivities)> GetTaskStatusAndReviewActivitiesAsync(Guid taskId)
-        {
-            using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var task = await db.TaskItems.AsNoTracking().SingleAsync(t => t.Id == taskId);
-            var acts = await db.ActivityLogs.AsNoTracking()
-                .Where(a => a.EntityId == taskId && (a.ActivityType == ActivityType.TaskApproved || a.ActivityType == ActivityType.TaskRejected))
-                .Select(a => a.ActivityType)
-                .ToListAsync();
-            return (task.Status, acts);
-        }
-
-        public override async ValueTask DisposeAsync()
-        {
-            try
-            {
-                await base.DisposeAsync();
-            }
-            catch (NullReferenceException)
-            {
-                // .NET 10 WebApplicationFactory.DisposeAsync có thể ném NRE nếu host đã tự đóng trước đó
-            }
-            NpgsqlConnection.ClearAllPools();
-
-            try
-            {
-                await using var conn = new NpgsqlConnection(_adminConnStr);
-                await conn.OpenAsync();
-
-                await using (var killCmd = conn.CreateCommand())
-                {
-                    killCmd.CommandText = $"""
-                        SELECT pg_terminate_backend(pid)
-                        FROM pg_stat_activity
-                        WHERE datname = '{_testDbName}' AND pid <> pg_backend_pid();
-                        """;
-                    await killCmd.ExecuteNonQueryAsync();
-                }
-
-                await using (var dropCmd = conn.CreateCommand())
-                {
-                    dropCmd.CommandText = $"""DROP DATABASE IF EXISTS "{_testDbName}";""";
-                    await dropCmd.ExecuteNonQueryAsync();
-                }
-            }
-            catch
-            {
-                // best effort cleanup
-            }
-        }
-    }
-
-    private sealed class FakeGeminiChatService : IGeminiChatService
-    {
-        public Task<RouterResult> RouteAsync(string userMessage, List<GeminiMessage> history, CancellationToken cancellationToken = default)
-            => Task.FromResult(new RouterResult("DIRECT", new List<ToolCall>()));
-        public Task<string> GenerateAnswerAsync(string systemPrompt, string contextBlock, List<GeminiMessage> history, string userMessage, CancellationToken cancellationToken = default)
-            => Task.FromResult("[Mock AI]");
-        public Task<AIQueryPlan?> GenerateQueryPlanAsync(string userMessage, string schemaJson, List<GeminiMessage> history, CancellationToken cancellationToken = default)
-            => Task.FromResult<AIQueryPlan?>(null);
-    }
-
-    private sealed class FakeEmbeddingService : IEmbeddingService
-    {
-        public int Dimensions => 768;
-        public string ModelName => "mock-embedding";
-        public Task<float[]> EmbedQueryAsync(string text, CancellationToken cancellationToken = default)
-            => Task.FromResult(new float[Dimensions]);
-        public Task<float[]> EmbedDocumentAsync(string text, CancellationToken cancellationToken = default)
-            => Task.FromResult(new float[Dimensions]);
     }
 }

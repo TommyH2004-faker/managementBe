@@ -47,45 +47,53 @@ public sealed class OutboxRepository : IOutboxRepository
         string workerId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync(cancellationToken);
+        var strategy = _context.Database.CreateExecutionStrategy();
 
-        var messages =
-            await _context.OutboxMessages
-                .FromSqlInterpolated($@"
-                    SELECT *
-                    FROM ""OutboxMessages""
-                    WHERE
-                        ""Status"" = 'Pending'
-                    AND
-                    (
-                        ""NextRetryAt"" IS NULL
-                        OR
-                        ""NextRetryAt"" <= NOW()
-                    )
-                    AND
-                    (
-                        ""LockedUntil"" IS NULL
-                        OR
-                        ""LockedUntil"" < NOW()
-                    )
-                    ORDER BY ""OccurredOn""
-                    LIMIT {batchSize}
-                    FOR UPDATE SKIP LOCKED
-                ")
-                .AsTracking()
-                .ToListAsync(cancellationToken);
-
-        foreach (var message in messages)
+        return await strategy.ExecuteAsync(async () =>
         {
-            message.MarkProcessing(workerId);
-        }
+            _context.ChangeTracker.Clear();
 
-        await _context.SaveChangesAsync(cancellationToken);
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+            var messages =
+                await _context.OutboxMessages
+                    .FromSqlInterpolated($@"
+                        SELECT *
+                        FROM ""OutboxMessages""
+                        WHERE
+                            (
+                                ""Status"" = 'Pending'
+                                AND (""NextRetryAt"" IS NULL OR ""NextRetryAt"" <= NOW())
+                                AND (""LockedUntil"" IS NULL OR ""LockedUntil"" < NOW())
+                            )
+                            OR
+                            (
+                                ""Status"" = 'Processing'
+                                AND ""LockedUntil"" IS NOT NULL
+                                AND ""LockedUntil"" < NOW()
+                            )
+                        ORDER BY ""OccurredOn""
+                        LIMIT {batchSize}
+                        FOR UPDATE SKIP LOCKED
+                    ")
+                    .AsTracking()
+                    .ToListAsync(cancellationToken);
 
-        return messages;
+            if (messages.Count > 0)
+            {
+                foreach (var message in messages)
+                {
+                    message.MarkProcessing(workerId);
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+
+            return (IReadOnlyList<OutboxMessage>)messages;
+        });
     }
 
     public async Task MarkAsProcessedAsync(

@@ -25,7 +25,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
         EmployeeCreatedIntegrationEvent notification,
         CancellationToken cancellationToken)
     {
-        var subject = "Thông báo cấp tài khoản nhân viên - Hệ thống Quản lý Công việc";
+        var subject = "[MH Work] Thông báo cấp tài khoản nhân viên";
         var frontendUrl = (_configuration["AppUrls:FrontendBaseUrl"] ?? "http://localhost:5173").TrimEnd('/');
         var loginLink = WebUtility.HtmlEncode($"{frontendUrl}/login");
         var fullName = WebUtility.HtmlEncode(notification.FullName);
@@ -394,7 +394,7 @@ public sealed class EmployeeCreatedIntegrationEventHandler
                                         font-size: 12px;
                                         color: #9ca3af;
                                     ">
-                                        Hệ thống Quản lý Công việc Doanh nghiệp
+                                        MH Work
                                     </p>
 
                                 </td>

@@ -883,6 +883,30 @@ using (var scope = app.Services.CreateScope())
                 }
             }
 
+            // 5. Đồng bộ Email giữa Users và EmployeeProfiles nếu từng bị lệch do cập nhật trước đây
+            var usedEmpEmails = trackedEmployees
+                .Select(e => e.Email.Trim().ToLowerInvariant())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var mismatchedEmpUsers = (
+                from ep in trackedEmployees
+                join u in db.Users.AsNoTracking() on ep.UserId equals u.Id
+                where !string.Equals(ep.Email, u.Email.Value, StringComparison.OrdinalIgnoreCase)
+                select new { Profile = ep, TargetEmail = u.Email.Value })
+                .ToList();
+
+            foreach (var item in mismatchedEmpUsers)
+            {
+                var targetLower = item.TargetEmail.Trim().ToLowerInvariant();
+                var oldLower = item.Profile.Email.Trim().ToLowerInvariant();
+                if (!usedEmpEmails.Contains(targetLower) &&
+                    item.Profile.UpdateDetails(item.Profile.EmployeeCode, item.Profile.FullName, targetLower).IsSuccess)
+                {
+                    usedEmpEmails.Remove(oldLower);
+                    usedEmpEmails.Add(targetLower);
+                }
+            }
+
             db.SaveChanges();
             tx.Commit();
         }

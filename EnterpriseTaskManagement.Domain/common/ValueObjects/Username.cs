@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Enums;
 
 namespace EnterpriseTaskManagement.Domain.Common.ValueObjects;
 
@@ -21,15 +22,17 @@ public sealed class Username : ValueObject
             return Result.Failure<Username>(
                 new Error(
                     "Username.Required",
-                    "Username is required."));
+                    "Tên đăng nhập không được để trống.",
+                    ErrorType.Validation));
 
         username = username.Trim().ToLowerInvariant();
 
-        if (username.Length < 4)
+        if (username.Length < 3 || username.Length > 30)
             return Result.Failure<Username>(
                 new Error(
                     "Username.Invalid",
-                    "Username must contain at least 4 characters."));
+                    "Tên đăng nhập phải có độ dài từ 3 đến 30 ký tự.",
+                    ErrorType.Validation));
 
         return Result.Success(new Username(username));
     }

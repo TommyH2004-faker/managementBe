@@ -118,6 +118,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(x => x.PhoneNumber)
             .HasMaxLength(20);
 
+        builder.Property(x => x.RequestedDepartmentId);
+
         //----------------------------------------------------
         // ACCOUNT
         //----------------------------------------------------

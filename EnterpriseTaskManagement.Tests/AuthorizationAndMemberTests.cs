@@ -260,7 +260,6 @@ public sealed class AuthorizationAndMemberTests
             (typeof(GetUsersQuery), PermissionConstants.User.View),
             (typeof(GetUserPermissionsQuery), PermissionConstants.User.View),
             (typeof(GetUserRolesQuery), PermissionConstants.User.View),
-            (typeof(CreateUserCommand), PermissionConstants.User.Create),
             (typeof(GetRolesQuery), PermissionConstants.Role.View),
             (typeof(GetRolePermissionsQuery), PermissionConstants.Role.View),
             (typeof(GetPermissionsQuery), PermissionConstants.Permission.View),

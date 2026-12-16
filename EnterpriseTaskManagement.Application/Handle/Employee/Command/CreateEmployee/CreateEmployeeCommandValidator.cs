@@ -9,8 +9,13 @@ public sealed class CreateEmployeeCommandValidator
     {
         RuleFor(x => x.EmployeeCode)
             .NotEmpty()
+            .When(x => !x.PendingUserId.HasValue || x.PendingUserId.Value == Guid.Empty)
+            .WithMessage("Vui lòng nhập mã nhân viên.");
+
+        RuleFor(x => x.EmployeeCode)
             .MinimumLength(4)
-            .MaximumLength(50);
+            .MaximumLength(50)
+            .When(x => !string.IsNullOrWhiteSpace(x.EmployeeCode));
 
         RuleFor(x => x.FullName)
             .NotEmpty()

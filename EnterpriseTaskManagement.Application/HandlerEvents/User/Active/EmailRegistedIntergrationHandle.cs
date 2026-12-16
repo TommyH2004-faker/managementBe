@@ -50,7 +50,7 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
                                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;">
                                     <tr>
                                         <td style="background:#123b52;padding:36px 36px 32px;color:#ffffff;">
-                                            <div style="font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9dd7d0;font-weight:bold;">Enterprise Task Management</div>
+                                            <div style="font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#9dd7d0;font-weight:bold;">MH Work</div>
                                             <h1 style="margin:16px 0 10px;font-size:30px;line-height:1.2;">Kích hoạt tài khoản</h1>
                                             <p style="margin:0;color:#d9edf0;font-size:16px;line-height:1.6;">Chỉ còn một bước nữa để bắt đầu sử dụng hệ thống.</p>
                                         </td>
@@ -77,11 +77,11 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
 
                                             <p style="margin:0 0 10px;color:#52616b;font-size:14px;line-height:1.7;">Nếu nút trên không hoạt động, bạn có thể nhập mã xác thực sau:</p>
                                             <div style="background:#f7f9fa;border:1px dashed #b8c7ce;border-radius:8px;text-align:center;padding:16px;font-size:25px;letter-spacing:7px;font-weight:bold;color:#123b52;">{encodedCode}</div>
-                                            <p style="margin:24px 0 0;color:#87949c;font-size:13px;line-height:1.6;">Liên kết này chỉ dùng để xác nhận email của bạn. Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
+                                            <p style="margin:24px 0 0;color:#87949c;font-size:13px;line-height:1.6;">Liên kết và mã xác thực có hiệu lực trong <strong>30 phút</strong>. Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td style="padding:20px 36px;background:#f7f9fa;color:#87949c;font-size:12px;line-height:1.6;text-align:center;">Email tự động từ Enterprise Task Management. Vui lòng không trả lời email này.</td>
+                                        <td style="padding:20px 36px;background:#f7f9fa;color:#87949c;font-size:12px;line-height:1.6;text-align:center;">Email tự động từ MH Work. Vui lòng không trả lời email này.</td>
                                     </tr>
                                 </table>
                             </td>
@@ -93,7 +93,7 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
 
             await _emailService.SendEmailAsync(
                 notification.Email,
-                "Kích hoạt tài khoản",
+                "[MH Work] Kích hoạt tài khoản của bạn",
                 body,
                 cancellationToken);
         }

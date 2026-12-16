@@ -168,7 +168,7 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
         var items = await _context.Users
             .AsNoTracking()
             .Where(u => !_context.EmployeeProfiles.Any(ep => ep.UserId == u.Id)
-                     && !u.UserRoles.Any(ur => ur.Role.Code.Value == "ADMIN"))
+                     && !u.UserRoles.Any(ur => ur.Role.Code.Value == "ADMIN" || ur.Role.Code.Value == "SUPER_ADMIN"))
             .OrderByDescending(u => u.CreatedAt)
             .Select(u => new PendingAccountResponseDto(
                 u.Id,
@@ -177,9 +177,53 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
                 (u.FirstName + " " + u.LastName).Trim(),
                 u.IsEmailVerified,
                 u.Status.ToString(),
-                u.CreatedAt))
+                u.CreatedAt,
+                u.RequestedDepartmentId,
+                u.RequestedDepartmentId.HasValue
+                    ? _context.Departments
+                        .Where(d => d.Id == u.RequestedDepartmentId.Value)
+                        .Select(d => d.Name)
+                        .FirstOrDefault()
+                    : null))
             .ToListAsync(cancellationToken);
 
         return items;
+    }
+
+    public async Task<string> GenerateNextEmployeeCodeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var existingCodes = await _context.EmployeeProfiles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(e => e.EmployeeCode)
+            .ToListAsync(cancellationToken);
+
+        var maxNum = 0;
+        var existingSet = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var code in existingCodes)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                continue;
+
+            var trimmed = code.Trim().ToUpperInvariant();
+            if (trimmed.StartsWith("EMP", StringComparison.Ordinal) &&
+                int.TryParse(trimmed[3..], out var num) &&
+                num > maxNum)
+            {
+                maxNum = num;
+            }
+        }
+
+        var nextNum = maxNum + 1;
+        string candidate;
+        do
+        {
+            candidate = $"EMP{nextNum:D3}";
+            nextNum++;
+        } while (existingSet.Contains(candidate));
+
+        return candidate;
     }
 }

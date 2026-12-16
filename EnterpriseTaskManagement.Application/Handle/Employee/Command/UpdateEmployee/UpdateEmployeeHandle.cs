@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -23,6 +24,7 @@ public sealed class UpdateEmployeeCommandHandler
     private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentUser? _currentUser;
 
     public UpdateEmployeeCommandHandler(
         IEmployeeProfileRepository employeeRepository,
@@ -31,7 +33,8 @@ public sealed class UpdateEmployeeCommandHandler
         IDepartmentMemberRepository departmentMemberRepository,
         IPositionRepository positionRepository,
         IAuditTrail audit,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ICurrentUser? currentUser = null)
     {
         _employeeRepository = employeeRepository;
         _userRepository = userRepository;
@@ -40,6 +43,7 @@ public sealed class UpdateEmployeeCommandHandler
         _positionRepository = positionRepository;
         _unitOfWork = unitOfWork;
         _audit = audit;
+        _currentUser = currentUser;
     }
 
     public async Task<Result> Handle(
@@ -52,6 +56,30 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (employee is null)
             return Result.Failure(EmployeeErrors.NotFound);
+
+        var scope = await DepartmentManagerSyncHelper.ResolveEmployeeManagementScopeAsync(
+            _currentUser,
+            _userRepository,
+            _departmentRepository,
+            _departmentMemberRepository,
+            _employeeRepository,
+            cancellationToken);
+
+        if (!scope.CanManageDepartment(employee.DepartmentId))
+        {
+            return Result.Failure(new Error(
+                "Employee.DepartmentForbidden",
+                "Bạn chỉ được cập nhật hồ sơ nhân viên thuộc phòng ban mình phụ trách.",
+                ErrorType.Forbidden));
+        }
+
+        if (!scope.CanManageDepartment(request.DepartmentId))
+        {
+            return Result.Failure(new Error(
+                "Employee.TransferDepartmentForbidden",
+                "Bạn không có quyền điều chuyển nhân viên sang phòng ban khác.",
+                ErrorType.Forbidden));
+        }
 
         var employeeCode = request.EmployeeCode.Trim().ToUpperInvariant();
         var fullName = request.FullName.Trim();
@@ -67,6 +95,8 @@ public sealed class UpdateEmployeeCommandHandler
         if (emailResult.IsFailure)
             return Result.Failure(emailResult.Error);
 
+        email = emailResult.Value!.Value;
+
         if (await _employeeRepository.ExistsByEmployeeCodeAsync(
                 employeeCode,
                 request.EmployeeId,
@@ -75,12 +105,11 @@ public sealed class UpdateEmployeeCommandHandler
             return Result.Failure(EmployeeErrors.EmployeeCodeAlreadyExists);
         }
 
-        var existingUser = await _userRepository.GetByEmailAsync(
-            email,
-            cancellationToken);
-
-        if (existingUser is not null && existingUser.Id != employee.UserId)
+        if (await _userRepository.ExistsByEmailAsync(email, excludeUserId: employee.UserId, cancellationToken: cancellationToken) ||
+            await _employeeRepository.ExistsByEmailAsync(email, excludeId: request.EmployeeId, cancellationToken: cancellationToken))
+        {
             return Result.Failure(EmployeeErrors.EmailAlreadyExists);
+        }
 
         var department = await _departmentRepository.GetByIdAsync(
             request.DepartmentId,
@@ -103,6 +132,13 @@ public sealed class UpdateEmployeeCommandHandler
             return Result.Failure(EmployeeErrors.PositionInactive);
 
         var isManagerPosition = DepartmentManagerSyncHelper.IsManagerPosition(position.Code, position.Name);
+        if (!scope.HasFullAccess && isManagerPosition && employee.PositionId != request.PositionId)
+        {
+            return Result.Failure(new Error(
+                "Employee.AssignManagerForbidden",
+                "Chỉ Quản trị viên hoặc Nhân sự mới có quyền bổ nhiệm chức danh Trưởng phòng.",
+                ErrorType.Forbidden));
+        }
         var effectiveActive = request.IsActive ?? employee.IsActive;
 
         if (isManagerPosition && effectiveActive)

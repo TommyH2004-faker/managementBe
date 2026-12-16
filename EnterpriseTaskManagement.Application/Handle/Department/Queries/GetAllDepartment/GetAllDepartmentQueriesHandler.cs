@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.PaginationPage;
@@ -19,17 +20,20 @@ public sealed class GetAllDepartmentQueriesHandler
     private readonly IDepartmentMemberRepository? _departmentMemberRepository;
     private readonly IEmployeeProfileRepository? _employeeProfileRepository;
     private readonly ICurrentUser? _currentUser;
+    private readonly IUserRepository? _userRepository;
 
     public GetAllDepartmentQueriesHandler(
         IDepartmentRepository departmentRepository,
         IDepartmentMemberRepository? departmentMemberRepository = null,
         IEmployeeProfileRepository? employeeProfileRepository = null,
-        ICurrentUser? currentUser = null)
+        ICurrentUser? currentUser = null,
+        IUserRepository? userRepository = null)
     {
         _departmentRepository = departmentRepository;
         _departmentMemberRepository = departmentMemberRepository;
         _employeeProfileRepository = employeeProfileRepository;
         _currentUser = currentUser;
+        _userRepository = userRepository;
     }
 
     public async Task<Result<PagedList<DepartmentResponse>>> Handle(
@@ -49,14 +53,18 @@ public sealed class GetAllDepartmentQueriesHandler
                         ErrorType.Forbidden));
             }
 
-            allowedDepartmentIds = await ResolveManagedDepartmentIdsAsync(actorUserId, cancellationToken);
-            if (allowedDepartmentIds.Count == 0)
+            var hasFullDirectoryRoleAccess = await HasExplicitDirectoryPermissionAsync(actorUserId, cancellationToken);
+            if (!hasFullDirectoryRoleAccess)
             {
-                return Result.Failure<PagedList<DepartmentResponse>>(
-                    new Error(
-                        "Department.Forbidden",
-                        "Tài khoản Nhân viên không có quyền truy cập danh mục quản lý Phòng ban.",
-                        ErrorType.Forbidden));
+                allowedDepartmentIds = await ResolveManagedDepartmentIdsAsync(actorUserId, cancellationToken);
+                if (allowedDepartmentIds.Count == 0)
+                {
+                    return Result.Failure<PagedList<DepartmentResponse>>(
+                        new Error(
+                            "Department.Forbidden",
+                            "Tài khoản Nhân viên không có quyền truy cập danh mục quản lý Phòng ban.",
+                            ErrorType.Forbidden));
+                }
             }
         }
         if (request.PageNumber < 1)
@@ -230,6 +238,33 @@ public sealed class GetAllDepartmentQueriesHandler
         }
 
         return managedIds;
+    }
+
+    private async Task<bool> HasExplicitDirectoryPermissionAsync(
+        Guid actorUserId,
+        CancellationToken cancellationToken)
+    {
+        if (_userRepository is null)
+            return false;
+
+        var actorUser = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+            actorUserId,
+            cancellationToken);
+
+        if (actorUser is null)
+            return false;
+
+        return actorUser.UserRoles
+            .Where(ur => ur.Role is not null)
+            .SelectMany(ur => ur.Role!.RolePermissions)
+            .Where(rp => rp.Permission is not null)
+            .Select(rp => rp.Permission!.Code.Value)
+            .Any(code =>
+                string.Equals(code, PermissionConstants.Employee.Create, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(code, PermissionConstants.Employee.Update, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(code, PermissionConstants.Department.Create, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(code, PermissionConstants.Department.Update, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(code, PermissionConstants.Department.Delete, StringComparison.OrdinalIgnoreCase));
     }
 
     private static Expression<Func<DepartmentEntity, bool>> BuildPredicate(

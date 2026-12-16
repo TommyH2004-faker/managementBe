@@ -84,11 +84,16 @@ public class PermissionChecker : IPermissionChecker
             return true;
         }
 
-        // Contextual: Mọi nhân viên đang hoạt động đều được phép xem danh sách đồng nghiệp & danh mục phòng ban được phép (Handler tự giới hạn phạm vi)
+        // Contextual: Mọi nhân viên đang hoạt động (hoặc người có quyền tạo/sửa nhân viên) đều được xem danh mục phòng ban / nhân viên (Handler tự giới hạn phạm vi)
         if (string.Equals(permission, "EMPLOYEE.VIEW", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "EMPLOYEE.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(permission, "DEPARTMENT.VIEW", StringComparison.OrdinalIgnoreCase))
         {
+            if (perms.Contains("EMPLOYEE.CREATE") || perms.Contains("EMPLOYEE.UPDATE"))
+            {
+                return true;
+            }
+
             var hasActiveProfile = await _context.EmployeeProfiles
                 .AsNoTracking()
                 .AnyAsync(ep => ep.UserId == dbUser.Id && ep.IsActive);
@@ -99,13 +104,45 @@ public class PermissionChecker : IPermissionChecker
             }
         }
 
-        // Contextual: Nếu là quyền quản lý thành viên phòng ban, cho phép nếu user là Trưởng/Phó phòng của ít nhất 1 phòng ban
-        if (permission.StartsWith("DEPARTMENT_MEMBER.", StringComparison.OrdinalIgnoreCase))
+        // Contextual: Nếu là quyền quản lý thành viên phòng ban hoặc duyệt/sửa nhân viên thuộc phòng ban mình phụ trách,
+        // cho phép nếu user là Trưởng/Phó phòng của ít nhất 1 phòng ban (Handler sẽ kiểm tra phạm vi đúng phòng ban của mình).
+        var isDeptLeaderQuery =
+            permission.StartsWith("DEPARTMENT_MEMBER.", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "EMPLOYEE.CREATE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "EMPLOYEE.UPDATE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "POSITION.VIEW", StringComparison.OrdinalIgnoreCase);
+
+        if (isDeptLeaderQuery)
         {
-            var isDeptHead = await _context.DepartmentMembers
+            // Người có quyền tạo/sửa nhân viên (vd: Role HR tùy chỉnh) cần xem được danh sách chức vụ để gán vào hồ sơ
+            if (string.Equals(permission, "POSITION.VIEW", StringComparison.OrdinalIgnoreCase) &&
+                (perms.Contains("EMPLOYEE.CREATE") || perms.Contains("EMPLOYEE.UPDATE")))
+            {
+                return true;
+            }
+
+            var isDeptHead = await _context.Departments
                 .AsNoTracking()
-                .AnyAsync(dm => dm.UserId == dbUser.Id && dm.IsActive &&
-                               (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead));
+                .AnyAsync(d => d.IsActive && !d.IsDeleted && d.ManagerUserId == dbUser.Id)
+                || await _context.DepartmentMembers
+                    .AsNoTracking()
+                    .AnyAsync(dm => dm.UserId == dbUser.Id && dm.IsActive &&
+                                   (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead));
+
+            if (!isDeptHead)
+            {
+                var empPositions = await (
+                    from ep in _context.EmployeeProfiles.AsNoTracking()
+                    join pos in _context.Positions.AsNoTracking() on ep.PositionId equals pos.Id
+                    join dept in _context.Departments.AsNoTracking() on ep.DepartmentId equals dept.Id
+                    where ep.IsActive && !ep.IsDeleted && dept.IsActive && !dept.IsDeleted && ep.UserId == dbUser.Id
+                    select new { pos.Code, pos.Name })
+                    .ToListAsync();
+
+                isDeptHead = empPositions.Any(x =>
+                    EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(x.Code, x.Name) ||
+                    EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsDeputyManagerPosition(x.Code, x.Name));
+            }
 
             if (isDeptHead)
             {
@@ -219,7 +256,25 @@ public class PermissionChecker : IPermissionChecker
             result.Add("EMPLOYEE.VIEW_DETAIL");
         }
 
-        var isDeptLeader = await _context.Departments
+        var rolePermissionCodes = await (
+            from ur in _context.UserRoles.AsNoTracking()
+            join rp in _context.RolePermissions.AsNoTracking() on ur.RoleId equals rp.RoleId
+            join perm in _context.Permissions.AsNoTracking() on rp.PermissionId equals perm.Id
+            where ur.UserId == userId
+            select perm.Code.Value)
+            .ToListAsync(cancellationToken);
+
+        var hasExplicitHrPermission = rolePermissionCodes.Any(code =>
+            string.Equals(code, "EMPLOYEE.CREATE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(code, "EMPLOYEE.UPDATE", StringComparison.OrdinalIgnoreCase));
+
+        if (hasExplicitHrPermission)
+        {
+            result.Add("DEPARTMENT.VIEW");
+            result.Add("POSITION.VIEW");
+        }
+
+        var isDeptHeadOrDeputy = await _context.Departments
                 .AsNoTracking()
                 .AnyAsync(d => d.IsActive && !d.IsDeleted && d.ManagerUserId == userId, cancellationToken)
             || await _context.DepartmentMembers
@@ -229,6 +284,8 @@ public class PermissionChecker : IPermissionChecker
                     dm.UserId == userId &&
                     (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead),
                     cancellationToken);
+
+        var isDeptLeader = isDeptHeadOrDeputy;
 
         if (!isDeptLeader && profile is not null && profile.PositionId != Guid.Empty)
         {
@@ -243,13 +300,27 @@ public class PermissionChecker : IPermissionChecker
                     .Select(p => new { p.Code, p.Name })
                     .FirstOrDefaultAsync(cancellationToken);
 
-                if (pos is not null &&
-                    (EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(pos.Code, pos.Name) ||
-                     EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsDeputyManagerPosition(pos.Code, pos.Name)))
+                if (pos is not null)
                 {
-                    isDeptLeader = true;
+                    if (EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsManagerPosition(pos.Code, pos.Name) ||
+                        EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsDeputyManagerPosition(pos.Code, pos.Name))
+                    {
+                        isDeptHeadOrDeputy = true;
+                        isDeptLeader = true;
+                    }
+                    else if (EnterpriseTaskManagement.Application.Handle.Department.DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(pos.Code, pos.Name))
+                    {
+                        isDeptLeader = true;
+                    }
                 }
             }
+        }
+
+        if (isDeptHeadOrDeputy)
+        {
+            result.Add("EMPLOYEE.CREATE");
+            result.Add("EMPLOYEE.UPDATE");
+            result.Add("POSITION.VIEW");
         }
 
         if (isDeptLeader)

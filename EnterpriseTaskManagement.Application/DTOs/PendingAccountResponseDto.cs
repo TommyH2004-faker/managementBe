@@ -7,5 +7,7 @@ public sealed record PendingAccountResponseDto(
     string FullName,
     bool IsEmailVerified,
     string Status,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    Guid? RequestedDepartmentId = null,
+    string? RequestedDepartmentName = null);
 

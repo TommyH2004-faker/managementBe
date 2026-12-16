@@ -1,3 +1,5 @@
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -8,6 +10,16 @@ using DepartmentMemberEntity = EnterpriseTaskManagement.Domain.Entities.Organiza
 using PositionEntity = EnterpriseTaskManagement.Domain.Entities.Organization.Position;
 
 namespace EnterpriseTaskManagement.Application.Handle.Department;
+
+public sealed record EmployeeManagementScope(
+    bool HasFullAccess,
+    HashSet<Guid> ManagedDepartmentIds)
+{
+    public bool CanManageAnyDepartment => HasFullAccess || ManagedDepartmentIds.Count > 0;
+
+    public bool CanManageDepartment(Guid departmentId) =>
+        HasFullAccess || (departmentId != Guid.Empty && ManagedDepartmentIds.Contains(departmentId));
+}
 
 public static class DepartmentManagerSyncHelper
 {
@@ -684,5 +696,120 @@ public static class DepartmentManagerSyncHelper
         }
 
         return Result.Success<Guid?>(department.ManagerUserId);
+    }
+
+    /// <summary>
+    /// Xác định phạm vi quản lý nhân sự của người thao tác:
+    /// - HasFullAccess = true: Admin/SuperAdmin hoặc người có Role được cấp quyền EMPLOYEE.CREATE / EMPLOYEE.UPDATE (HR).
+    /// - ManagedDepartmentIds: danh sách phòng ban mà user là Trưởng phòng / Phó phòng (chỉ được duyệt & quản lý nhân sự trong phạm vi phòng mình).
+    /// </summary>
+    public static async Task<EmployeeManagementScope> ResolveEmployeeManagementScopeAsync(
+        ICurrentUser? currentUser,
+        IUserRepository? userRepository,
+        IDepartmentRepository? departmentRepository,
+        IDepartmentMemberRepository? departmentMemberRepository,
+        IEmployeeProfileRepository? employeeRepository,
+        CancellationToken cancellationToken,
+        bool allowUpdatePermissionAsFullAccess = true)
+    {
+        if (currentUser is null || currentUser.IsAdmin)
+        {
+            return new EmployeeManagementScope(true, new HashSet<Guid>());
+        }
+
+        if (currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
+        {
+            return new EmployeeManagementScope(false, new HashSet<Guid>());
+        }
+
+        if (userRepository is not null)
+        {
+            var actorUser = await userRepository.GetByIdWithRolesAndPermissionsAsync(
+                actorUserId,
+                cancellationToken);
+
+            if (actorUser is not null)
+            {
+                var explicitRolePermissions = actorUser.UserRoles
+                    .Where(ur => ur.Role is not null)
+                    .SelectMany(ur => ur.Role!.RolePermissions)
+                    .Where(rp => rp.Permission is not null)
+                    .Select(rp => rp.Permission!.Code.Value);
+
+                var hasExplicitHrPermission = explicitRolePermissions.Any(code =>
+                    string.Equals(code, PermissionConstants.Employee.Create, StringComparison.OrdinalIgnoreCase) ||
+                    (allowUpdatePermissionAsFullAccess &&
+                     string.Equals(code, PermissionConstants.Employee.Update, StringComparison.OrdinalIgnoreCase)));
+
+                if (hasExplicitHrPermission)
+                {
+                    return new EmployeeManagementScope(true, new HashSet<Guid>());
+                }
+            }
+        }
+
+        var managedDepartmentIds = new HashSet<Guid>();
+        if (departmentRepository is null)
+        {
+            return new EmployeeManagementScope(false, managedDepartmentIds);
+        }
+
+        var activeDepartments = await departmentRepository.GetPagedAsync(
+            d => d.IsActive,
+            0,
+            500,
+            d => d.Name,
+            true,
+            cancellationToken) ?? new List<DepartmentEntity>();
+
+        if (activeDepartments.Count == 0)
+        {
+            return new EmployeeManagementScope(false, managedDepartmentIds);
+        }
+
+        var actorEmployees = employeeRepository is not null
+            ? (await employeeRepository.GetAllAsync(includeInactive: false, cancellationToken: cancellationToken)
+               ?? Array.Empty<EmployeeResponseDto>())
+                .Where(e => e.IsActive && (e.UserId == actorUserId || e.Id == actorUserId))
+                .ToList()
+            : new List<EmployeeResponseDto>();
+
+        var candidateIds = new HashSet<Guid> { actorUserId };
+        foreach (var emp in actorEmployees)
+        {
+            candidateIds.Add(emp.Id);
+            if (emp.UserId != Guid.Empty)
+                candidateIds.Add(emp.UserId);
+        }
+
+        foreach (var dept in activeDepartments)
+        {
+            if (dept.ManagerUserId.HasValue && candidateIds.Contains(dept.ManagerUserId.Value))
+            {
+                managedDepartmentIds.Add(dept.Id);
+                continue;
+            }
+
+            if (departmentMemberRepository is not null)
+            {
+                var member = await departmentMemberRepository.GetMemberAsync(dept.Id, actorUserId, cancellationToken);
+                if (member is { IsActive: true } &&
+                    (member.Role == DepartmentMemberRole.Head || member.Role == DepartmentMemberRole.DeputyHead))
+                {
+                    managedDepartmentIds.Add(dept.Id);
+                    continue;
+                }
+            }
+
+            if (actorEmployees.Any(emp =>
+                    emp.DepartmentId == dept.Id &&
+                    (IsManagerPosition(emp.PositionCode, emp.PositionName) ||
+                     IsDeputyManagerPosition(emp.PositionCode, emp.PositionName))))
+            {
+                managedDepartmentIds.Add(dept.Id);
+            }
+        }
+
+        return new EmployeeManagementScope(false, managedDepartmentIds);
     }
 }

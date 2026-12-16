@@ -100,6 +100,7 @@ public sealed class User : AggregateRoot
 
     #region Account
     public EmployeeProfile? EmployeeProfile { get; private set; }
+    public Guid? RequestedDepartmentId { get; private set; }
     public DateTime? LockoutEnd { get; private set; }
     public DateTime? LastPasswordChangedAt { get; private set; }
 
@@ -130,7 +131,8 @@ public sealed class User : AggregateRoot
         PasswordCredential password,
         string firstName,
         string lastName,
-        Gender gender)
+        Gender gender,
+        Guid? requestedDepartmentId = null)
     {
         if (string.IsNullOrWhiteSpace(firstName))
             return Result.Failure<User>(CommonErrors.Validation);
@@ -146,7 +148,19 @@ public sealed class User : AggregateRoot
             lastName,
             gender);
 
+        if (requestedDepartmentId.HasValue && requestedDepartmentId.Value != Guid.Empty)
+        {
+            user.RequestedDepartmentId = requestedDepartmentId.Value;
+        }
+
         return Result.Success(user);
+    }
+
+    public void SetRequestedDepartment(Guid? departmentId)
+    {
+        RequestedDepartmentId = departmentId.HasValue && departmentId.Value != Guid.Empty
+            ? departmentId.Value
+            : null;
     }
 
     public void ActivateAsAdminCreatedAccount()

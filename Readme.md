@@ -8,12 +8,12 @@
 
 | Thành phần | Công nghệ & Quy mô hiện tại |
 |---|---|
-| **Backend API** | .NET 10, ASP.NET Core Web API, Clean Architecture (Domain / Application / Infrastructure / API), CQRS với MediatR, **34 Controllers**, **187 Command/Query Handlers**, **57 Domain Entities** |
-| **Frontend Web** | React, TypeScript, Vite, CoreUI, Redux, `@hello-pangea/dnd`, **214 Views/Components**, **28 Service Modules** |
-| **Cơ sở dữ liệu** | PostgreSQL + EF Core (Global Soft-Delete Filters, Optimistic Concurrency `xmin`), **pgvector** cho tìm kiếm ngữ nghĩa AI |
-| **Thời gian thực** | SignalR (đồng bộ Kanban, Tin nhắn, Thông báo tức thì) + Web Push (VAPID) |
+| **Backend API** | .NET 10, ASP.NET Core Web API, Clean Architecture (Domain / Application / Infrastructure / API), CQRS với MediatR, **33 REST Controllers**, **198 Command/Query Handlers**, **57 Domain Entities** |
+| **Frontend Web** | React, TypeScript, Vite, CoreUI, Redux, `@hello-pangea/dnd`, **229 Views/Components**, **28 Service Modules** |
+| **Cơ sở dữ liệu** | PostgreSQL + EF Core (Global Soft-Delete Filters, khóa dòng `SELECT ... FOR UPDATE`, Optimistic Concurrency `xmin`), **pgvector** cho tìm kiếm ngữ nghĩa AI |
+| **Thời gian thực** | SignalR (đồng bộ Kanban, Tin nhắn, Thông báo tức thì); hỗ trợ Web Push (VAPID, tắt mặc định qua cấu hình) |
 | **AI & Tự động hóa** | Google Gemini API (Chatbot RAG theo quyền, Tạo việc nhanh, Phân rã Checklist, Tóm tắt thảo luận, Dự báo rủi ro dự án, Tổng hợp lịch biểu) + Rate Limiting theo người dùng + Bộ nhớ đệm phiên |
-| **Kiểm thử tự động** | xUnit + Moq + EF Core InMemory — **181 bài kiểm thử tự động đạt 100%** (`dotnet test -c Release`, 0 lỗi) |
+| **Kiểm thử tự động** | xUnit + Moq + `WebApplicationFactory` + `Npgsql` — **193 bài kiểm thử tự động pass** (**183 Unit/API tests** + **10 PostgreSQL 15 integration tests** cho đồng thời, SQLi và unique `23505`) |
 | **Vận hành & Triển khai** | Serilog (structured logging), `/health` Database Health Check, Docker + Docker Compose, Nginx Reverse Proxy, GitHub Actions CI/CD, Script sao lưu/khôi phục PostgreSQL |
 
 ---
@@ -63,10 +63,10 @@
 ## 3. Tài liệu liên quan
 
 - Kiến trúc & danh mục thư viện: [TECHNOLOGIES.md](./TECHNOLOGIES.md)
+- Tài liệu đặc tả nghiệp vụ: [TAI_LIEU_NGHIEP_VU.md](./TAI_LIEU_NGHIEP_VU.md)
 - Hướng dẫn triển khai Docker / VPS / Nginx / GitHub Actions: [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
-- Hướng dẫn sao lưu & khôi phục dữ liệu: [docs/DEPLOYMENT_AND_BACKUP_GUIDE.md](./docs/DEPLOYMENT_AND_BACKUP_GUIDE.md)
-- Hướng dẫn kiểm thử UX & bàn giao: [docs/UX_FIXES_AND_TEST_GUIDE.md](./docs/UX_FIXES_AND_TEST_GUIDE.md)
-- Mẫu mô tả dự án cho CV & phỏng vấn: [docs/CV_PROJECT_SUMMARY.md](./docs/CV_PROJECT_SUMMARY.md)
+- Mẫu mô tả dự án cho CV & phỏng vấn: [CV_PROJECT_SUMMARY.md](./CV_PROJECT_SUMMARY.md)
+- Cẩm nang ôn phỏng vấn kỹ thuật: [INTERVIEW_PREP_GUIDE.md](./INTERVIEW_PREP_GUIDE.md)
 
 ---
 
