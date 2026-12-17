@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -14,6 +15,7 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Project.Command.ChangeProjectManager;
 
+[AuthorizePermission(PermissionConstants.Project.Update)]
 public sealed record ChangeProjectManagerCommand(
     Guid ProjectId,
     Guid NewManagerId

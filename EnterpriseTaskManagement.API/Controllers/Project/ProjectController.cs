@@ -34,6 +34,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 {
     /// <summary>GET /api/v1/projects — Danh sách project có phân trang + filter.</summary>
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Project.View)]
     public async Task<IActionResult> GetProjects(
         [FromQuery] ProjectListQuery query,
         CancellationToken cancellationToken)
@@ -55,6 +56,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>GET /api/v1/projects/{projectId} — Chi tiết project.</summary>
     [HttpGet("{projectId:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetDetail(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -130,6 +132,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>POST /api/v1/projects/{projectId}/request-activation — Thành viên gửi thông báo (1 lần duy nhất) đề xuất PM kích hoạt dự án.</summary>
     [HttpPost("{projectId:guid}/request-activation")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> RequestActivation(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -239,6 +242,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>GET /api/v1/projects/{projectId}/progress — Tiến độ hoàn thành.</summary>
     [HttpGet("{projectId:guid}/progress")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetProgress(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -251,6 +255,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>GET /api/v1/projects/{projectId}/statistics — Thống kê tổng hợp.</summary>
     [HttpGet("{projectId:guid}/statistics")]
+    [Authorize(Policy = PermissionConstants.Project.ViewStatistic)]
     public async Task<IActionResult> GetStatistics(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -263,6 +268,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>GET /api/v1/projects/{projectId}/boards — Danh sách Kanban boards.</summary>
     [HttpGet("{projectId:guid}/boards")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetBoards(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -275,6 +281,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     /// <summary>GET /api/v1/projects/{projectId}/boards/{boardId} — Chi tiết board (columns + tasks).</summary>
     [HttpGet("{projectId:guid}/boards/{boardId:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetBoardDetail(
         Guid projectId,
         Guid boardId,
@@ -288,6 +295,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
     // getmembersbyprojectid
     [HttpGet("{projectId:guid}/members")]
+        [Authorize(Policy = PermissionConstants.ProjectMember.View)]
         public async Task<IActionResult> GetMembersByProjectId(
             Guid projectId,
             CancellationToken cancellationToken)
@@ -383,6 +391,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
 
         /// <summary>POST /api/v1/projects/{projectId}/change-manager — Chuyển Quản lý dự án (chỉ Admin).</summary>
         [HttpPost("{projectId:guid}/change-manager")]
+        [Authorize(Policy = PermissionConstants.Project.Update)]
         public async Task<IActionResult> ChangeManager(
             Guid projectId,
             [FromBody] ChangeProjectManagerRequest request,
@@ -397,6 +406,7 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             return HandleResult(result);
         }
         [HttpGet("count")]
+        [Authorize(Policy = PermissionConstants.Project.View)]
         public async Task<IActionResult> GetProjectCount(
             CancellationToken cancellationToken)
         {

@@ -1,6 +1,7 @@
 
 using EnterpriseTaskManagement.Application.Handle.Profile.Queries.GetMyProfile;
 using EnterpriseTaskManagement.Application.Handle.Profile.command.UpdateMyProfile;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +12,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [ApiController]
 [Authorize]
+[Authorize(Policy = PermissionConstants.User.ViewDetail)]
 [Route("api/v1/my-profile")]
 public sealed class ProfileController : ControllerBase
 {
@@ -62,6 +64,7 @@ public sealed class ProfileController : ControllerBase
         return Ok(result.Value);
     }
     [HttpPost("avatar")]
+    [Authorize(Policy = PermissionConstants.User.ChangeAvatar)]
 [Consumes("multipart/form-data")]
 [RequestSizeLimit(6 * 1024 * 1024)]
 public async Task<IActionResult> UpdateMyAvatar(

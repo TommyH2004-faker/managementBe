@@ -10,6 +10,7 @@ using EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmploye
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPendingAccounts;
 using EnterpriseTaskManagement.Application.Handle.Users.Command.UpdateUserCommand;
+using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
@@ -96,6 +97,8 @@ public sealed class AuthSelfRegistrationTests
     {
         var mediatorMock = new Mock<IMediator>();
         var currentUserMock = new Mock<ICurrentUser>();
+        currentUserMock.SetupGet(u => u.IsAdmin).Returns(true);
+        currentUserMock.SetupGet(u => u.UserId).Returns(Guid.NewGuid());
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"reg-email-outbox-{Guid.NewGuid()}")
             .Options;
@@ -201,6 +204,8 @@ public sealed class AuthSelfRegistrationTests
     {
         var mediatorMock = new Mock<IMediator>();
         var currentUserMock = new Mock<ICurrentUser>();
+        currentUserMock.SetupGet(u => u.IsAdmin).Returns(true);
+        currentUserMock.SetupGet(u => u.UserId).Returns(Guid.NewGuid());
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"bulk-import-email-{Guid.NewGuid()}")
             .Options;
@@ -251,7 +256,8 @@ public sealed class AuthSelfRegistrationTests
             tempPwMock.Object,
             new RoleRepository(db),
             new UnitOfWork(db),
-            new Mock<IAuditTrail>().Object);
+            new Mock<IAuditTrail>().Object,
+            currentUserMock.Object);
 
         var importRes = await bulkHandler.Handle(
             new BulkImportEmployeesCommand(stream, "employees.csv"),
@@ -274,6 +280,8 @@ public sealed class AuthSelfRegistrationTests
     {
         var mediatorMock = new Mock<IMediator>();
         var currentUserMock = new Mock<ICurrentUser>();
+        currentUserMock.SetupGet(u => u.IsAdmin).Returns(true);
+        currentUserMock.SetupGet(u => u.UserId).Returns(Guid.NewGuid());
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"dept-head-onboard-{Guid.NewGuid()}")
             .Options;
@@ -382,7 +390,6 @@ public sealed class AuthSelfRegistrationTests
         var mediatorMock = new Mock<IMediator>();
         var currentUserMock = new Mock<ICurrentUser>();
         currentUserMock.SetupGet(u => u.IsAdmin).Returns(true);
-        currentUserMock.SetupGet(u => u.UserId).Returns(Guid.NewGuid());
 
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"emp-email-sync-{Guid.NewGuid()}")
@@ -400,13 +407,24 @@ public sealed class AuthSelfRegistrationTests
 
         var user1 = User.Register(Username.Create("userone").Value!, Email.Create("one@gmail.com").Value!, cred, "Mot", "Nguyen", Gender.Male).Value!;
         var user2 = User.Register(Username.Create("usertwo").Value!, Email.Create("two@gmail.com").Value!, cred, "Hai", "Tran", Gender.Female).Value!;
+        user1.ActivateAsAdminCreatedAccount();
+        user2.ActivateAsAdminCreatedAccount();
+        currentUserMock.SetupGet(u => u.UserId).Returns(user1.Id);
         var emp1 = EmployeeProfile.Create(user1.Id, "EMP001", "Nguyen Mot", "one@gmail.com", dept.Id, pos.Id).Value!;
         var emp2 = EmployeeProfile.Create(user2.Id, "EMP002", "Tran Hai", "two@gmail.com", dept.Id, pos.Id).Value!;
+        var verifiedNewEmail = EmailVerification.Create(
+            user2.Id,
+            "two.new@gmail.com",
+            "usertwo",
+            "test-code",
+            DateTime.UtcNow.AddMinutes(5)).Value!;
+        verifiedNewEmail.Verify();
 
         db.Departments.Add(dept);
         db.Positions.Add(pos);
         db.Users.AddRange(user1, user2);
         db.EmployeeProfiles.AddRange(emp1, emp2);
+        db.EmailVerifications.Add(verifiedNewEmail);
         await db.SaveChangesAsync();
 
         var userRepo = new UserRepository(db, NullLogger<UserRepository>.Instance);
@@ -418,7 +436,7 @@ public sealed class AuthSelfRegistrationTests
         Assert.True(availRes.IsSuccess);
         Assert.False(availRes.Value!.EmailAvailable);
 
-        // 2. UpdateEmployee đổi email trùng sang emp1 -> 409 Conflict
+        // 2. Email mới chưa được xác minh không thể thay đổi tài khoản
         var updateHandler = new UpdateEmployeeCommandHandler(
             empRepo,
             userRepo,
@@ -427,7 +445,8 @@ public sealed class AuthSelfRegistrationTests
             new PositionRepository(db),
             new Mock<IAuditTrail>().Object,
             new UnitOfWork(db),
-            currentUserMock.Object);
+            currentUserMock.Object,
+            new Mock<IUserSessionRepository>().Object);
 
         var dupUpdate = await updateHandler.Handle(new UpdateEmployeeCommand
         {
@@ -441,10 +460,10 @@ public sealed class AuthSelfRegistrationTests
         }, CancellationToken.None);
 
         Assert.True(dupUpdate.IsFailure);
-        Assert.Equal(ErrorType.Conflict, dupUpdate.Error.Type);
-        Assert.Equal("Employee.Email.AlreadyExists", dupUpdate.Error.Code);
+        Assert.Equal("User.EmailNotVerified", dupUpdate.Error.Code);
+        Assert.Equal(ErrorType.Forbidden, dupUpdate.Error.Type);
 
-        // 3. UpdateEmployee đổi sang email mới hợp lệ -> đồng bộ cả EmployeeProfiles lẫn Users
+        // 3. Email đã xác minh được đồng bộ cả EmployeeProfiles lẫn Users
         var okUpdate = await updateHandler.Handle(new UpdateEmployeeCommand
         {
             EmployeeId = emp2.Id,
@@ -468,6 +487,8 @@ public sealed class AuthSelfRegistrationTests
     {
         var mediatorMock = new Mock<IMediator>();
         var currentUserMock = new Mock<ICurrentUser>();
+        currentUserMock.SetupGet(u => u.IsAdmin).Returns(true);
+        currentUserMock.SetupGet(u => u.UserId).Returns(Guid.NewGuid());
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"pending-dept-scope-{Guid.NewGuid()}")
             .Options;

@@ -130,6 +130,7 @@ public sealed class EmployeeController : ApiController
     }
 
     [HttpGet("import/template")]
+    [Authorize(Policy = PermissionConstants.Employee.Create)]
     public IActionResult DownloadTemplate()
     {
         var csv = "EmployeeCode,FullName,Email,PhoneNumber,DepartmentCode,PositionCode\r\n" +

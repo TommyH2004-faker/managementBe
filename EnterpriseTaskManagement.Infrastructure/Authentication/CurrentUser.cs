@@ -45,18 +45,9 @@ public sealed class CurrentUser : ICurrentUser
         ?? Array.Empty<string>();
 
     public bool IsAdmin =>
-        Roles.Any(x =>
-        {
-            var role = x.Replace("_", string.Empty)
-                .Replace("-", string.Empty)
-                .Trim();
-
-            return string.Equals(role, "ADMIN", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "ADMINS", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "SUPERADMIN", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "ADMINISTRATOR", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "SYSTEM", StringComparison.OrdinalIgnoreCase);
-        });
+        Roles.Any(role =>
+            string.Equals(role, "SUPER_ADMIN", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(role, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
 
     public Guid? SessionId
     {

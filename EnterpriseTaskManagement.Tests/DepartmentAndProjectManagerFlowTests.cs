@@ -24,14 +24,18 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.Command.UpdateTask;
 using EnterpriseTaskManagement.Application.HandlerEvents.Projects;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
+using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Common.ValueObjects;
 using EnterpriseTaskManagement.Domain.Enums;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Domain.Enums.OrganizationEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
+using EnterpriseTaskManagement.Infrastructure.Persistence.Repositories;
 using EnterpriseTaskManagement.Infrastructure.Repositories;
 using EnterpriseTaskManagement.Infrastructure.Security;
 using MediatR;
@@ -305,7 +309,7 @@ public sealed class DepartmentAndProjectManagerFlowTests
     }
 
     [Fact]
-    public async Task GetAllDepartments_ResolvesLegacyEmployeeWithManagerPosition_WhenManagerUserIdIsNull()
+    public async Task GetAllDepartments_DoesNotResolveManagerFromPositionTitle_WhenManagerUserIdIsNull()
     {
         var dept = Department.Create("IT", "Phòng Công Nghệ", "IT Dept", true).Value!;
         var legacyManagerUserId = Guid.NewGuid();
@@ -345,15 +349,22 @@ public sealed class DepartmentAndProjectManagerFlowTests
                 }
             });
 
-        var handler = new GetAllDepartmentQueriesHandler(deptRepo.Object, memberRepo.Object, empRepo.Object);
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(user => user.IsAdmin).Returns(true);
+
+        var handler = new GetAllDepartmentQueriesHandler(
+            deptRepo.Object,
+            memberRepo.Object,
+            empRepo.Object,
+            currentUser.Object);
         var res = await handler.Handle(
             new GetAllDepartmentQueries(null, null, null, null, null, null, null, "Name", false, 1, 10),
             CancellationToken.None);
 
         Assert.True(res.IsSuccess);
         Assert.Single(res.Value!.Items);
-        Assert.Equal(legacyManagerUserId, res.Value.Items[0].ManagerUserId);
-        Assert.Equal("Lê Quản Lý Cũ", res.Value.Items[0].ManagerName);
+        Assert.Null(res.Value.Items[0].ManagerUserId);
+        Assert.Null(res.Value.Items[0].ManagerName);
     }
 
     [Fact]
@@ -596,13 +607,76 @@ public sealed class DepartmentAndProjectManagerFlowTests
         var getMembersHandler = new GetDepartmentMembersQueryHandler(
             deptRepo.Object,
             memberRepo.Object,
-            access.Object,
-            employeeUser.Object);
+            access.Object);
         var getMembersRes = await getMembersHandler.Handle(
             new GetDepartmentMembersQuery(deptId),
             CancellationToken.None);
         Assert.True(getMembersRes.IsFailure);
         Assert.Equal(ErrorType.Forbidden, getMembersRes.Error.Type);
+    }
+
+    [Fact]
+    public async Task DepartmentHeadWithEmployeeProfile_CanReadMembersOnlyInTheirDepartment()
+    {
+        var headId = Guid.NewGuid();
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.SetupGet(user => user.UserId).Returns(headId);
+        currentUser.SetupGet(user => user.IsAdmin).Returns(false);
+
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"etm_dept_head_member_access_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new ApplicationDbContext(
+            options,
+            new Mock<IMediator>().Object,
+            new Mock<ILogger<ApplicationDbContext>>().Object,
+            currentUser.Object);
+
+        var department = Department.Create("HR", "Nhân sự", "", true).Value!;
+        department.SetManager(headId);
+        var otherDepartment = Department.Create("IT", "Kỹ thuật", "", true).Value!;
+        var position = Position.Create("DEPARTMENT_MANAGER", "Trưởng phòng", "").Value!;
+        var user = User.Register(
+            Username.Create("department_head").Value!,
+            Email.Create("department.head@example.invalid").Value!,
+            PasswordCredential.Create("test-hash", "PBKDF2-SHA256"),
+            "Department",
+            "Head",
+            Gender.Other).Value!;
+        user.ActivateAsAdminCreatedAccount();
+        var employeeProfile = EmployeeProfile.Create(
+            user.Id,
+            "EMP-HEAD",
+            "Department Head",
+            "department.head@example.invalid",
+            department.Id,
+            position.Id).Value!;
+
+        db.Departments.AddRange(department, otherDepartment);
+        db.Positions.Add(position);
+        db.Users.Add(user);
+        db.EmployeeProfiles.Add(employeeProfile);
+        db.DepartmentMembers.Add(
+            DepartmentMember.Create(department.Id, user.Id, DepartmentMemberRole.Head).Value!);
+        await db.SaveChangesAsync();
+
+        var accessService = new DepartmentAccessService(db, currentUser.Object);
+        Assert.True(await accessService.CanManageDepartmentAsync(department.Id));
+        Assert.False(await accessService.CanManageDepartmentAsync(otherDepartment.Id));
+
+        var handler = new GetDepartmentMembersQueryHandler(
+            new DepartmentRepository(db),
+            new DepartmentMemberRepository(db),
+            accessService);
+
+        var result = await handler.Handle(
+            new GetDepartmentMembersQuery(department.Id),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(result.Value!);
+        Assert.Equal(DepartmentMemberRole.Head, result.Value![0].Role);
+        Assert.Equal(1, await db.EmployeeProfiles.CountAsync(profile => profile.UserId == user.Id));
     }
 
     [Fact]
@@ -817,8 +891,7 @@ public sealed class DepartmentAndProjectManagerFlowTests
 
         // 1. PermissionChecker phải cấp PROJECT.UPDATE, PROJECT.CLOSE, PROJECT.REOPEN cho user có ProjectMemberRole.ProjectManager
         var userRepo = new UserRepository(db, new Mock<ILogger<UserRepository>>().Object);
-        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
-        var permChecker = new PermissionChecker(userRepo, cache, db);
+        var permChecker = new PermissionChecker(userRepo, db);
         var pmPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
         [
             new System.Security.Claims.Claim(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.UniqueName, "pmroleuser"),

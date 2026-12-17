@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Command.UpdateLabelCommand;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelProjectTask.Queries.GetTaskLabelsQuery;
 using EnterpriseTaskManagement.Application.Handle.Tasks.LabelTask.Queries.GetProjectLabels;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,6 +30,7 @@ public sealed class LabelController : ApiController
     // =========================================================
 
     [HttpGet("projects/{projectId:guid}/labels")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetProjectLabels(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -41,6 +43,7 @@ public sealed class LabelController : ApiController
     }
 
     [HttpPost("projects/{projectId:guid}/labels")]
+    [Authorize(Policy = PermissionConstants.Project.Update)]
     public async Task<IActionResult> CreateLabel(
         Guid projectId,
         [FromBody] CreateLabelRequest request,
@@ -58,6 +61,7 @@ public sealed class LabelController : ApiController
     }
 
     [HttpPut("labels/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.Update)]
     public async Task<IActionResult> UpdateLabel(
         Guid id,
         [FromBody] UpdateLabelRequest request,
@@ -75,6 +79,7 @@ public sealed class LabelController : ApiController
     }
 
     [HttpDelete("labels/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Project.Update)]
     public async Task<IActionResult> DeleteLabel(
         Guid id,
         CancellationToken cancellationToken)
@@ -91,6 +96,7 @@ public sealed class LabelController : ApiController
     // =========================================================
 
     [HttpGet("tasks/{taskId:guid}/labels")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetTaskLabels(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -103,6 +109,7 @@ public sealed class LabelController : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/labels")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> AssignTaskLabel(
         Guid taskId,
         [FromBody] AssignTaskLabelRequest request,
@@ -118,6 +125,7 @@ public sealed class LabelController : ApiController
     }
 
     [HttpDelete("tasks/{taskId:guid}/labels/{labelId:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> RemoveTaskLabel(
         Guid taskId,
         Guid labelId,

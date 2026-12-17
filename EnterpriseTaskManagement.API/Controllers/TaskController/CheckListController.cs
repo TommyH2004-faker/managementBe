@@ -1,3 +1,4 @@
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.CompleteCheckList;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.CreateCheckList;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckList.Command.DeleteCheckList;
@@ -27,6 +28,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpGet("tasks/{taskId:guid}/checklists")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetByTask(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -43,6 +45,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpGet("checklists/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -59,6 +62,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpPost("tasks/{taskId:guid}/checklists")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Create(
         Guid taskId,
         [FromBody] CreateChecklistRequest request,
@@ -78,6 +82,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpPut("checklists/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] UpdateChecklistRequest request,
@@ -97,6 +102,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpDelete("checklists/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)
@@ -113,6 +119,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpPut("checklists/{id:guid}/complete")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Complete(
         Guid id,
         CancellationToken cancellationToken)
@@ -129,6 +136,7 @@ public sealed class ChecklistController : ApiController
     // =========================================================
 
     [HttpPut("checklists/{id:guid}/reopen")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Reopen(
         Guid id,
         CancellationToken cancellationToken)

@@ -1,4 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
+using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
+using EnterpriseTaskManagement.Application.Common.Security;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
@@ -19,6 +22,8 @@ public sealed class UpdateUserAccessCommandHandler
     private readonly IPermissionRepository _permissionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmployeeProfileRepository? _employeeRepository;
+    private readonly ICurrentUser _currentUser;
+    private readonly IUserSessionRepository _userSessionRepository;
 
     public UpdateUserAccessCommandHandler(
         IUserRepository userRepository,
@@ -26,7 +31,9 @@ public sealed class UpdateUserAccessCommandHandler
         IAuditTrail audit,
         IUnitOfWork unitOfWork,
         IPermissionRepository permissionRepository,
-        IEmployeeProfileRepository? employeeRepository = null)
+        IEmployeeProfileRepository? employeeRepository,
+        ICurrentUser currentUser,
+        IUserSessionRepository userSessionRepository)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
@@ -34,6 +41,8 @@ public sealed class UpdateUserAccessCommandHandler
         _audit = audit;
         _permissionRepository = permissionRepository;
         _employeeRepository = employeeRepository;
+        _currentUser = currentUser;
+        _userSessionRepository = userSessionRepository;
     }
 
     public async Task<Result> Handle(
@@ -47,6 +56,28 @@ public sealed class UpdateUserAccessCommandHandler
         if (user is null)
         {
             return Result.Failure(UserErrors.NotFound);
+        }
+
+        if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
+        {
+            return Result.Failure(CommonErrors.Forbidden);
+        }
+
+        var actor = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+            actorUserId,
+            cancellationToken);
+        if (actor is null ||
+            actor.Status != UserStatus.Active ||
+            !UserAccessRules.HasPermission(actor, PermissionConstants.User.Update))
+        {
+            return Result.Failure(CommonErrors.Forbidden);
+        }
+
+        var actorIsSuperAdmin = UserAccessRules.IsSuperAdmin(actor);
+        var targetIsSuperAdmin = UserAccessRules.IsSuperAdmin(user);
+        if (targetIsSuperAdmin && !actorIsSuperAdmin)
+        {
+            return Result.Failure(CommonErrors.Forbidden);
         }
 
         var usernameCheck = Username.Create(request.Username);
@@ -89,6 +120,89 @@ public sealed class UpdateUserAccessCommandHandler
             }
         }
 
+        var emailChanged = !string.Equals(
+            user.Email.Value,
+            normalizedEmail,
+            StringComparison.OrdinalIgnoreCase);
+        if (emailChanged &&
+            !await _userRepository.HasVerifiedEmailAsync(
+                user.Id,
+                normalizedEmail,
+                cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "User.EmailNotVerified",
+                "Không thể đổi địa chỉ email sang địa chỉ chưa được xác minh.",
+                ErrorType.Forbidden));
+        }
+
+        var requestedStatus = (UserStatus)request.Status;
+        var statusChanged = user.Status != requestedStatus;
+
+        var roles = await _roleRepository.GetByIdsAsync(
+            request.RoleIds,
+            cancellationToken);
+
+        if (roles.Count != request.RoleIds.Count)
+        {
+            return Result.Failure(RoleErrors.NotFound);
+        }
+
+        var permissionIds = request.RolePermissions
+            .SelectMany(rolePermissions => rolePermissions.Value)
+            .Distinct()
+            .ToList();
+
+        var permissions = await _permissionRepository.GetByIdsAsync(
+            permissionIds,
+            cancellationToken);
+
+        if (permissions.Count != permissionIds.Count)
+        {
+            return Result.Failure(PermissionErrors.NotFound);
+        }
+
+        var currentRoleIds = user.UserRoles
+            .Select(userRole => userRole.RoleId)
+            .ToHashSet();
+        var requestedRoleIds = request.RoleIds.ToHashSet();
+        var rolesChanged = !currentRoleIds.SetEquals(requestedRoleIds);
+        var currentlySuperAdmin = UserAccessRules.IsSuperAdmin(user);
+        var remainsSuperAdmin = roles.Any(role =>
+            string.Equals(
+                role.Code.Value,
+                "SUPER_ADMIN",
+                StringComparison.OrdinalIgnoreCase));
+
+        if (rolesChanged &&
+            !UserAccessRules.HasPermission(
+                actor,
+                PermissionConstants.Role.AssignToUser))
+        {
+            return Result.Failure(CommonErrors.Forbidden);
+        }
+
+        if ((remainsSuperAdmin || currentlySuperAdmin && !remainsSuperAdmin) &&
+            !actorIsSuperAdmin)
+        {
+            return Result.Failure(CommonErrors.Forbidden);
+        }
+
+        var deactivatesSuperAdmin = currentlySuperAdmin &&
+            user.Status == UserStatus.Active &&
+            requestedStatus != UserStatus.Active;
+        var removesSuperAdminRole = currentlySuperAdmin && !remainsSuperAdmin;
+        if ((deactivatesSuperAdmin || removesSuperAdminRole) &&
+            await _userRepository.CountActiveSuperAdminsAsync(
+                user.Id,
+                cancellationToken) == 0)
+        {
+            return Result.Failure(new Error(
+                "User.LastSuperAdmin",
+                "Không thể khóa hoặc gỡ vai trò của SUPER_ADMIN cuối cùng.",
+                ErrorType.Forbidden));
+        }
+
         // ==========================================
         // 1. Update User information
         // ==========================================
@@ -101,10 +215,16 @@ public sealed class UpdateUserAccessCommandHandler
             normalizedUsername,
             normalizedEmail,
             request.FullName,
-            (UserStatus)request.Status);
+            requestedStatus);
 
         if (updateResult.IsFailure)
             return updateResult;
+
+        if (emailChanged)
+        {
+            user.IsEmailVerified = true;
+            user.EmailVerifiedAt = DateTime.UtcNow;
+        }
 
         if (user.EmployeeProfile is not null)
         {
@@ -117,58 +237,45 @@ public sealed class UpdateUserAccessCommandHandler
                 return syncEmpResult;
         }
 
-        // ==========================================
-        // 2. Validate Roles
-        // ==========================================
-
-        var roles = await _roleRepository.GetByIdsAsync(
-            request.RoleIds,
-            cancellationToken);
-
-        if (roles.Count != request.RoleIds.Count)
+        if (rolesChanged)
         {
-            return Result.Failure(
-                RoleErrors.NotFound);
+            user.ClearRoles();
+
+            foreach (var role in roles)
+            {
+                var assignResult = user.AssignRole(role.Id);
+
+                if (assignResult.IsFailure)
+                    return assignResult;
+            }
         }
 
-        // ==========================================
-        // 3. Validate Permissions
-        // ==========================================
+        await _audit.RecordAsync(
+            AuditModule.Security,
+            AuditEntityType.User,
+            user.Id,
+            AuditAction.Update,
+            $"Cập nhật tài khoản '{user.Username.Value}' (thông tin, trạng thái, vai trò).",
+            oldValues,
+            new
+            {
+                request.Username,
+                request.Email,
+                request.FullName,
+                request.Status,
+                RoleIds = roles.Select(role => role.Id).ToList()
+            },
+            cancellationToken: cancellationToken);
 
-        var permissionIds = request.RolePermissions
-            .SelectMany(x => x.Value)
-            .Distinct()
-            .ToList();
-
-        var permissions = await _permissionRepository.GetByIdsAsync(
-            permissionIds,
-            cancellationToken);
-
-        if (permissions.Count != permissionIds.Count)
+        if (rolesChanged || statusChanged || emailChanged)
         {
-            return Result.Failure(
-                PermissionErrors.NotFound);
+            await UserAccessRules.RevokeSessionsAsync(
+                _userSessionRepository,
+                user.Id,
+                "Account security attributes changed",
+                cancellationToken);
         }
 
-        // ==========================================
-        // 4. Update User Roles
-        // ==========================================
-
-        user.ClearRoles();
-
-    foreach (var role in roles)
-    {
-        var assignResult = user.AssignRole(role.Id);
-
-        if (assignResult.IsFailure)
-            return assignResult;
-    }
-    await _audit.RecordAsync(
-    AuditModule.Security, AuditEntityType.User, user.Id, AuditAction.Update,
-    $"Cập nhật tài khoản '{user.Username.Value}' (thông tin, trạng thái, vai trò).",
-    oldValues,
-    new { request.Username, request.Email, request.FullName, request.Status, RoleIds = roles.Select(r => r.Id).ToList() },
-    cancellationToken: cancellationToken);
         // ==========================================
         // 6. Save
         // ==========================================

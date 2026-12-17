@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.API.Controllers;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.CreateComment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.DeleteComment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Comment.Command.UpdateComment;
@@ -25,6 +26,7 @@ public class CommentController : ApiController
     }
 
     [HttpGet("tasks/{taskId:guid}/comments")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetByTask(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -37,6 +39,7 @@ public class CommentController : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/comments")]
+    [Authorize(Policy = PermissionConstants.Task.Comment)]
     public async Task<IActionResult> Create(
         Guid taskId,
         [FromBody] CreateCommentRequest request,
@@ -62,6 +65,7 @@ public class CommentController : ApiController
     }
 
     [HttpPut("comments/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Comment)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] UpdateCommentRequest request,
@@ -77,6 +81,7 @@ public class CommentController : ApiController
     }
 
     [HttpDelete("comments/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Comment)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)

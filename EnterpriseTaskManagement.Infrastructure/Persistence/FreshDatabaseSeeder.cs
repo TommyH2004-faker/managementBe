@@ -60,7 +60,7 @@ public static class FreshDatabaseSeeder
             db.SaveChanges();
         }
 
-        // 2. Bảo đảm 3 vai trò hệ thống (SUPER_ADMIN, ADMINS, EMPLOYEE) tồn tại
+        // 2. Bảo đảm 3 vai trò hệ thống tồn tại.
         var roles = db.Roles
             .Include(r => r.RolePermissions)
             .ToList();
@@ -91,7 +91,7 @@ public static class FreshDatabaseSeeder
         }
 
         var superAdminRole = EnsureRole("SUPER_ADMIN", "Super Admin", "Quản trị tối cao toàn hệ thống");
-        var adminsRole = EnsureRole("ADMINS", "Quản trị viên", "Quản trị vận hành doanh nghiệp");
+        var orgAdminRole = EnsureRole("ORG_ADMIN", "Quản trị doanh nghiệp", "Quản trị vận hành doanh nghiệp, không quản lý cấu hình role và permission");
         var employeeRole = EnsureRole("EMPLOYEE", "Nhân viên", "Nhân viên thực hiện công việc");
 
         if (db.ChangeTracker.HasChanges())
@@ -99,50 +99,76 @@ public static class FreshDatabaseSeeder
             db.SaveChanges();
         }
 
-        // 3. Gán quyền mặc định cho các Role
-        if (superAdminRole is not null)
+        // 3. Reconcile system roles to their canonical permission sets on every startup.
+        static void ReconcilePermissions(Role? role, IEnumerable<Permission> desiredPermissions)
         {
-            foreach (var perm in existingPermissions)
+            if (role is null)
             {
-                superAdminRole.AssignPermission(perm);
+                return;
+            }
+
+            var desired = desiredPermissions
+                .GroupBy(permission => permission.Id)
+                .Select(group => group.First())
+                .ToList();
+            var desiredIds = desired.Select(permission => permission.Id).ToHashSet();
+
+            foreach (var current in role.RolePermissions.ToList())
+            {
+                if (!desiredIds.Contains(current.PermissionId))
+                {
+                    role.RemovePermission(current.PermissionId);
+                }
+            }
+
+            var currentIds = role.RolePermissions
+                .Select(rolePermission => rolePermission.PermissionId)
+                .ToHashSet();
+            foreach (var permission in desired.Where(permission => !currentIds.Contains(permission.Id)))
+            {
+                role.AssignPermission(permission);
             }
         }
 
-        if (adminsRole is not null && adminsRole.RolePermissions.Count == 0)
-        {
-            foreach (var perm in existingPermissions.Where(p =>
-                         !p.Code.Value.StartsWith("ROLE.", StringComparison.OrdinalIgnoreCase) &&
-                         !p.Code.Value.StartsWith("PERMISSION.", StringComparison.OrdinalIgnoreCase)))
-            {
-                adminsRole.AssignPermission(perm);
-            }
-        }
+        var orgAdminPermissions = existingPermissions.Where(permission =>
+            !permission.Code.Value.StartsWith("ROLE.", StringComparison.OrdinalIgnoreCase) &&
+            !permission.Code.Value.StartsWith("PERMISSION.", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(
+                permission.Code.Value,
+                PermissionConstants.User.Impersonate,
+                StringComparison.OrdinalIgnoreCase));
 
-        if (employeeRole is not null && employeeRole.RolePermissions.Count == 0)
+        var employeeAllowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            var employeeAllowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                PermissionConstants.Auth.ChangePassword,
-                PermissionConstants.Project.View,
-                PermissionConstants.Project.ViewDetail,
-                PermissionConstants.Department.View,
-                PermissionConstants.Employee.View,
-                PermissionConstants.Employee.ViewDetail,
-                PermissionConstants.Task.View,
-                PermissionConstants.Task.Create,
-                PermissionConstants.Task.Update,
-                PermissionConstants.Task.Move,
-                PermissionConstants.Task.Assign,
-                PermissionConstants.Task.Comment,
-                PermissionConstants.Chat.View,
-                PermissionConstants.Chat.CreateGroup,
-            };
+            PermissionConstants.Auth.ChangePassword,
+            PermissionConstants.Auth.RevokeSession,
+            PermissionConstants.Auth.ViewActiveSession,
+            PermissionConstants.Chat.CreateGroup,
+            PermissionConstants.Chat.View,
+            PermissionConstants.Department.View,
+            PermissionConstants.Department.ViewDetail,
+            PermissionConstants.DepartmentMember.View,
+            PermissionConstants.Employee.View,
+            PermissionConstants.Employee.ViewDetail,
+            PermissionConstants.Project.View,
+            PermissionConstants.Project.ViewDetail,
+            PermissionConstants.Project.ViewStatistic,
+            PermissionConstants.ProjectMember.View,
+            PermissionConstants.Task.Assign,
+            PermissionConstants.Task.Comment,
+            PermissionConstants.Task.Create,
+            PermissionConstants.Task.Move,
+            PermissionConstants.Task.Update,
+            PermissionConstants.Task.View,
+            PermissionConstants.User.ChangeAvatar,
+            PermissionConstants.User.ViewDetail,
+        };
 
-            foreach (var perm in existingPermissions.Where(p => employeeAllowed.Contains(p.Code.Value)))
-            {
-                employeeRole.AssignPermission(perm);
-            }
-        }
+        ReconcilePermissions(superAdminRole, existingPermissions);
+        ReconcilePermissions(orgAdminRole, orgAdminPermissions);
+        ReconcilePermissions(
+            employeeRole,
+            existingPermissions.Where(permission => employeeAllowed.Contains(permission.Code.Value)));
 
         // 4. Bảo đảm 2 chức vụ cơ bản tồn tại cho nhập nhân viên lần đầu
         var existingPositionCodes = db.Positions

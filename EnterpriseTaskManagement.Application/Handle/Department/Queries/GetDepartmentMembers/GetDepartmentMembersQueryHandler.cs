@@ -1,4 +1,3 @@
-using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -16,33 +15,20 @@ public sealed class GetDepartmentMembersQueryHandler
     private readonly IDepartmentRepository _departmentRepository;
     private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IDepartmentAccessService _departmentAccessService;
-    private readonly ICurrentUser? _currentUser;
-
     public GetDepartmentMembersQueryHandler(
         IDepartmentRepository departmentRepository,
         IDepartmentMemberRepository departmentMemberRepository,
-        IDepartmentAccessService departmentAccessService,
-        ICurrentUser? currentUser = null)
+        IDepartmentAccessService departmentAccessService)
     {
         _departmentRepository = departmentRepository;
         _departmentMemberRepository = departmentMemberRepository;
         _departmentAccessService = departmentAccessService;
-        _currentUser = currentUser;
     }
 
     public async Task<Result<List<DepartmentMemberResponse>>> Handle(
         GetDepartmentMembersQuery request,
         CancellationToken cancellationToken)
     {
-        if (_currentUser is not null && !_currentUser.IsAdmin)
-        {
-            return Result.Failure<List<DepartmentMemberResponse>>(
-                new Error(
-                    "Department.Forbidden",
-                    "Tài khoản Nhân viên không có quyền truy cập quản lý thành viên Phòng ban.",
-                    ErrorType.Forbidden));
-        }
-        // Kiểm tra quyền xem phòng ban (Admin hoặc Thành viên phòng ban)
         var canView = await _departmentAccessService.CanViewDepartmentAsync(
             request.DepartmentId,
             cancellationToken);
@@ -72,20 +58,6 @@ public sealed class GetDepartmentMembersQueryHandler
                 .FirstOrDefault(m => m.IsActive && m.Role == DepartmentMemberRole.Head)
                 ?.UserId;
         }
-        if (!effectiveHeadUserId.HasValue || effectiveHeadUserId.Value == Guid.Empty)
-        {
-            effectiveHeadUserId = members
-                .FirstOrDefault(m =>
-                    m.IsActive &&
-                    m.User?.EmployeeProfile is not null &&
-                    m.User.EmployeeProfile.IsActive &&
-                    m.User.EmployeeProfile.DepartmentId == department.Id &&
-                    DepartmentManagerSyncHelper.IsManagerPosition(
-                        m.User.EmployeeProfile.Position?.Code,
-                        m.User.EmployeeProfile.Position?.Name))
-                ?.UserId;
-        }
-
         var response = members.Select(m =>
         {
             var emp = m.User?.EmployeeProfile;

@@ -1,10 +1,12 @@
 using System.Text.RegularExpressions;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Security;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Common.ValueObjects;
+using EnterpriseTaskManagement.Domain.Enums;
 using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Handle.Profile.command.UpdateMyProfile;
@@ -20,17 +22,20 @@ public sealed class UpdateMyProfileCommandHandler
     private readonly IEmployeeProfileRepository _employeeProfileRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUser _currentUser;
+    private readonly IUserSessionRepository _userSessionRepository;
 
     public UpdateMyProfileCommandHandler(
         IUserRepository userRepository,
         IEmployeeProfileRepository employeeProfileRepository,
         IUnitOfWork unitOfWork,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IUserSessionRepository userSessionRepository)
     {
         _userRepository = userRepository;
         _employeeProfileRepository = employeeProfileRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _userSessionRepository = userSessionRepository;
     }
 
     public async Task<Result<MyProfileResponse>> Handle(
@@ -96,6 +101,21 @@ public sealed class UpdateMyProfileCommandHandler
             return Result.Failure<MyProfileResponse>(validatedEmail.Error);
         }
         email = validatedEmail.Value!.Value;
+        var emailChanged = !string.Equals(
+            user.Email.Value,
+            email,
+            StringComparison.OrdinalIgnoreCase);
+        if (emailChanged &&
+            !await _userRepository.HasVerifiedEmailAsync(
+                user.Id,
+                email,
+                cancellationToken))
+        {
+            return Result.Failure<MyProfileResponse>(new Error(
+                "User.EmailNotVerified",
+                "Không thể đổi địa chỉ email sang địa chỉ chưa được xác minh.",
+                ErrorType.Forbidden));
+        }
 
         var nameParts = resolvedFullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var firstName = nameParts[0];
@@ -205,6 +225,12 @@ public sealed class UpdateMyProfileCommandHandler
                     updateUserResult.Error);
             }
 
+            if (emailChanged)
+            {
+                user.IsEmailVerified = true;
+                user.EmailVerifiedAt = DateTime.UtcNow;
+            }
+
             // 5. Cập nhật các thông tin cá nhân không liên quan đăng nhập / chức vụ phòng ban.
             var personalResult = user.UpdatePersonalDetails(
                 firstName,
@@ -234,6 +260,15 @@ public sealed class UpdateMyProfileCommandHandler
                     return Result.Failure<MyProfileResponse>(
                         updateEmployeeResult.Error);
                 }
+            }
+
+            if (emailChanged)
+            {
+                await UserAccessRules.RevokeSessionsAsync(
+                    _userSessionRepository,
+                    user.Id,
+                    "Account email changed",
+                    cancellationToken);
             }
 
             await _userRepository.UpdateAsync(

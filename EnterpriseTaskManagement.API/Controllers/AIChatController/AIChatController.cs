@@ -4,6 +4,7 @@ using EnterpriseTaskManagement.Application.Features.AIChat.Commands.SendMessage;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetAIChatScope;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetConversations;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetMessages;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,7 @@ namespace EnterpriseTaskManagement.API.Controllers.AIChatController;
 [ApiController]
 [Route("ai-chat")]
 [Authorize]
+[Authorize(Policy = PermissionConstants.Chat.View)]
 public sealed class AIChatController(IMediator mediator) : ApiController
 {
     // ============================================================

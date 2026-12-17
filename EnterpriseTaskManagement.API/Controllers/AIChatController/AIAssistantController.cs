@@ -3,6 +3,7 @@ using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.DraftPr
 using EnterpriseTaskManagement.Application.Features.AIAssistant.Commands.SummarizeTask;
 using EnterpriseTaskManagement.Application.Features.AIAssistant.DTOs;
 using EnterpriseTaskManagement.Application.Features.AIAssistant.Queries.ForecastProjectRisk;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,7 @@ public sealed record DraftProjectTaskApiRequest(
     AIDraftTaskCurrentStateDto? CurrentDraft = null);
 
 [Authorize]
+[Authorize(Policy = PermissionConstants.Task.View)]
 [ApiController]
 [Route("api/v1/ai")]
 [EnableRateLimiting("ai-user")]
@@ -30,6 +32,7 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
     /// POST /api/v1/ai/tasks/{taskId}/breakdown
     /// </summary>
     [HttpPost("tasks/{taskId:guid}/breakdown")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> BreakdownTask(
         Guid taskId,
         [FromBody] BreakdownTaskApiRequest? request,
@@ -45,6 +48,7 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
     /// POST /api/v1/ai/tasks/{taskId}/summarize
     /// </summary>
     [HttpPost("tasks/{taskId:guid}/summarize")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> SummarizeTask(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -59,6 +63,7 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
     /// GET /api/v1/ai/projects/{projectId}/risk-forecast
     /// </summary>
     [HttpGet("projects/{projectId:guid}/risk-forecast")]
+    [Authorize(Policy = PermissionConstants.Project.ViewStatistic)]
     public async Task<IActionResult> ForecastProjectRisk(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -73,6 +78,7 @@ public sealed class AIAssistantController(IMediator mediator) : ApiController
     /// POST /api/v1/ai/projects/{projectId}/draft-task
     /// </summary>
     [HttpPost("projects/{projectId:guid}/draft-task")]
+    [Authorize(Policy = PermissionConstants.Task.Create)]
     public async Task<IActionResult> DraftProjectTask(
         Guid projectId,
         [FromBody] DraftProjectTaskApiRequest request,

@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.API.Controllers;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
@@ -217,11 +218,11 @@ public sealed class FollowUpDecisionsAndReportTests
         Assert.Equal(ErrorType.Forbidden, res.Error.Type);
 
         var getSessionsMethod = typeof(SessionManagementController).GetMethod(nameof(SessionManagementController.GetSessions))!;
-        var roleAttrs = getSessionsMethod.GetCustomAttributes(typeof(AuthorizeAttribute), true)
+        var policyAttrs = getSessionsMethod.GetCustomAttributes(typeof(AuthorizeAttribute), true)
             .OfType<AuthorizeAttribute>()
-            .Where(a => !string.IsNullOrWhiteSpace(a.Roles))
-            .Select(a => a.Roles!)
+            .Where(a => !string.IsNullOrWhiteSpace(a.Policy))
+            .Select(a => a.Policy!)
             .ToList();
-        Assert.Contains(roleAttrs, r => r.Contains("SUPER_ADMIN") && r.Contains("ADMINS"));
+        Assert.Contains(PermissionConstants.Auth.ViewActiveSession, policyAttrs);
     }
 }

@@ -329,10 +329,8 @@ public static class DepartmentManagerSyncHelper
     }
 
     /// <summary>
-    /// Xác định Quản lý thực tế của phòng ban theo thứ tự ưu tiên:
-    /// 1) Department.ManagerUserId
-    /// 2) Thành viên active có vai trò Head trong DepartmentMembers
-    /// 3) Nhân viên active thuộc phòng ban có chức vụ Manager / Trưởng phòng trong EmployeeProfiles
+    /// Xác định Trưởng phòng từ Department.ManagerUserId hoặc membership Head;
+    /// không suy ra quyền từ tên chức vụ.
     /// </summary>
     public static (Guid? ManagerUserId, string? ManagerName, string? ManagerEmail) ResolveEffectiveManagerFromLoaded(
         DepartmentEntity department,
@@ -359,20 +357,6 @@ public static class DepartmentManagerSyncHelper
             if (activeHead is not null && activeHead.UserId != Guid.Empty)
             {
                 resolvedUserId = activeHead.UserId;
-            }
-        }
-
-        if ((!resolvedUserId.HasValue || resolvedUserId.Value == Guid.Empty) && allEmployees is not null)
-        {
-            var managerByPosition = allEmployees.FirstOrDefault(emp =>
-                emp.IsActive &&
-                emp.UserId != Guid.Empty &&
-                emp.DepartmentId == department.Id &&
-                IsManagerPosition(emp.PositionCode, emp.PositionName));
-
-            if (managerByPosition is not null)
-            {
-                resolvedUserId = managerByPosition.UserId;
             }
         }
 
@@ -712,7 +696,12 @@ public static class DepartmentManagerSyncHelper
         CancellationToken cancellationToken,
         bool allowUpdatePermissionAsFullAccess = true)
     {
-        if (currentUser is null || currentUser.IsAdmin)
+        if (currentUser is null)
+        {
+            return new EmployeeManagementScope(false, new HashSet<Guid>());
+        }
+
+        if (currentUser.IsAdmin)
         {
             return new EmployeeManagementScope(true, new HashSet<Guid>());
         }
@@ -801,13 +790,6 @@ public static class DepartmentManagerSyncHelper
                 }
             }
 
-            if (actorEmployees.Any(emp =>
-                    emp.DepartmentId == dept.Id &&
-                    (IsManagerPosition(emp.PositionCode, emp.PositionName) ||
-                     IsDeputyManagerPosition(emp.PositionCode, emp.PositionName))))
-            {
-                managedDepartmentIds.Add(dept.Id);
-            }
         }
 
         return new EmployeeManagementScope(false, managedDepartmentIds);

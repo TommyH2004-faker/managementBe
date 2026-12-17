@@ -141,6 +141,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     // ============================================================
 
     [HttpGet("projects/{projectId:guid}/boards/{boardId:guid}/tasks")]
+    [Authorize(Policy = PermissionConstants.Project.ViewDetail)]
     public async Task<IActionResult> GetBoardTasks(
         Guid projectId,
         Guid boardId,
@@ -163,6 +164,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     // ============================================================
 
     [HttpGet("tasks/{taskId:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetTaskDetail(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -193,6 +195,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
         return HandleResult(result);
     }
     [HttpGet("getalltasks")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetAllTasks(
         [FromQuery] int page,
         [FromQuery] int pageSize,
@@ -250,6 +253,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     }
 
     [HttpGet("projects/{projectId:guid}/tasks/import/template")]
+    [Authorize(Policy = PermissionConstants.Task.Create)]
     public IActionResult DownloadTaskImportTemplate(Guid projectId)
     {
         var today = DateTime.UtcNow.Date;
@@ -270,6 +274,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     // ============================================================
 
     [HttpPost("tasks/{taskId:guid}/review/approve")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> ApproveReview(
         Guid taskId,
         [FromBody] ApproveReviewRequest? request = null,
@@ -281,6 +286,7 @@ public sealed class TaskController(IMediator mediator) : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/review/reject")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> RejectReview(
         Guid taskId,
         [FromBody] RejectReviewRequest request,

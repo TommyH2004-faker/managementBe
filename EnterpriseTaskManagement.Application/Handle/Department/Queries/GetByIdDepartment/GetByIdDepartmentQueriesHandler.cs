@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -16,33 +17,42 @@ public class GetByIdDepartmentQueriesHandler
     private readonly IDepartmentMemberRepository? _departmentMemberRepository;
     private readonly IEmployeeProfileRepository? _employeeProfileRepository;
     private readonly ICurrentUser? _currentUser;
+    private readonly IDepartmentAccessService? _departmentAccessService;
 
     public GetByIdDepartmentQueriesHandler(
         IDepartmentRepository departmentRepository,
         IUnitOfWork unitOfWork,
         IDepartmentMemberRepository? departmentMemberRepository = null,
         IEmployeeProfileRepository? employeeProfileRepository = null,
-        ICurrentUser? currentUser = null)
+        ICurrentUser? currentUser = null,
+        IDepartmentAccessService? departmentAccessService = null)
     {
         _departmentRepository = departmentRepository;
         _unitOfWork = unitOfWork;
         _departmentMemberRepository = departmentMemberRepository;
         _employeeProfileRepository = employeeProfileRepository;
         _currentUser = currentUser;
+        _departmentAccessService = departmentAccessService;
     }
 
     public async Task<Result<DepartmentResponse>> Handle(
         GetByIdDepartmentQueries request,
         CancellationToken cancellationToken)
     {
-        if (_currentUser is not null && !_currentUser.IsAdmin)
+        if (_currentUser is null ||
+            (!_currentUser.IsAdmin &&
+             (_departmentAccessService is null ||
+              !await _departmentAccessService.CanViewDepartmentAsync(
+                  request.departmentId,
+                  cancellationToken))))
         {
             return Result.Failure<DepartmentResponse>(
                 new Error(
                     "Department.Forbidden",
-                    "Tài khoản Nhân viên không có quyền xem chi tiết quản lý Phòng ban.",
+                    "Bạn chỉ được xem chi tiết phòng ban nơi mình đang là thành viên.",
                     ErrorType.Forbidden));
         }
+
         var department = await _departmentRepository.GetByIdAsync(
             request.departmentId,
             cancellationToken);

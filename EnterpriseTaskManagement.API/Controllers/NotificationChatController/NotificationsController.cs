@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkAllNotificationsReadCommand;
 using EnterpriseTaskManagement.Application.Features.NotificationChat.Command.MarkNotificationReadCommand;
@@ -33,6 +34,7 @@ public sealed record UpdateNotificationSettingsRequest(
     bool? PushNotificationEnabled = null);
 
 [Authorize]
+[Authorize(Policy = PermissionConstants.User.ViewDetail)]
 [Route("api/notifications")]
 public sealed class NotificationsController : ApiController
 {
@@ -114,6 +116,7 @@ public sealed class NotificationsController : ApiController
     }
     
     [HttpGet("system")]
+    [Authorize(Policy = PermissionConstants.AuditLog.View)]
     public async Task<IActionResult> GetSystemNotifications(
         [FromQuery] string? kind = "general",
         [FromQuery] int page = 1,

@@ -42,7 +42,16 @@ public sealed class GetAllDepartmentQueriesHandler
     {
         HashSet<Guid>? allowedDepartmentIds = null;
 
-        if (_currentUser is not null && !_currentUser.IsAdmin)
+        if (_currentUser is null)
+        {
+            return Result.Failure<PagedList<DepartmentResponse>>(
+                new Error(
+                    "Department.Forbidden",
+                    "Không thể xác định tài khoản hiện tại để áp dụng phạm vi phòng ban.",
+                    ErrorType.Forbidden));
+        }
+
+        if (!_currentUser.IsAdmin)
         {
             if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
             {
@@ -220,20 +229,10 @@ public sealed class GetAllDepartmentQueriesHandler
             if (_departmentMemberRepository is not null)
             {
                 var member = await _departmentMemberRepository.GetMemberAsync(dept.Id, actorUserId, cancellationToken);
-                if (member is { IsActive: true } &&
-                    (member.Role == DepartmentMemberRole.Head || member.Role == DepartmentMemberRole.DeputyHead))
+                if (member is { IsActive: true })
                 {
                     managedIds.Add(dept.Id);
-                    continue;
                 }
-            }
-
-            if (actorEmployees.Any(emp =>
-                    emp.DepartmentId == dept.Id &&
-                    (DepartmentManagerSyncHelper.IsEligibleProjectManagerPosition(emp.PositionCode, emp.PositionName) ||
-                     DepartmentManagerSyncHelper.IsDeputyManagerPosition(emp.PositionCode, emp.PositionName))))
-            {
-                managedIds.Add(dept.Id);
             }
         }
 

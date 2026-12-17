@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Security;
 using EnterpriseTaskManagement.Application.Handle.Department;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -24,7 +25,8 @@ public sealed class UpdateEmployeeCommandHandler
     private readonly IDepartmentMemberRepository _departmentMemberRepository;
     private readonly IPositionRepository _positionRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly ICurrentUser? _currentUser;
+    private readonly ICurrentUser _currentUser;
+    private readonly IUserSessionRepository _userSessionRepository;
 
     public UpdateEmployeeCommandHandler(
         IEmployeeProfileRepository employeeRepository,
@@ -34,7 +36,8 @@ public sealed class UpdateEmployeeCommandHandler
         IPositionRepository positionRepository,
         IAuditTrail audit,
         IUnitOfWork unitOfWork,
-        ICurrentUser? currentUser = null)
+        ICurrentUser currentUser,
+        IUserSessionRepository userSessionRepository)
     {
         _employeeRepository = employeeRepository;
         _userRepository = userRepository;
@@ -44,6 +47,7 @@ public sealed class UpdateEmployeeCommandHandler
         _unitOfWork = unitOfWork;
         _audit = audit;
         _currentUser = currentUser;
+        _userSessionRepository = userSessionRepository;
     }
 
     public async Task<Result> Handle(
@@ -56,6 +60,27 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (employee is null)
             return Result.Failure(EmployeeErrors.NotFound);
+
+        if (_currentUser.UserId is not Guid actorUserId || actorUserId == Guid.Empty)
+            return Result.Failure(CommonErrors.Forbidden);
+
+        var actor = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+            actorUserId,
+            cancellationToken);
+        var user = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+            employee.UserId,
+            cancellationToken);
+        if (actor is null ||
+            actor.Status != UserStatus.Active ||
+            user is null)
+        {
+            return Result.Failure(CommonErrors.Forbidden);
+        }
+
+        var targetIsSuperAdmin = UserAccessRules.IsSuperAdmin(user);
+        var actorIsSuperAdmin = UserAccessRules.IsSuperAdmin(actor);
+        if (targetIsSuperAdmin && !actorIsSuperAdmin)
+            return Result.Failure(CommonErrors.Forbidden);
 
         var scope = await DepartmentManagerSyncHelper.ResolveEmployeeManagementScopeAsync(
             _currentUser,
@@ -96,6 +121,41 @@ public sealed class UpdateEmployeeCommandHandler
             return Result.Failure(emailResult.Error);
 
         email = emailResult.Value!.Value;
+
+        var emailChanged = !string.Equals(
+            user.Email.Value,
+            email,
+            StringComparison.OrdinalIgnoreCase);
+        if (emailChanged &&
+            !await _userRepository.HasVerifiedEmailAsync(
+                user.Id,
+                email,
+                cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "User.EmailNotVerified",
+                "Không thể đổi địa chỉ email sang địa chỉ chưa được xác minh.",
+                ErrorType.Forbidden));
+        }
+
+        var requestedUserStatus = request.IsActive.HasValue
+            ? request.IsActive.Value
+                ? UserStatus.Active
+                : UserStatus.Inactive
+            : user.Status;
+        var statusChanged = user.Status != requestedUserStatus;
+        if (targetIsSuperAdmin &&
+            user.Status == UserStatus.Active &&
+            requestedUserStatus != UserStatus.Active &&
+            await _userRepository.CountActiveSuperAdminsAsync(
+                user.Id,
+                cancellationToken) == 0)
+        {
+            return Result.Failure(new Error(
+                "User.LastSuperAdmin",
+                "Không thể khóa hoặc vô hiệu hóa SUPER_ADMIN cuối cùng.",
+                ErrorType.Forbidden));
+        }
 
         if (await _employeeRepository.ExistsByEmployeeCodeAsync(
                 employeeCode,
@@ -162,12 +222,6 @@ public sealed class UpdateEmployeeCommandHandler
             }
         }
 
-        var user = await _userRepository.GetByIdAsync(
-            employee.UserId,
-            cancellationToken);
-
-        if (user is null)
-            return Result.Failure(CommonErrors.NotFound);
         var oldValues = new
         {
             employee.EmployeeCode, employee.FullName, employee.Email,
@@ -327,12 +381,29 @@ public sealed class UpdateEmployeeCommandHandler
 
         if (userUpdateResult.IsFailure)
             return userUpdateResult;
+
+        if (emailChanged)
+        {
+            user.IsEmailVerified = true;
+            user.EmailVerifiedAt = DateTime.UtcNow;
+        }
+
         await _audit.RecordAsync(
         AuditModule.HRM, AuditEntityType.Employee, employee.Id, AuditAction.Update,
         $"Cập nhật nhân viên '{fullName}' (mã: {employeeCode}).",
         oldValues,
         new { EmployeeCode = employeeCode, FullName = fullName, Email = email, request.DepartmentId, request.PositionId, request.JoinedDate, request.IsActive },
         cancellationToken: cancellationToken);
+
+        if (emailChanged || statusChanged)
+        {
+            await UserAccessRules.RevokeSessionsAsync(
+                _userSessionRepository,
+                user.Id,
+                "Account security attributes changed",
+                cancellationToken);
+        }
+
         await _userRepository.UpdateAsync(user, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

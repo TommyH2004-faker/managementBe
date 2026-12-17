@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Command.CreateAttachment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Command.DeleteAttachment;
 using EnterpriseTaskManagement.Application.Handle.Tasks.AttachmentTask.Queries.GetAllAttachments;
@@ -27,6 +28,7 @@ public sealed class TaskAttachmentController : ApiController
     }
 
     [HttpGet("tasks/{taskId:guid}/attachments")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetByTask(
         Guid taskId,
         CancellationToken cancellationToken)
@@ -39,6 +41,7 @@ public sealed class TaskAttachmentController : ApiController
     }
 
     [HttpGet("tasks/{taskId:guid}/attachments/{attachmentId:guid}/content")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetContent(
         Guid taskId,
         Guid attachmentId,
@@ -79,6 +82,7 @@ public sealed class TaskAttachmentController : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/attachments")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     [RequestSizeLimit(25 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
         Guid taskId,
@@ -117,6 +121,7 @@ public sealed class TaskAttachmentController : ApiController
     }
 
     [HttpDelete("attachments/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)
@@ -128,6 +133,7 @@ public sealed class TaskAttachmentController : ApiController
         return HandleResult(result);
     }
     [HttpGet("attachments")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetAll(
         [FromQuery] GetAllAttachmentsQuery query,
         CancellationToken cancellationToken)

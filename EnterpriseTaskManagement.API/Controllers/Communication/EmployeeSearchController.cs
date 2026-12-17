@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ public sealed class EmployeeSearchController : ApiController
     public EmployeeSearchController(IMediator mediator) => _mediator = mediator;
 
     [HttpGet]
+    [Authorize(Policy = PermissionConstants.Employee.View)]
     public async Task<IActionResult> Search(
         [FromQuery] string? search,
         [FromQuery] Guid? departmentId,

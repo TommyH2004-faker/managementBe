@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Services;
@@ -18,6 +19,7 @@ using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 
+[AuthorizePermission(PermissionConstants.Task.Update)]
 public sealed record RejectTaskReviewCommand(Guid TaskId, string Reason, uint? Version = null) : IRequest<Result>;
 
 public sealed class RejectTaskReviewCommandHandler : IRequestHandler<RejectTaskReviewCommand, Result>

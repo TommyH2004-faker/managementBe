@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
 using EnterpriseTaskManagement.Application.Features.Auth.CheckAvailability;
 using EnterpriseTaskManagement.Application.Features.Auth.ForgotPassword;
@@ -399,6 +400,7 @@ public sealed class AuthController : ApiController
     /// </summary>
     [HttpPost("logout-all-devices")]
     [Authorize]
+    [Authorize(Policy = PermissionConstants.Auth.RevokeSession)]
     [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> LogoutAllDevices(
         [FromBody] LogoutAllDevicesRequest? request,
@@ -567,6 +569,7 @@ public sealed class AuthController : ApiController
     }
 
     [HttpPost("change-password")]
+    [Authorize(Policy = PermissionConstants.Auth.ChangePassword)]
     [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> ChangePassword(
         [FromBody] ChangePasswordCommand command,

@@ -49,7 +49,7 @@ public sealed class Role : AggregateRoot
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "SUPER_ADMIN",
-            "ADMINS",
+            "ORG_ADMIN",
             "EMPLOYEE"
         };
 

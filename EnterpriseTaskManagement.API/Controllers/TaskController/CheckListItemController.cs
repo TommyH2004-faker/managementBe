@@ -1,4 +1,5 @@
 
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Command.ChangeCheckListItemOrder;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Command.CompleteCheckListItem;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.CheckListItem.Command.CreateCheckListItem;
@@ -30,6 +31,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpGet("checklists/{checklistId:guid}/items")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetByChecklist(
         Guid checklistId,
         CancellationToken cancellationToken)
@@ -46,6 +48,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpGet("checklist-items/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetById(
         Guid id,
         CancellationToken cancellationToken)
@@ -62,6 +65,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpPost("checklists/{checklistId:guid}/items")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Create(
         Guid checklistId,
         [FromBody] CreateChecklistItemRequest request,
@@ -82,6 +86,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpPut("checklist-items/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Update(
         Guid id,
         [FromBody] UpdateChecklistItemRequest request,
@@ -101,6 +106,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpDelete("checklist-items/{id:guid}")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken)
@@ -117,6 +123,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpPut("checklist-items/{id:guid}/complete")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Complete(
         Guid id,
         CancellationToken cancellationToken)
@@ -133,6 +140,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpPut("checklist-items/{id:guid}/reopen")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Reopen(
         Guid id,
         CancellationToken cancellationToken)
@@ -149,6 +157,7 @@ public sealed class ChecklistItemController : ApiController
     // =========================================================
 
     [HttpPut("checklist-items/{id:guid}/order")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> ChangeOrder(
         Guid id,
         [FromBody] ChangeChecklistItemOrderRequest request,

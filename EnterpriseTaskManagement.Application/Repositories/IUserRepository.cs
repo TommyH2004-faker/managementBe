@@ -35,6 +35,15 @@ public interface IUserRepository
         Guid? excludeUserId = null,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasVerifiedEmailAsync(
+        Guid userId,
+        string email,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountActiveSuperAdminsAsync(
+        Guid? excludeUserId = null,
+        CancellationToken cancellationToken = default);
+
     Task<bool> ExistsByPhoneNumberAsync(
         string phoneNumber,
         Guid? excludeUserId = null,

@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Features.Dashboard.Queries.GetDashboardSummary;
 using EnterpriseTaskManagement.Application.Features.Dashboard.Queries.GetDashboardWeeklyTrend;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,7 @@ public sealed class DashboardController : ApiController
     }
 
     [HttpGet("summary")]
+    [Authorize(Policy = PermissionConstants.Project.View)]
     public async Task<IActionResult> GetSummary(
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
@@ -31,6 +33,7 @@ public sealed class DashboardController : ApiController
     }
 
     [HttpGet("weekly-trend")]
+    [Authorize(Policy = PermissionConstants.Project.View)]
     public async Task<IActionResult> GetWeeklyTrend(
         [FromQuery] int? numberOfWeeks,
         [FromQuery] DateTime? fromDate,

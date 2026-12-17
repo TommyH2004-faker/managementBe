@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.Watcher.ToggleTaskWatcher;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.Watcher.GetTaskWatchers;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ public sealed record ToggleWatcherRequest(Guid? TargetUserId = null);
 public sealed class TaskWatchersController(IMediator mediator) : ApiController
 {
     [HttpPost("tasks/{taskId:guid}/watchers/toggle")]
+    [Authorize(Policy = PermissionConstants.Task.Update)]
     public async Task<IActionResult> Toggle(
         Guid taskId,
         [FromBody] ToggleWatcherRequest? request,
@@ -25,6 +27,7 @@ public sealed class TaskWatchersController(IMediator mediator) : ApiController
     }
 
     [HttpGet("tasks/{taskId:guid}/watchers")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetByTaskId(
         Guid taskId,
         CancellationToken cancellationToken)

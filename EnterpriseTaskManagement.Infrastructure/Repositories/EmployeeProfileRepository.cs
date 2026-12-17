@@ -168,7 +168,9 @@ public sealed class EmployeeProfileRepository : IEmployeeProfileRepository
         var items = await _context.Users
             .AsNoTracking()
             .Where(u => !_context.EmployeeProfiles.Any(ep => ep.UserId == u.Id)
-                     && !u.UserRoles.Any(ur => ur.Role.Code.Value == "ADMIN" || ur.Role.Code.Value == "SUPER_ADMIN"))
+                     && !u.UserRoles.Any(ur =>
+                         ur.Role.Code.Value == "ORG_ADMIN" ||
+                         ur.Role.Code.Value == "SUPER_ADMIN"))
             .OrderByDescending(u => u.CreatedAt)
             .Select(u => new PendingAccountResponseDto(
                 u.Id,

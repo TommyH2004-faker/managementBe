@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Handle.Tasks.ActivityTask.Queries.GetTaskActivities;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,6 +20,7 @@ public sealed class TaskActivityController : ApiController
     }
 
     [HttpGet("tasks/{taskId:guid}/activities")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetTaskActivities(
         Guid taskId,
         CancellationToken cancellationToken)

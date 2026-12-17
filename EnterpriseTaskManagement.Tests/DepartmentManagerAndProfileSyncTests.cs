@@ -149,7 +149,15 @@ public sealed class DepartmentManagerAndProfileSyncTests
             "old.manager@company.vn",
             dept.Id,
             pos.Id).Value!;
+        var verifiedNewEmail = EmailVerification.Create(
+            user.Id,
+            "new.manager@gmail.com",
+            "manager_it",
+            "verification-code",
+            DateTime.UtcNow.AddMinutes(5)).Value!;
+        verifiedNewEmail.Verify();
         db.EmployeeProfiles.Add(emp);
+        db.EmailVerifications.Add(verifiedNewEmail);
         await db.SaveChangesAsync();
 
         currentUser.SetupGet(x => x.UserId).Returns(user.Id);
@@ -162,7 +170,8 @@ public sealed class DepartmentManagerAndProfileSyncTests
             userRepo,
             empRepo,
             uow,
-            currentUser.Object);
+            currentUser.Object,
+            new Mock<IUserSessionRepository>().Object);
 
         // 1) Chỉ sửa duy nhất 1 trường (Số điện thoại) -> thành công, giữ nguyên tên, email, username, phòng ban, chức vụ
         var phoneOnlyRes = await handler.Handle(
@@ -207,5 +216,79 @@ public sealed class DepartmentManagerAndProfileSyncTests
             CancellationToken.None);
         Assert.True(badPhoneRes.IsFailure);
         Assert.Equal("Profile.Phone.InvalidFormat", badPhoneRes.Error.Code);
+    }
+
+    [Fact]
+    public async Task DepartmentContextualPermissions_UseMembershipRoleAndRequireEmployeeProfiles()
+    {
+        var currentUser = new Mock<ICurrentUser>();
+        await using var db = CreateDb(currentUser.Object);
+
+        var department = Department.Create("ENG", "Kỹ thuật", "", true).Value!;
+        var managerPosition = Position.Create("DEPARTMENT_MANAGER", "Trưởng phòng", "").Value!;
+        var staffPosition = Position.Create("STAFF", "Nhân viên", "").Value!;
+        var titleOnlyUser = User.Register(
+            Username.Create("title_only_manager").Value!,
+            Email.Create("title.only@example.invalid").Value!,
+            PasswordCredential.Create("test-hash", "PBKDF2-SHA256"),
+            "Title",
+            "Only",
+            Gender.Other).Value!;
+        var deputyUser = User.Register(
+            Username.Create("department_deputy").Value!,
+            Email.Create("deputy@example.invalid").Value!,
+            PasswordCredential.Create("test-hash", "PBKDF2-SHA256"),
+            "Department",
+            "Deputy",
+            Gender.Other).Value!;
+        titleOnlyUser.ActivateAsAdminCreatedAccount();
+        deputyUser.ActivateAsAdminCreatedAccount();
+
+        db.Departments.Add(department);
+        db.Positions.AddRange(managerPosition, staffPosition);
+        db.Users.AddRange(titleOnlyUser, deputyUser);
+        db.EmployeeProfiles.AddRange(
+            EmployeeProfile.Create(
+                titleOnlyUser.Id,
+                "EMP-TITLE",
+                "Title Only",
+                "title.only@example.invalid",
+                department.Id,
+                managerPosition.Id).Value!,
+            EmployeeProfile.Create(
+                deputyUser.Id,
+                "EMP-DEPUTY",
+                "Department Deputy",
+                "deputy@example.invalid",
+                department.Id,
+                staffPosition.Id).Value!);
+        db.DepartmentMembers.AddRange(
+            DepartmentMember.Create(
+                department.Id,
+                titleOnlyUser.Id,
+                DepartmentMemberRole.Member).Value!,
+            DepartmentMember.Create(
+                department.Id,
+                deputyUser.Id,
+                DepartmentMemberRole.DeputyHead).Value!);
+        await db.SaveChangesAsync();
+
+        var checker = new PermissionChecker(
+            new Mock<IUserRepository>().Object,
+            db);
+
+        var titleOnlyPermissions = await checker.GetContextualPermissionsAsync(titleOnlyUser.Id);
+        Assert.DoesNotContain("EMPLOYEE.CREATE", titleOnlyPermissions);
+        Assert.DoesNotContain("EMPLOYEE.UPDATE", titleOnlyPermissions);
+        Assert.DoesNotContain("DEPARTMENT_MEMBER.ADD", titleOnlyPermissions);
+
+        var deputyPermissions = await checker.GetContextualPermissionsAsync(deputyUser.Id);
+        Assert.Contains("EMPLOYEE.CREATE", deputyPermissions);
+        Assert.Contains("EMPLOYEE.UPDATE", deputyPermissions);
+        Assert.Contains("DEPARTMENT_MEMBER.ADD", deputyPermissions);
+
+        Assert.Equal(2, await db.EmployeeProfiles.CountAsync());
+        Assert.Equal(1, await db.EmployeeProfiles.CountAsync(profile => profile.UserId == titleOnlyUser.Id));
+        Assert.Equal(1, await db.EmployeeProfiles.CountAsync(profile => profile.UserId == deputyUser.Id));
     }
 }

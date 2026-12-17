@@ -36,14 +36,20 @@ public sealed class DepartmentAccessService : IDepartmentAccessService
             return false;
         }
 
-        // 2. Kiểm tra xem người dùng có phải là Trưởng phòng hoặc Phó phòng của phòng ban này không
-        return await _db.DepartmentMembers
+        return await _db.Departments
             .AsNoTracking()
             .AnyAsync(
-                dm => dm.DepartmentId == departmentId &&
-                      dm.UserId == userId.Value &&
-                      dm.IsActive &&
-                      (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead),
+                department =>
+                    department.Id == departmentId &&
+                    department.IsActive &&
+                    !department.IsDeleted &&
+                    (department.ManagerUserId == userId.Value ||
+                     _db.DepartmentMembers.Any(member =>
+                         member.DepartmentId == department.Id &&
+                         member.UserId == userId.Value &&
+                         member.IsActive &&
+                         (member.Role == DepartmentMemberRole.Head ||
+                          member.Role == DepartmentMemberRole.DeputyHead))),
                 cancellationToken);
     }
 
@@ -62,13 +68,18 @@ public sealed class DepartmentAccessService : IDepartmentAccessService
             return false;
         }
 
-        // Là thành viên của phòng ban này
-        return await _db.DepartmentMembers
+        return await _db.Departments
             .AsNoTracking()
             .AnyAsync(
-                dm => dm.DepartmentId == departmentId &&
-                      dm.UserId == userId.Value &&
-                      dm.IsActive,
+                department =>
+                    department.Id == departmentId &&
+                    department.IsActive &&
+                    !department.IsDeleted &&
+                    (department.ManagerUserId == userId.Value ||
+                     _db.DepartmentMembers.Any(member =>
+                         member.DepartmentId == department.Id &&
+                         member.UserId == userId.Value &&
+                         member.IsActive)),
                 cancellationToken);
     }
 
@@ -85,12 +96,13 @@ public sealed class DepartmentAccessService : IDepartmentAccessService
             return query.Where(_ => false);
         }
 
-        // Nhân viên chỉ nhìn thấy các phòng ban mà mình là thành viên đang hoạt động
+        // Keep manager-only records and department memberships in the same scope.
         return query.Where(d =>
-            _db.DepartmentMembers.Any(dm =>
-                dm.DepartmentId == d.Id &&
-                dm.UserId == userId.Value &&
-                dm.IsActive));
+            d.ManagerUserId == userId.Value ||
+            _db.DepartmentMembers.Any(member =>
+                member.DepartmentId == d.Id &&
+                member.UserId == userId.Value &&
+                member.IsActive));
     }
 }
 

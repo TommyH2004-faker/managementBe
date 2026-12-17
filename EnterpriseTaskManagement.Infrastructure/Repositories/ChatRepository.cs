@@ -418,14 +418,12 @@ public sealed class ChatRepository : IChatRepository
     {
         var query = from user in _db.Users.AsNoTracking()
                     join employeeProfile in _db.EmployeeProfiles.AsNoTracking()
-                        on user.Id equals employeeProfile.UserId into employeeProfiles
-                    from employeeProfile in employeeProfiles.DefaultIfEmpty()
+                        on user.Id equals employeeProfile.UserId
                     where user.Status == UserStatus.Active
                         && user.Id != currentUserId
-                        && (employeeProfile == null || employeeProfile.IsActive)
+                        && employeeProfile.IsActive
                         && (!departmentId.HasValue
-                            || (employeeProfile != null
-                                && employeeProfile.DepartmentId == departmentId.Value))
+                            || employeeProfile.DepartmentId == departmentId.Value)
                     select new { user, employeeProfile };
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -434,31 +432,17 @@ public sealed class ChatRepository : IChatRepository
 
             query = query.Where(x =>
                 (x.user.FirstName + " " + x.user.LastName).ToLower().Contains(value)
-                || x.user.Username.Value.ToLower().Contains(value)
-                || (x.employeeProfile != null
-                    && (x.employeeProfile.FullName.ToLower().Contains(value)
-                        || x.employeeProfile.EmployeeCode.ToLower().Contains(value))));
+                || x.employeeProfile.FullName.ToLower().Contains(value)
+                || x.employeeProfile.EmployeeCode.ToLower().Contains(value));
         }
 
         return await query
-            .OrderBy(x => x.employeeProfile == null
-                ? x.user.FirstName + " " + x.user.LastName
-                : x.employeeProfile.FullName)
+            .OrderBy(x => x.employeeProfile.FullName)
             .Take(100)
             .Select(x => new EmployeeSearchItem(
                 x.user.Id,
-                x.employeeProfile == null
-                    ? x.user.FirstName + " " + x.user.LastName
-                    : x.employeeProfile.FullName,
-                x.user.Username.Value,
-                x.user.AvatarUrl,
-                x.employeeProfile == null ? null : x.employeeProfile.DepartmentId,
-                x.employeeProfile == null
-                    ? null
-                    : _db.Departments
-                        .Where(department => department.Id == x.employeeProfile.DepartmentId)
-                        .Select(department => department.Name)
-                        .FirstOrDefault()))
+                x.employeeProfile.FullName,
+                x.user.AvatarUrl))
             .ToListAsync(cancellationToken);
     }
 

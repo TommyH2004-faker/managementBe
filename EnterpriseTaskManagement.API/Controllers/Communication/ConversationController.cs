@@ -1,4 +1,5 @@
 ﻿using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Chat.Commands.UploadAttachment;
 using EnterpriseTaskManagement.Application.Features.Chat.Queries.DownloadAttachmentQuery;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.HideConversation;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EnterpriseTaskManagement.API.Controllers.Communication;
 
 [Authorize]
+[Authorize(Policy = PermissionConstants.Chat.View)]
 [Route("api/v1/conversations")]
 public sealed class ConversationController : ApiController
 {
@@ -47,6 +49,7 @@ public sealed class ConversationController : ApiController
         => Dispatch(new CreateDirectCommand(request.TargetUserId), cancellationToken);
 
     [HttpPost("group")]
+    [Authorize(Policy = PermissionConstants.Chat.CreateGroup)]
     public Task<IActionResult> Group([FromBody] CreateGroupRequest request, CancellationToken cancellationToken)
         => Dispatch(new CreateGroupCommand(request), cancellationToken);
 

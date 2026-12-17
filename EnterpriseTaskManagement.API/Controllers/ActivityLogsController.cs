@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.API.Controllers;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogFilters;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogStats;
 using EnterpriseTaskManagement.Application.Features.ActivityLogs.Queries.GetActivityLogUnreadCount;
@@ -11,6 +12,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/activity-logs")]
 [Authorize]
+[Authorize(Policy = PermissionConstants.AuditLog.View)]
 public sealed class ActivityLogsController : ApiController
 {
     private readonly IMediator _mediator;

@@ -15,9 +15,7 @@ public sealed class TaskAssignmentGuard : ITaskAssignmentGuard
     private static readonly HashSet<string> AdminRoleCodes = new(StringComparer.OrdinalIgnoreCase)
     {
         "SUPER_ADMIN",
-        "ADMINS",
-        "ADMIN",
-        "ADMINISTRATOR"
+        "ORG_ADMIN"
     };
 
     private readonly ApplicationDbContext _db;

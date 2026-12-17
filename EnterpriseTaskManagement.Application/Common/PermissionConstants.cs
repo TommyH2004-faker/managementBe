@@ -11,6 +11,7 @@ public static class PermissionConstants
         public const string UnlockAccount = "AUTH.UNLOCK_ACCOUNT";
         public const string ViewActiveSession = "AUTH.VIEW_ACTIVE_SESSION";
         public const string ViewLoginHistory = "AUTH.VIEW_LOGIN_HISTORY";
+        public const string RevokeAllSessions = "AUTH.REVOKE_ALL_SESSIONS";
     }
 
     public static class User

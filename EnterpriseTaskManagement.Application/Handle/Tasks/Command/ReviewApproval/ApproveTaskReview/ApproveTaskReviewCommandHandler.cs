@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
@@ -16,6 +17,7 @@ using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.
 
 namespace EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.ApproveTaskReview;
 
+[AuthorizePermission(PermissionConstants.Task.Update)]
 public sealed record ApproveTaskReviewCommand(Guid TaskId, uint? Version = null) : IRequest<Result>;
 
 public sealed class ApproveTaskReviewCommandHandler : IRequestHandler<ApproveTaskReviewCommand, Result>

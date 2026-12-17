@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Features.Chat;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.AddReaction;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Command.RemoveReacttion;
 using EnterpriseTaskManagement.Application.Features.ConversationChat.Queries.GetMessageQuery;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace EnterpriseTaskManagement.API.Controllers.Communication;
 
 [Authorize]
+[Authorize(Policy = PermissionConstants.Chat.View)]
 [Route("api/v1/messages")]
 public sealed class MessageReactionController : ApiController
 {

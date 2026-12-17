@@ -22,7 +22,6 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpGet]
-    [Authorize(Roles = "SUPER_ADMIN,ADMINS,ADMIN,ADMINISTRATOR")]
     [Authorize(Policy = PermissionConstants.Auth.ViewActiveSession)]
     public async Task<IActionResult> GetSessions(
         [FromQuery] GetSessionManagementQuery query,
@@ -33,6 +32,7 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpPost("{sessionId:guid}/revoke")]
+    [Authorize(Policy = PermissionConstants.Auth.RevokeSession)]
     public async Task<IActionResult> RevokeSession(
         Guid sessionId,
         CancellationToken cancellationToken)
@@ -45,6 +45,7 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpPost("{userId:guid}/revoke-all")]
+    [Authorize(Policy = PermissionConstants.Auth.RevokeSession)]
     public async Task<IActionResult> RevokeAllUserSessions(
         Guid userId,
         CancellationToken cancellationToken)
@@ -57,7 +58,7 @@ public sealed class SessionManagementController : ApiController
     }
 
     [HttpPost("revoke-all")]
-    [Authorize(Roles = "SUPER_ADMIN,ADMINS,ADMIN,ADMINISTRATOR")]
+    [Authorize(Policy = PermissionConstants.Auth.RevokeAllSessions)]
     public async Task<IActionResult> RevokeAllSessions(
         [FromServices] ISender sender,
         CancellationToken cancellationToken)

@@ -251,6 +251,44 @@ public class UserRepository : IUserRepository
                         || u.Id != excludeUserId.Value),
                 cancellationToken);
     }
+
+        public Task<bool> HasVerifiedEmailAsync(
+            Guid userId,
+            string email,
+            CancellationToken cancellationToken = default)
+        {
+            var normalizedEmail = email.Trim().ToLowerInvariant();
+
+            return _context.EmailVerifications
+                .AsNoTracking()
+                .AnyAsync(
+                    verification =>
+                        verification.UserId == userId &&
+                        verification.IsVerified &&
+                        verification.Email.ToLower() == normalizedEmail,
+                    cancellationToken);
+        }
+
+        public Task<int> CountActiveSuperAdminsAsync(
+            Guid? excludeUserId = null,
+            CancellationToken cancellationToken = default)
+        {
+            var query = _context.Users
+                .AsNoTracking()
+                .Where(user =>
+                    !user.IsDeleted &&
+                    user.Status == EnterpriseTaskManagement.Domain.Enums.IdentityEnum.UserStatus.Active &&
+                    user.UserRoles.Any(userRole =>
+                        userRole.Role.Code.Value == "SUPER_ADMIN"));
+
+            if (excludeUserId.HasValue)
+            {
+                query = query.Where(user => user.Id != excludeUserId.Value);
+            }
+
+            return query.CountAsync(cancellationToken);
+        }
+
         public Task<bool> ExistsByPhoneNumberAsync(
         string phoneNumber,
         Guid? excludeUserId = null,

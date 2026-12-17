@@ -4,6 +4,7 @@ using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.Calendar.GetCale
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.Calendar.GetCalendarTasks;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.Calendar.GetCalendarWorkload;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Queries.Calendar.GetUnscheduledTasks;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -22,6 +23,7 @@ public sealed record RemindCalendarTaskRequest(
 public sealed class CalendarController(IMediator mediator) : ApiController
 {
     [HttpGet("tasks")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetCalendarTasks(
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,
@@ -52,6 +54,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
     }
 
     [HttpGet("unscheduled")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetUnscheduledTasks(
         [FromQuery] string? scope = null,
         [FromQuery] Guid? projectId = null,
@@ -78,6 +81,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
     }
 
     [HttpGet("summary")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetCalendarSummary(
         [FromQuery] string? scope = null,
         [FromQuery] Guid? projectId = null,
@@ -98,6 +102,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
     }
 
     [HttpGet("workload")]
+    [Authorize(Policy = PermissionConstants.Project.ViewStatistic)]
     public async Task<IActionResult> GetCalendarWorkload(
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,
@@ -118,6 +123,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
     }
 
     [HttpGet("ai-summary")]
+    [Authorize(Policy = PermissionConstants.Task.View)]
     public async Task<IActionResult> GetCalendarAiSummary(
         [FromQuery] DateTime startDate,
         [FromQuery] DateTime endDate,
@@ -142,6 +148,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
     }
 
     [HttpPost("tasks/{taskId:guid}/remind")]
+    [Authorize(Policy = PermissionConstants.Task.Assign)]
     public async Task<IActionResult> RemindCalendarTask(
         [FromRoute] Guid taskId,
         [FromBody] RemindCalendarTaskRequest? request,

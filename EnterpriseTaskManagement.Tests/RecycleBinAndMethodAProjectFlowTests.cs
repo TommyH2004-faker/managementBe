@@ -98,7 +98,6 @@ public sealed class RecycleBinAndMethodAProjectFlowTests
         // 1. Trưởng phòng đăng nhập nhận đủ PROJECT.CREATE & PROJECT.RESTORE; nhân viên thường chưa làm PM không có PROJECT.CREATE
         var permChecker = new PermissionChecker(
             new Mock<Application.Repositories.IUserRepository>().Object,
-            new MemoryCache(new MemoryCacheOptions()),
             db);
 
         var headPerms = await permChecker.GetContextualPermissionsAsync(headUser.Id);

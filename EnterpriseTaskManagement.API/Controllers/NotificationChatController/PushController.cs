@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,7 @@ public sealed record PushUnsubscribeRequest(
     bool PreserveSetting = false);
 
 [Authorize]
+[Authorize(Policy = PermissionConstants.User.ViewDetail)]
 [Route("api/push")]
 public sealed class PushController : ApiController
 {
