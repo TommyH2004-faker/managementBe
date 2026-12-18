@@ -62,8 +62,8 @@ public sealed class GetAllDepartmentQueriesHandler
                         ErrorType.Forbidden));
             }
 
-            var hasFullDirectoryRoleAccess = await HasExplicitDirectoryPermissionAsync(actorUserId, cancellationToken);
-            if (!hasFullDirectoryRoleAccess)
+            var hasFullDirectoryAccess = await HasFullDepartmentDirectoryAccessAsync(actorUserId, cancellationToken);
+            if (!hasFullDirectoryAccess)
             {
                 allowedDepartmentIds = await ResolveManagedDepartmentIdsAsync(actorUserId, cancellationToken);
                 if (allowedDepartmentIds.Count == 0)
@@ -239,31 +239,63 @@ public sealed class GetAllDepartmentQueriesHandler
         return managedIds;
     }
 
-    private async Task<bool> HasExplicitDirectoryPermissionAsync(
+    private async Task<bool> HasFullDepartmentDirectoryAccessAsync(
         Guid actorUserId,
         CancellationToken cancellationToken)
     {
-        if (_userRepository is null)
-            return false;
+        if (_userRepository is not null)
+        {
+            var actorUser = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
+                actorUserId,
+                cancellationToken);
 
-        var actorUser = await _userRepository.GetByIdWithRolesAndPermissionsAsync(
-            actorUserId,
-            cancellationToken);
+            if (actorUser is not null)
+            {
+                var hasHrRole = actorUser.UserRoles.Any(ur =>
+                    ur.Role is not null &&
+                    string.Equals(ur.Role.Code.Value, "HR", StringComparison.OrdinalIgnoreCase));
 
-        if (actorUser is null)
-            return false;
+                if (hasHrRole)
+                    return true;
 
-        return actorUser.UserRoles
-            .Where(ur => ur.Role is not null)
-            .SelectMany(ur => ur.Role!.RolePermissions)
-            .Where(rp => rp.Permission is not null)
-            .Select(rp => rp.Permission!.Code.Value)
-            .Any(code =>
-                string.Equals(code, PermissionConstants.Employee.Create, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(code, PermissionConstants.Employee.Update, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(code, PermissionConstants.Department.Create, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(code, PermissionConstants.Department.Update, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(code, PermissionConstants.Department.Delete, StringComparison.OrdinalIgnoreCase));
+                var hasDirectoryPerm = actorUser.UserRoles
+                    .Where(ur => ur.Role is not null)
+                    .SelectMany(ur => ur.Role!.RolePermissions)
+                    .Where(rp => rp.Permission is not null)
+                    .Select(rp => rp.Permission!.Code.Value)
+                    .Any(code =>
+                        string.Equals(code, PermissionConstants.Employee.Create, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(code, PermissionConstants.Employee.Update, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(code, PermissionConstants.Department.Create, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(code, PermissionConstants.Department.Update, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(code, PermissionConstants.Department.Delete, StringComparison.OrdinalIgnoreCase));
+
+                if (hasDirectoryPerm)
+                    return true;
+            }
+        }
+
+        if (_employeeProfileRepository is not null)
+        {
+            var profile = await _employeeProfileRepository.GetByUserIdAsync(
+                actorUserId,
+                cancellationToken);
+
+            if (profile is { IsActive: true } && profile.DepartmentId != Guid.Empty)
+            {
+                var dept = await _departmentRepository.GetByIdAsync(
+                    profile.DepartmentId,
+                    cancellationToken);
+
+                if (dept is { IsActive: true } &&
+                    string.Equals(dept.Code, "HR", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static Expression<Func<DepartmentEntity, bool>> BuildPredicate(

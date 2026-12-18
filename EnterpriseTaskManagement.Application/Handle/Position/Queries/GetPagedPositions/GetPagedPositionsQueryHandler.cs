@@ -78,6 +78,8 @@ public sealed class GetPagedPositionsQueryHandler
                     Code = p.Code,
                     Name = p.Name,
                     Description = p.Description,
+                    DepartmentId = p.DepartmentId,
+                    DepartmentName = p.Department?.Name,
                     IsActive = p.IsActive,
                     CreatedDate = p.CreatedAt,
                     EmployeeCount = empCount

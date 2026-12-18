@@ -2091,6 +2091,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid?>("DeletedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2124,6 +2127,8 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("DepartmentId");
 
                     b.HasIndex("IsActive");
 
@@ -3716,6 +3721,16 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Navigation("Position");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Organization.Position", b =>
+                {
+                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.Organization.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Department");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.ProjectManagement.ProjectAttachment", b =>

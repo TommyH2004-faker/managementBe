@@ -60,7 +60,7 @@ public static class FreshDatabaseSeeder
             db.SaveChanges();
         }
 
-        // 2. Bảo đảm 3 vai trò hệ thống tồn tại.
+        // 2. Bảo đảm 4 vai trò hệ thống tồn tại.
         var roles = db.Roles
             .Include(r => r.RolePermissions)
             .ToList();
@@ -92,6 +92,7 @@ public static class FreshDatabaseSeeder
 
         var superAdminRole = EnsureRole("SUPER_ADMIN", "Super Admin", "Quản trị tối cao toàn hệ thống");
         var orgAdminRole = EnsureRole("ORG_ADMIN", "Quản trị doanh nghiệp", "Quản trị vận hành doanh nghiệp, không quản lý cấu hình role và permission");
+        var hrRole = EnsureRole("HR", "Nhân sự (HR)", "Quản lý hồ sơ nhân sự, duyệt tài khoản tự đăng ký và điều phối nhân viên theo phòng ban");
         var employeeRole = EnsureRole("EMPLOYEE", "Nhân viên", "Nhân viên thực hiện công việc");
 
         if (db.ChangeTracker.HasChanges())
@@ -164,11 +165,37 @@ public static class FreshDatabaseSeeder
             PermissionConstants.User.ViewDetail,
         };
 
+        var hrAllowed = new HashSet<string>(employeeAllowed, StringComparer.OrdinalIgnoreCase)
+        {
+            PermissionConstants.Department.TransferMember,
+            PermissionConstants.Employee.Create,
+            PermissionConstants.Employee.Update,
+            PermissionConstants.Position.View,
+            PermissionConstants.User.View,
+            PermissionConstants.User.ViewDetail,
+        };
+
         ReconcilePermissions(superAdminRole, existingPermissions);
         ReconcilePermissions(orgAdminRole, orgAdminPermissions);
         ReconcilePermissions(
+            hrRole,
+            existingPermissions.Where(permission => hrAllowed.Contains(permission.Code.Value)));
+        ReconcilePermissions(
             employeeRole,
             existingPermissions.Where(permission => employeeAllowed.Contains(permission.Code.Value)));
+
+        // Gán Role HR cho tài khoản demo_hr_specialist (nếu tồn tại) để đồng bộ vai trò test
+        if (hrRole is not null)
+        {
+            var demoHrUser = db.Users
+                .Include(u => u.UserRoles)
+                .FirstOrDefault(u => u.Username.Value == "demo_hr_specialist");
+
+            if (demoHrUser is not null)
+            {
+                demoHrUser.AssignRole(hrRole.Id);
+            }
+        }
 
         // 4. Bảo đảm 2 chức vụ cơ bản tồn tại cho nhập nhân viên lần đầu
         var existingPositionCodes = db.Positions

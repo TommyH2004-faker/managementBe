@@ -13,4 +13,5 @@ public class CreatePositionCommand : IRequest<Result<Guid>>
     public string Code { get; set; } = default!;
     public string Name { get; set; } = default!;
     public string Description { get; set; } = string.Empty;
+    public Guid? DepartmentId { get; set; }
 }

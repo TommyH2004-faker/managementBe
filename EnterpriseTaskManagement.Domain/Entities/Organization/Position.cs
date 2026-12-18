@@ -19,7 +19,8 @@ public sealed class Position : AggregateRoot
     private Position(
         string code,
         string name,
-        string description
+        string description,
+        Guid? departmentId = null
         )
     {
         Code = code.Trim();
@@ -28,32 +29,30 @@ public sealed class Position : AggregateRoot
 
         Description = description?.Trim() ?? string.Empty;
 
+        DepartmentId = departmentId.HasValue && departmentId.Value != Guid.Empty
+            ? departmentId.Value
+            : null;
+
         IsActive = true;
     }
 
-
-
     public string Code {get; private set;} = default!;
-
 
     public string Name {get; private set;} = default!;
 
-
     public string Description {get; private set;} = string.Empty;
 
+    public Guid? DepartmentId { get; private set; }
 
-
-
-
+    public Department? Department { get; private set; }
 
     public bool IsActive {get; private set;}
-
-
 
     public static Result<Position> Create(
         string code,
         string name,
-        string description)
+        string description,
+        Guid? departmentId = null)
     {
 
         if (string.IsNullOrWhiteSpace(code))
@@ -81,18 +80,16 @@ public sealed class Position : AggregateRoot
             new Position(
                 code,
                 name,
-                description ?? string.Empty
-               ));
+                description ?? string.Empty,
+                departmentId));
     }
-
-
-
 
     public Result Update(
         string name,
         string code,
         string description,
-        bool isActive)
+        bool isActive,
+        Guid? departmentId = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return Result.Failure(PositionErrors.NameRequired);
@@ -114,6 +111,9 @@ public sealed class Position : AggregateRoot
         Name = name.Trim();
         Code = code.Trim();
         Description = description?.Trim() ?? string.Empty;
+        DepartmentId = departmentId.HasValue && departmentId.Value != Guid.Empty
+            ? departmentId.Value
+            : null;
 
         IsActive = isActive;
 

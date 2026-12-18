@@ -43,6 +43,8 @@ public class GetPositionByCodeQueryHandler : IRequestHandler<GetPositionByCodeQu
                     Description = position.Description,
         
                     IsActive = position.IsActive,
+                    DepartmentId = position.DepartmentId,
+                    DepartmentName = position.Department?.Name,
                     EmployeeCount = employeeCount,
                     CreatedDate = position.CreatedAt
                 };

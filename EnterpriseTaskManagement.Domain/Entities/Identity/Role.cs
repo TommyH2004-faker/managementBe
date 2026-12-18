@@ -50,6 +50,7 @@ public sealed class Role : AggregateRoot
         {
             "SUPER_ADMIN",
             "ORG_ADMIN",
+            "HR",
             "EMPLOYEE"
         };
 

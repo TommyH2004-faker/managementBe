@@ -169,54 +169,42 @@ public sealed class CriticalAuthorizationRegressionTests
     }
 
     [Fact]
-    public async Task EmployeeSearch_RejectsCallerSuppliedDepartmentOutsideScope()
+    public async Task EmployeeSearch_AllowsCompanyWideChatDirectorySearch_AndReturnsMinimalFields()
     {
         var callerId = Guid.NewGuid();
-        var callerDepartmentId = Guid.NewGuid();
         var otherDepartmentId = Guid.NewGuid();
-        var callerProfile = EmployeeProfile.Create(
-            callerId,
-            "EMP001",
-            "Caller",
-            "caller@example.test",
-            callerDepartmentId,
-            Guid.NewGuid()).Value!;
+        var otherUserId = Guid.NewGuid();
         var currentUser = CreateCurrentUser(callerId);
 
-        var employeeRepository = new Mock<IEmployeeProfileRepository>();
-        employeeRepository.Setup(x => x.GetByUserIdAsync(callerId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(callerProfile);
-        employeeRepository.Setup(x => x.GetAllAsync(
-                It.IsAny<string?>(),
-                It.IsAny<Guid?>(),
-                It.IsAny<Guid?>(),
-                It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { EmployeeDto(callerId, callerDepartmentId, "Caller") });
-        var userRepository = new Mock<IUserRepository>();
-        userRepository.Setup(x => x.GetByIdWithRolesAndPermissionsAsync(
-                callerId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateUser("caller", "caller@example.test"));
-        var departments = CreateEmptyDepartmentRepository();
         var chats = new Mock<IChatRepository>();
+        chats.Setup(x => x.SearchEmployeesAsync(
+                callerId,
+                "Lan",
+                otherDepartmentId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<EmployeeSearchItem>
+            {
+                new(otherUserId, "Nguyễn Thị Lan", "https://example.test/avatar.png")
+            });
 
         var handler = new SearchEmployeesQueryHandler(
             chats.Object,
             currentUser.Object,
             new Mock<IUnitOfWork>().Object,
-            userRepository.Object,
-            departments.Object,
+            new Mock<IUserRepository>().Object,
+            new Mock<IDepartmentRepository>().Object,
             new Mock<IDepartmentMemberRepository>().Object,
-            employeeRepository.Object);
+            new Mock<IEmployeeProfileRepository>().Object);
 
         var result = await handler.Handle(
-            new SearchEmployeesQuery(null, otherDepartmentId),
+            new SearchEmployeesQuery("Lan", otherDepartmentId),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Empty(result.Value!);
-        chats.VerifyNoOtherCalls();
+        var item = Assert.Single(result.Value!);
+        Assert.Equal(otherUserId, item.UserId);
+        Assert.Equal("Nguyễn Thị Lan", item.FullName);
+        Assert.Equal("https://example.test/avatar.png", item.AvatarUrl);
     }
 
     [Fact]

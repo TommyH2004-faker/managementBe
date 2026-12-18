@@ -1,0 +1,34 @@
+"Id","Code","Name","Description","IsActive","CreatedAt","CreatedBy","UpdatedAt","UpdatedBy","IsDeleted","DeletedAt","DeletedBy","Version"
+"063677ce-f4c2-4fef-9b51-532bdc7932d3","MIDDLE_DEVELOPER","Lập trình viên chính","Phát triển phần mềm.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"0e677699-859f-424f-9360-a99edd256a8f","LEADER","test","sdsftring",False,"2026-09-07 15:29:00.042078+07",NULL,NULL,NULL,False,NULL,NULL,0
+"170e8d3f-67c2-4424-8b42-37eda825fe01","QA_ENGINEER","Kỹ sư kiểm thử","Kiểm thử phần mềm.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"191f18a9-3398-4bac-b1aa-cee1084c7ac0","CEO","Tổng Giám đốc","Điều hành và chịu trách nhiệm chiến lược doanh nghiệp.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"23a4b8b9-5be1-4313-a253-b5177254251e","MARKETING_SPECIALIST","Chuyên viên Marketing","Triển khai marketing.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"25c3517d-1b2c-4d94-84f4-12bdd328e916","CTO","Giám đốc công nghệ","Quản lý chiến lược công nghệ.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"26b7fb53-7d76-4e31-8ec7-074bcce627f6","MANAGER","MANAGER2","NGƯỜI QUẢN LÝ MANAGER",True,"2026-09-11 11:59:18.037486+07",NULL,"2026-11-23 21:00:42.709063+07","0f005ac4-48d8-429c-90bf-186de1baeb69",False,NULL,NULL,0
+"2710d2da-469c-422b-bd49-3d4e7076ce94","CUSTOMER_SUPPORT","Nhân viên hỗ trợ khách hàng","Hỗ trợ khách hàng.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"2a7d43da-e568-494a-9ce2-916ec8193525","STAFF","Nhân viên","Nhân viên chuyên môn",True,"2026-12-09 11:04:37.004576+07",NULL,NULL,NULL,False,NULL,NULL,0
+"2a88ce7e-0a99-43aa-b7cd-a8d7800efebe","TEAM_LEAD","TEAM_LEAD","TRƯỞNG NHÓM",True,"2026-09-11 12:05:47.298745+07",NULL,NULL,NULL,False,NULL,NULL,0
+"35669816-636e-420c-a793-ce5458b5b85a","SCRUM_MASTER","Scrum Master","Hỗ trợ quy trình Scrum.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"3c4d4e96-7017-418e-b6a2-fe3388bf7906","HR","Tuyển dụng nhân viên","dsfsgsg",True,"2026-12-16 09:35:06.454538+07","0f005ac4-48d8-429c-90bf-186de1baeb69",NULL,NULL,False,NULL,NULL,0
+"456d42a6-b73f-457c-896c-c765f51eda99","BUSINESS_ANALYST","Chuyên viên phân tích nghiệp vụ","Phân tích yêu cầu.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"474d39ac-cb56-4bbf-92b7-a18ccc517a3b","ACCOUNTANT","Kế toán viên","Thực hiện nghiệp vụ kế toán.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"5bcc8af2-4938-4365-a90f-ef857e568dcb","CFO","Giám đốc tài chính","Quản lý tài chính doanh nghiệp.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"62162d0c-7719-4862-8d05-eecc87a740ff","DEPUTY_MANAGER","Phó phòng","Hỗ trợ trưởng phòng.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"6fcb7e24-2560-4147-a3a4-03f6ee2d0891","TECH_LEAD","Trưởng nhóm kỹ thuật","Định hướng kỹ thuật cho nhóm.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"7a1f3d32-3bb3-4915-90d0-e3d13fc293a4","DEVELOPER","MANAGER","NGƯỜI QUẢN LÝ MANAGER",True,"2026-09-11 12:03:03.805615+07",NULL,NULL,NULL,False,NULL,NULL,0
+"82d47191-550f-4562-b656-93b00e658cfa","RTDGGR","stribcbcng","strbcbing",True,"2026-09-12 21:13:39.227552+07",NULL,NULL,NULL,False,NULL,NULL,0
+"895398e9-6dd0-4b94-90fd-e2d15cb37afe","PROJECT_MANAGER","Quản lý dự án","Quản lý dự án được phân công.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"8acfd65d-d2b8-4a43-9dc9-9a8227c0598c","SALES_EXECUTIVE","Chuyên viên kinh doanh","Phát triển khách hàng.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"937c7993-8617-4b6e-90be-12e8fabe8413","HR_SPECIALIST","Chuyên viên nhân sự","Thực hiện nghiệp vụ nhân sự.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"9fe870a8-809b-4175-97b9-eef7be2f0fd6","PMO_MANAGER","Trưởng phòng quản lý dự án","Quản trị dự án doanh nghiệp.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"a0e796c7-0750-4904-945c-a1fa3c534ce4","DEVOPS_ENGINEER","Kỹ sư DevOps","Vận hành và triển khai hệ thống.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"a2c5dace-b9a3-4d2a-b1ae-c48132d5c3db","ADMIN","ADMINfsđâ","QUẢN TRỊ VIÊN HỆ THỐNG",False,"2026-09-11 12:06:12.494685+07",NULL,NULL,NULL,False,NULL,NULL,0
+"bb23d437-c8ba-44be-884c-c85121b2e093","COO","Giám đốc vận hành","Quản lý hoạt động vận hành doanh nghiệp.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"c12975b9-4eda-4e73-9fc6-e7d576c7769b","INTERN","Thực tập sinh","Nhân sự thực tập và được hướng dẫn trong quá trình làm việc.",True,"2026-09-11 12:05:10.712288+07",NULL,"2026-12-16 21:51:01.123381+07","0f005ac4-48d8-429c-90bf-186de1baeb69",False,NULL,NULL,1
+"c3e493e8-3d88-46bf-b195-b35d2f09729d","SENIOR_DEVELOPER","Lập trình viên cao cấp","Phát triển và hướng dẫn kỹ thuật.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"d07dfe1e-1915-4505-afa0-fe3dcef3f399","JUNIOR_DEVELOPER","Lập trình viên tập sự","Tham gia phát triển phần mềm dưới sự hướng dẫn của thành viên cấp cao.",True,"2026-09-11 12:05:21.636395+07",NULL,"2026-12-16 21:51:01.123381+07","0f005ac4-48d8-429c-90bf-186de1baeb69",False,NULL,NULL,1
+"d54211b0-3de8-47f9-8245-35b36ab101ad","QA_MANAGER","Trưởng phòng kiểm thử","Quản lý chất lượng phần mềm.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"e6d9e2bd-0a22-4e7b-8626-59736672c588","DEPARTMENT_MANAGER","Trưởng phòng","Quản lý hoạt động phòng ban.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"e91f719e-b6f9-4231-997e-c54a489fde15","ENGINEERING_MANAGER","Trưởng phòng phát triển phần mềm","Quản lý kỹ thuật.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0
+"fb06c094-1ff2-47a7-a511-f766b78b4c1d","CUSTOMER_SUCCESS_SPECIALIST","Chuyên viên chăm sóc khách hàng","Duy trì quan hệ khách hàng.",True,"2026-12-16 21:51:01.123381+07",NULL,NULL,NULL,False,NULL,NULL,0

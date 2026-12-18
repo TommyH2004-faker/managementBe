@@ -12,7 +12,9 @@ using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetAllDepar
 using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetByIdDepartment;
 using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetDepartmentMembers;
 using EnterpriseTaskManagement.Application.Handle.Employee.Queries.GetPagedEmployees;
+using EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePosition;
+using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetAllPosition;
 using EnterpriseTaskManagement.Application.Handle.Position.Queries.GetPagedPositions;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.AddProjectMember;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.CreateProject;
@@ -491,12 +493,12 @@ public sealed class DepartmentAndProjectManagerFlowTests
         Assert.True(res.IsSuccess);
         // 1. Phòng ban cập nhật Manager mới
         Assert.Equal(internUserId, dept.ManagerUserId);
-        // 2. Nhân viên mới đồng bộ cả DepartmentMember (Head) LẪN EmployeeProfile.PositionId = MANAGER (không còn là INTERN!)
+        // 2. Nhân viên mới đồng bộ DepartmentMember (Head) nhưng KHÔNG tự đổi EmployeeProfile.PositionId
         Assert.Equal(DepartmentMemberRole.Head, internMember.Role);
-        Assert.Equal(managerPos.Id, internProfile.PositionId);
-        // 3. Trưởng phòng cũ tự động hạ cả DepartmentMember (Member) LẪN EmployeeProfile.PositionId = STAFF (không còn là MANAGER!)
+        Assert.Equal(internPos.Id, internProfile.PositionId);
+        // 3. Trưởng phòng cũ tự động hạ DepartmentMember (Member) nhưng giữ nguyên EmployeeProfile.PositionId
         Assert.Equal(DepartmentMemberRole.Member, oldHeadMember.Role);
-        Assert.Equal(staffPos.Id, oldMgrProfile.PositionId);
+        Assert.Equal(managerPos.Id, oldMgrProfile.PositionId);
     }
 
     [Fact]
@@ -1022,5 +1024,132 @@ public sealed class DepartmentAndProjectManagerFlowTests
         Assert.True(validRes.IsSuccess);
         Assert.Equal("Quản lý", position.Name);
         Assert.Equal("Mô tả đã cập nhật", position.Description);
+    }
+
+    [Fact]
+    public async Task CreateAndUpdatePosition_SupportsSharedAndDepartmentScopedPositions()
+    {
+        var dbOpts = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"PositionScope_{Guid.NewGuid()}")
+            .Options;
+        await using var db = new ApplicationDbContext(
+            dbOpts,
+            new Mock<IMediator>().Object,
+            new Mock<ILogger<ApplicationDbContext>>().Object,
+            new Mock<ICurrentUser>().Object);
+
+        var dept = Department.Create("ENG", "Phòng Kỹ Thuật", "Engineering", true).Value!;
+        db.Departments.Add(dept);
+        await db.SaveChangesAsync();
+
+        var posRepo = new PositionRepository(db);
+        var deptRepo = new DepartmentRepository(db);
+        var uow = new UnitOfWork(db);
+
+        var createHandler = new CreatePositionCommandHandler(
+            posRepo,
+            uow,
+            new Mock<IAuditTrail>().Object,
+            NullLogger<CreatePositionCommandHandler>.Instance,
+            deptRepo);
+
+        // 1. Tạo chức vụ dùng chung (DepartmentId = null)
+        var sharedRes = await createHandler.Handle(new CreatePositionCommand
+        {
+            Code = "STAFF_SHARED",
+            Name = "Nhân viên dùng chung",
+            Description = "Dùng chung toàn công ty",
+            DepartmentId = null
+        }, CancellationToken.None);
+
+        Assert.True(sharedRes.IsSuccess);
+        var sharedPos = await posRepo.GetByCodeAsync("STAFF_SHARED");
+        Assert.NotNull(sharedPos);
+        Assert.Null(sharedPos!.DepartmentId);
+
+        // 2. Tạo chức vụ riêng cho phòng ban
+        var scopedRes = await createHandler.Handle(new CreatePositionCommand
+        {
+            Code = "BACKEND_DEV",
+            Name = "Backend Developer",
+            Description = "Riêng phòng Kỹ Thuật",
+            DepartmentId = dept.Id
+        }, CancellationToken.None);
+
+        Assert.True(scopedRes.IsSuccess);
+        var scopedPos = await posRepo.GetByCodeAsync("BACKEND_DEV");
+        Assert.NotNull(scopedPos);
+        Assert.Equal(dept.Id, scopedPos!.DepartmentId);
+
+        // 3. Tạo chức vụ với DepartmentId không tồn tại -> thất bại
+        var invalidDeptRes = await createHandler.Handle(new CreatePositionCommand
+        {
+            Code = "INVALID_DEPT_POS",
+            Name = "Chức vụ lỗi",
+            Description = "Phòng ban không tồn tại",
+            DepartmentId = Guid.NewGuid()
+        }, CancellationToken.None);
+
+        Assert.True(invalidDeptRes.IsFailure);
+
+        // 4. Cập nhật chức vụ riêng phòng thành dùng chung (DepartmentId = null)
+        var updateHandler = new UpdatePositionCommandHandler(
+            posRepo,
+            uow,
+            new Mock<IAuditTrail>().Object,
+            NullLogger<UpdatePositionCommandHandler>.Instance,
+            deptRepo);
+
+        var updateRes = await updateHandler.Handle(new UpdatePositionCommand
+        {
+            Id = scopedPos.Id,
+            Code = scopedPos.Code,
+            Name = scopedPos.Name,
+            Description = "Chuyển sang dùng chung",
+            IsActive = true,
+            DepartmentId = null
+        }, CancellationToken.None);
+
+        Assert.True(updateRes.IsSuccess);
+        var reloaded = await posRepo.GetByIdAsync(scopedPos.Id);
+        Assert.NotNull(reloaded);
+        Assert.Null(reloaded!.DepartmentId);
+    }
+
+    [Fact]
+    public async Task GetAllPositions_MapsDepartmentIdAndDepartmentName()
+    {
+        var dbOpts = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"GetAllPositionsScope_{Guid.NewGuid()}")
+            .Options;
+        await using var db = new ApplicationDbContext(
+            dbOpts,
+            new Mock<IMediator>().Object,
+            new Mock<ILogger<ApplicationDbContext>>().Object,
+            new Mock<ICurrentUser>().Object);
+
+        var dept = Department.Create("QA_DEPT", "Phòng Kiểm Thử", "QA", true).Value!;
+        db.Departments.Add(dept);
+
+        var sharedPos = Position.Create("INTERN", "Thực tập sinh", "Dùng chung", departmentId: null).Value!;
+        var qaPos = Position.Create("QA_ENG", "Kỹ sư QA", "Riêng phòng QA", departmentId: dept.Id).Value!;
+        db.Positions.AddRange(sharedPos, qaPos);
+        await db.SaveChangesAsync();
+
+        var posRepo = new PositionRepository(db);
+        var queryHandler = new GetAllPositionsQueryHandler(
+            posRepo,
+            NullLogger<GetAllPositionsQueryHandler>.Instance);
+
+        var result = await queryHandler.Handle(new GetAllPositionsQuery(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var sharedDto = Assert.Single(result.Value!, x => x.Code == "INTERN");
+        Assert.Null(sharedDto.DepartmentId);
+        Assert.Null(sharedDto.DepartmentName);
+
+        var qaDto = Assert.Single(result.Value!, x => x.Code == "QA_ENG");
+        Assert.Equal(dept.Id, qaDto.DepartmentId);
+        Assert.Equal("Phòng Kiểm Thử", qaDto.DepartmentName);
     }
 }

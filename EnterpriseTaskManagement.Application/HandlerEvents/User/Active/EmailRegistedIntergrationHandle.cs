@@ -75,7 +75,7 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
                                                 <a href="{encodedActivationLink}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-size:16px;font-weight:bold;padding:15px 30px;border-radius:8px;">Kích hoạt tài khoản</a>
                                             </div>
 
-                                            <p style="margin:0 0 10px;color:#52616b;font-size:14px;line-height:1.7;">Nếu nút trên không hoạt động, bạn có thể nhập mã xác thực sau:</p>
+                                           
                                             <div style="background:#f7f9fa;border:1px dashed #b8c7ce;border-radius:8px;text-align:center;padding:16px;font-size:25px;letter-spacing:7px;font-weight:bold;color:#123b52;">{encodedCode}</div>
                                             <p style="margin:24px 0 0;color:#87949c;font-size:13px;line-height:1.6;">Liên kết và mã xác thực có hiệu lực trong <strong>30 phút</strong>. Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
                                         </td>

@@ -9,6 +9,8 @@ namespace EnterpriseTaskManagement.Application.DTOs
         public string Code { get; set; } = default!;
         public string Name { get; set; } = default!;
         public string Description { get; set; } = string.Empty;
+        public Guid? DepartmentId { get; set; }
+        public string? DepartmentName { get; set; }
 
         public bool IsActive { get; set; }
         public int EmployeeCount { get; set; }

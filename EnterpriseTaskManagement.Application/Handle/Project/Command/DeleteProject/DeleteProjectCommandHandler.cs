@@ -56,6 +56,17 @@ public sealed class DeleteProjectCommandHandler : IRequestHandler<DeleteProjectC
                 ? await _projectAccessService.IsProjectManagerAsync(project.Id, currentUserId.Value, cancellationToken)
                 : project.ManagerId == currentUserId.Value);
 
+        if (!_currentUser.IsAdmin &&
+            currentUserId.HasValue &&
+            _projectAccessService is not null &&
+            await _projectAccessService.IsDepartmentDeputyHeadForProjectAsync(project.Id, currentUserId.Value, cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "Project.DeleteForbidden",
+                "Phó phòng không có quyền xóa dự án.",
+                ErrorType.Forbidden));
+        }
+
         if (!_currentUser.IsAdmin && !isManager)
         {
             return Result.Failure(new Error(

@@ -40,69 +40,12 @@ public sealed class SearchEmployeesQueryHandler
         if (UserId == Guid.Empty)
             return InvalidUser<IReadOnlyList<EmployeeSearchItem>>();
 
-        var scope = await DepartmentManagerSyncHelper.ResolveEmployeeManagementScopeAsync(
-            _currentUser,
-            _userRepository,
-            _departmentRepository,
-            _departmentMemberRepository,
-            _employeeRepository,
-            cancellationToken,
-            allowUpdatePermissionAsFullAccess: false);
-
-        IReadOnlyList<EmployeeSearchItem> employees;
-        if (scope.HasFullAccess)
-        {
-            employees = await Chats.SearchEmployeesAsync(
-                UserId,
-                request.Search,
-                request.DepartmentId,
-                cancellationToken);
-        }
-        else
-        {
-            var allowedDepartmentIds = scope.ManagedDepartmentIds.ToHashSet();
-            if (allowedDepartmentIds.Count == 0 &&
-                _currentUser.UserId is Guid callerId &&
-                callerId != Guid.Empty)
-            {
-                var callerProfile = await _employeeRepository.GetByUserIdAsync(
-                    callerId,
-                    cancellationToken);
-                if (callerProfile is { IsActive: true })
-                    allowedDepartmentIds.Add(callerProfile.DepartmentId);
-            }
-
-            if (request.DepartmentId.HasValue)
-            {
-                if (!allowedDepartmentIds.Contains(request.DepartmentId.Value))
-                {
-                    employees = Array.Empty<EmployeeSearchItem>();
-                }
-                else
-                {
-                    employees = await Chats.SearchEmployeesAsync(
-                        UserId,
-                        request.Search,
-                        request.DepartmentId,
-                        cancellationToken);
-                }
-            }
-            else
-            {
-                var departmentResults = await Task.WhenAll(
-                    allowedDepartmentIds.Select(departmentId =>
-                        Chats.SearchEmployeesAsync(
-                            UserId,
-                            request.Search,
-                            departmentId,
-                            cancellationToken)));
-
-                employees = departmentResults
-                    .SelectMany(result => result)
-                    .DistinctBy(employee => employee.UserId)
-                    .ToArray();
-            }
-        }
+        // Tìm người để chat: cho phép tìm trong toàn công ty, nhưng chỉ trả về thông tin tối thiểu (UserId, FullName, AvatarUrl).
+        var employees = await Chats.SearchEmployeesAsync(
+            UserId,
+            request.Search,
+            request.DepartmentId,
+            cancellationToken);
 
         return Result.Success<IReadOnlyList<EmployeeSearchItem>>(employees);
     }

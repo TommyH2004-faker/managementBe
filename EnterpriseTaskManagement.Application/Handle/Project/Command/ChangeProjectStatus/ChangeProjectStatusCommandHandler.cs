@@ -67,6 +67,18 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
                 : project.ManagerId == currentUserId.Value);
 
         var action = request.Action.Trim().ToLowerInvariant();
+        if (action == "archive" &&
+            !isAdmin &&
+            currentUserId.HasValue &&
+            _projectAccessService is not null &&
+            await _projectAccessService.IsDepartmentDeputyHeadForProjectAsync(project.Id, currentUserId.Value, cancellationToken))
+        {
+            return Result.Failure(new Error(
+                "Project.ArchiveForbidden",
+                "Phó phòng không có quyền lưu trữ dự án.",
+                ErrorType.Forbidden));
+        }
+
         if (!isAdmin && !isManager)
         {
             return Result.Failure(new Error(

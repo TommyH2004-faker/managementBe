@@ -53,6 +53,37 @@ public sealed class DepartmentAccessService : IDepartmentAccessService
                 cancellationToken);
     }
 
+    public async Task<bool> CanManageDepartmentRolesAsync(
+        Guid departmentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_currentUser.IsAdmin)
+        {
+            return true;
+        }
+
+        var userId = _currentUser.UserId;
+        if (!userId.HasValue)
+        {
+            return false;
+        }
+
+        return await _db.Departments
+            .AsNoTracking()
+            .AnyAsync(
+                department =>
+                    department.Id == departmentId &&
+                    department.IsActive &&
+                    !department.IsDeleted &&
+                    (department.ManagerUserId == userId.Value ||
+                     _db.DepartmentMembers.Any(member =>
+                         member.DepartmentId == department.Id &&
+                         member.UserId == userId.Value &&
+                         member.IsActive &&
+                         member.Role == DepartmentMemberRole.Head)),
+                cancellationToken);
+    }
+
     public async Task<bool> CanViewDepartmentAsync(
         Guid departmentId,
         CancellationToken cancellationToken = default)

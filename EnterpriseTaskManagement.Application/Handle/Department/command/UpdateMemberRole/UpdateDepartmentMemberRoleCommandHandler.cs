@@ -42,7 +42,7 @@ public sealed class UpdateDepartmentMemberRoleCommandHandler
         UpdateDepartmentMemberRoleCommand request,
         CancellationToken cancellationToken)
     {
-        var canManage = await _departmentAccessService.CanManageDepartmentAsync(
+        var canManage = await _departmentAccessService.CanManageDepartmentRolesAsync(
             request.DepartmentId,
             cancellationToken);
 

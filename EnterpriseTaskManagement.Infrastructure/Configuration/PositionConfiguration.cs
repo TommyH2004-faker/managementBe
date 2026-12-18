@@ -54,6 +54,17 @@ public sealed class PositionConfiguration
             .IsRequired()
             .HasDefaultValue(true);
 
+        // DepartmentId (null = dùng chung toàn công ty)
+        builder.Property(x => x.DepartmentId)
+            .IsRequired(false);
+
+        builder.HasOne(x => x.Department)
+            .WithMany()
+            .HasForeignKey(x => x.DepartmentId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(x => x.DepartmentId);
+
 
 
         /*

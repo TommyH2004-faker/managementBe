@@ -11,5 +11,6 @@ public class UpdatePositionCommand : IRequest<Result>
     public string Code { get; set; } = default!;
     public string Name { get; set; } = default!;
     public string Description { get; set; } = string.Empty;
+    public Guid? DepartmentId { get; set; }
     public bool IsActive { get; set; }
 }

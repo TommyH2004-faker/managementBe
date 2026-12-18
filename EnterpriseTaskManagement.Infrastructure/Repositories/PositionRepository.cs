@@ -21,7 +21,9 @@ public class PositionRepository : IPositionRepository
             bool includeInactive = false,
             CancellationToken cancellationToken = default)
         {
-            var query = _dbContext.Positions.AsQueryable();
+            var query = _dbContext.Positions
+                .Include(p => p.Department)
+                .AsQueryable();
  
             if (!includeInactive)
                 query = query.Where(p => p.IsActive);
@@ -39,6 +41,7 @@ public class PositionRepository : IPositionRepository
             CancellationToken cancellationToken = default)
         {
             return await _dbContext.Positions
+                .Include(p => p.Department)
                 .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
         }
  
@@ -53,6 +56,7 @@ public class PositionRepository : IPositionRepository
                 return null;
  
             return await _dbContext.Positions
+                .Include(p => p.Department)
                 .FirstOrDefaultAsync(
                     p => p.Code == code.ToUpper() && p.IsActive,
                     cancellationToken);

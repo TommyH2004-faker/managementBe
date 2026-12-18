@@ -41,6 +41,8 @@ public class GetPositionByIdQueryHandler : IRequestHandler<GetPositionByIdQuery,
                     Code = position.Code,
                     Name = position.Name,
                     Description = position.Description,
+                    DepartmentId = position.DepartmentId,
+                    DepartmentName = position.Department?.Name,
                     IsActive = position.IsActive,
                     EmployeeCount = employeeCount,
                     CreatedDate = position.CreatedAt

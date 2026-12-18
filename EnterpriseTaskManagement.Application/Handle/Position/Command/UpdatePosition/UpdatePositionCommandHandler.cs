@@ -14,17 +14,20 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePos
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAuditTrail _audit;
         private readonly ILogger<UpdatePositionCommandHandler> _logger;
- 
+        private readonly IDepartmentRepository? _departmentRepository;
+
         public UpdatePositionCommandHandler(
             IPositionRepository positionRepository,
             IUnitOfWork unitOfWork,
             IAuditTrail audit,
-            ILogger<UpdatePositionCommandHandler> logger)
+            ILogger<UpdatePositionCommandHandler> logger,
+            IDepartmentRepository? departmentRepository = null)
         {
             _positionRepository = positionRepository;
             _unitOfWork = unitOfWork;
             _logger = logger;
             _audit = audit;
+            _departmentRepository = departmentRepository;
         }
  
         public async Task<Result> Handle(UpdatePositionCommand request, CancellationToken cancellationToken)
@@ -48,13 +51,27 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.UpdatePos
                         ErrorType.Validation));
                 }
 
-                var oldValues = new { position.Code, position.Name, position.Description, position.IsActive };
+                Guid? normalizedDeptId = request.DepartmentId.HasValue && request.DepartmentId.Value != Guid.Empty
+                    ? request.DepartmentId.Value
+                    : null;
+
+                if (normalizedDeptId.HasValue && _departmentRepository is not null)
+                {
+                    var dept = await _departmentRepository.GetByIdAsync(normalizedDeptId.Value, cancellationToken);
+                    if (dept is null || !dept.IsActive)
+                    {
+                        return Result.Failure(DepartmentError.NotFound);
+                    }
+                }
+
+                var oldValues = new { position.Code, position.Name, position.Description, position.DepartmentId, position.IsActive };
                 // Cập nhật Position aggregate (giữ nguyên tên chức vụ)
                 var updateResult = position.Update(
                     position.Name,
                     request.Code,
                     request.Description,
-                    request.IsActive);
+                    request.IsActive,
+                    normalizedDeptId);
  
                 if (updateResult.IsFailure)
                     return updateResult;

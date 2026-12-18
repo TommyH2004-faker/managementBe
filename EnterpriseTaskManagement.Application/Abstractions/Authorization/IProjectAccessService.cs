@@ -56,6 +56,15 @@ public interface IProjectAccessService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Kiểm tra userId có phải Phó phòng (DeputyHead) của phòng ban chủ quản dự án (và không phải Trưởng phòng) hay không.
+    /// </summary>
+    Task<bool> IsDepartmentDeputyHeadForProjectAsync(
+        Guid projectId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <summary>
     /// Nguồn chân lý duy nhất (R1, R2): Kiểm tra userId có đủ điều kiện làm Quản lý dự án (PM) của phòng ban departmentId không.
     /// Điều kiện: Tài khoản active có userId + thuộc phòng ban departmentId (active) + là Trưởng phòng hoặc có chức vụ cấp Quản lý/Leader trong chính phòng ban đó.
     /// </summary>

@@ -5,6 +5,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Auth.CheckAvailability;
 using EnterpriseTaskManagement.Application.Features.Users.Command.CreateUser;
+using EnterpriseTaskManagement.Application.Handle.Department.Queries.GetAllDepartment;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.BulkImportEmployees;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.CreateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
@@ -558,6 +559,89 @@ public sealed class AuthSelfRegistrationTests
             CancellationToken.None);
         Assert.True(forbiddenRes.IsFailure);
         Assert.Equal(ErrorType.Forbidden, forbiddenRes.Error.Type);
+    }
+
+    [Fact]
+    public async Task HrDepartmentMember_CanViewAndOnboardPendingAccountsAcrossAllDepartments()
+    {
+        var mediatorMock = new Mock<IMediator>();
+        var currentUserMock = new Mock<ICurrentUser>();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"hr-dept-onboard-{Guid.NewGuid()}")
+            .Options;
+
+        await using var db = new ApplicationDbContext(
+            options,
+            mediatorMock.Object,
+            NullLogger<ApplicationDbContext>.Instance,
+            currentUserMock.Object);
+
+        var empRole = Role.Create(RoleCode.Create("EMPLOYEE").Value!, "EMPLOYEE", "Employee").Value!;
+        var hrDept = Department.Create("HR", "Phòng Hành chính - Nhân sự", null, true).Value!;
+        var engDept = Department.Create("ENGINEERING", "Phòng Phát triển phần mềm", null, true).Value!;
+        var hrPos = Position.Create("HR_SPECIALIST", "Chuyên viên nhân sự", string.Empty).Value!;
+        var devPos = Position.Create("DEV", "Lập trình viên", string.Empty).Value!;
+        var cred = PasswordCredential.Create("HASH", "PBKDF2-SHA256");
+
+        var hrUser = User.Register(Username.Create("hr.staff").Value!, Email.Create("hrstaff@gmail.com").Value!, cred, "Lan", "Pham", Gender.Female).Value!;
+        hrUser.AssignRole(empRole.Id);
+        var hrProfile = EmployeeProfile.Create(hrUser.Id, "HR001", "Pham Lan", "hrstaff@gmail.com", hrDept.Id, hrPos.Id).Value!;
+
+        var applicant = User.Register(Username.Create("dev.new").Value!, Email.Create("devnew@gmail.com").Value!, cred, "Nam", "Le", Gender.Male, engDept.Id).Value!;
+        applicant.AssignRole(empRole.Id);
+
+        db.Roles.Add(empRole);
+        db.Departments.AddRange(hrDept, engDept);
+        db.Positions.AddRange(hrPos, devPos);
+        db.Users.AddRange(hrUser, applicant);
+        db.EmployeeProfiles.Add(hrProfile);
+        await db.SaveChangesAsync();
+
+        currentUserMock.SetupGet(u => u.UserId).Returns(hrUser.Id);
+        currentUserMock.SetupGet(u => u.IsAdmin).Returns(false);
+
+        var empRepo = new EmployeeProfileRepository(db);
+        var userRepo = new UserRepository(db, NullLogger<UserRepository>.Instance);
+        var deptRepo = new DepartmentRepository(db);
+        var memberRepo = new DepartmentMemberRepository(db);
+
+        // 1. Nhân sự thuộc phòng HR thấy ứng viên xin vào phòng ENGINEERING
+        var pendingHandler = new GetPendingAccountsQueryHandler(
+            empRepo, currentUserMock.Object, userRepo, deptRepo, memberRepo);
+        var pendingRes = await pendingHandler.Handle(new GetPendingAccountsQuery(), CancellationToken.None);
+        Assert.True(pendingRes.IsSuccess);
+        Assert.Contains(pendingRes.Value!, p => p.UserId == applicant.Id && p.RequestedDepartmentId == engDept.Id);
+
+        // 2. Nhân sự thuộc phòng HR duyệt ứng viên vào phòng ENGINEERING thành công
+        var hasherMock = new Mock<IPasswordHasher>();
+        var tempPwMock = new Mock<ITemporaryPasswordGenerator>();
+        var createEmpHandler = new CreateEmployeeCommandHandler(
+            userRepo, empRepo, new Mock<IAuditTrail>().Object, deptRepo, memberRepo,
+            new PositionRepository(db), hasherMock.Object, tempPwMock.Object, new RoleRepository(db),
+            new UnitOfWork(db), currentUserMock.Object);
+
+        var approveRes = await createEmpHandler.Handle(
+            new CreateEmployeeCommand(string.Empty, "Le Nam", "devnew@gmail.com", engDept.Id, devPos.Id, null, applicant.Id),
+            CancellationToken.None);
+        Assert.True(approveRes.IsSuccess);
+        Assert.True(approveRes.Value!.LinkedExistingAccount);
+
+        // 3. Nhân sự thuộc phòng HR gọi GetAllDepartmentQueriesHandler phải nhận đủ mọi phòng ban (HR + ENGINEERING), không bị kẹt ở riêng phòng HR
+        var getAllDeptsHandler = new GetAllDepartmentQueriesHandler(
+            deptRepo,
+            memberRepo,
+            empRepo,
+            currentUserMock.Object,
+            userRepo);
+
+        var deptsRes = await getAllDeptsHandler.Handle(
+            new GetAllDepartmentQueries(null, null, null, null, null, null, null, "Name", false, 1, 50),
+            CancellationToken.None);
+
+        Assert.True(deptsRes.IsSuccess);
+        Assert.Equal(2, deptsRes.Value!.TotalCount);
+        Assert.Contains(deptsRes.Value.Items, d => d.Id == hrDept.Id);
+        Assert.Contains(deptsRes.Value.Items, d => d.Id == engDept.Id);
     }
 
     private static AuthController CreateController(

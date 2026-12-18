@@ -13,19 +13,22 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePos
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAuditTrail _audit;
         private readonly ILogger<CreatePositionCommandHandler> _logger;
- 
+        private readonly IDepartmentRepository? _departmentRepository;
+
         public CreatePositionCommandHandler(
             IPositionRepository positionRepository,
             IUnitOfWork unitOfWork,
             IAuditTrail audit,
-            ILogger<CreatePositionCommandHandler> logger)
+            ILogger<CreatePositionCommandHandler> logger,
+            IDepartmentRepository? departmentRepository = null)
         {
             _positionRepository = positionRepository;
             _unitOfWork = unitOfWork;
             _logger = logger;
             _audit = audit;
+            _departmentRepository = departmentRepository;
         }
- 
+
         public async Task<Result<Guid>> Handle(CreatePositionCommand request, CancellationToken cancellationToken)
         {
             try
@@ -37,12 +40,26 @@ namespace EnterpriseTaskManagement.Application.Handle.Position.Command.CreatePos
                     _logger.LogWarning($"Position code '{request.Code}' already exists");
                     return Result.Failure<Guid>(PositionErrors.CodeAlreadyExists);
                 }
- 
+
+                Guid? normalizedDeptId = request.DepartmentId.HasValue && request.DepartmentId.Value != Guid.Empty
+                    ? request.DepartmentId.Value
+                    : null;
+
+                if (normalizedDeptId.HasValue && _departmentRepository is not null)
+                {
+                    var dept = await _departmentRepository.GetByIdAsync(normalizedDeptId.Value, cancellationToken);
+                    if (dept is null || !dept.IsActive)
+                    {
+                        return Result.Failure<Guid>(DepartmentError.NotFound);
+                    }
+                }
+
                 // Tạo Position aggregate
                 var positionResult = Domain.Entities.Organization.Position.Create(
                     request.Code,
                     request.Name,
-                    request.Description);
+                    request.Description,
+                    normalizedDeptId);
  
                 if (positionResult.IsFailure)
                     return Result.Failure<Guid>(positionResult.Error);

@@ -314,18 +314,8 @@ public static class DepartmentManagerSyncHelper
             }
         }
 
-        var desiredPositionId = await ResolvePositionIdForDepartmentRoleAsync(
-            targetRole,
-            trackedProfile.PositionId,
-            positionRepository,
-            cancellationToken);
-
-        if (desiredPositionId.HasValue &&
-            desiredPositionId.Value != Guid.Empty &&
-            trackedProfile.PositionId != desiredPositionId.Value)
-        {
-            trackedProfile.ChangePosition(desiredPositionId.Value);
-        }
+        // Không tự động đổi PositionId khi gán/hạ vai trò phòng ban (Mục 4):
+        // chức danh nhân sự (Position) độc lập với vai trò quản lý phòng ban (DepartmentMembers.Role).
     }
 
     /// <summary>
@@ -725,12 +715,30 @@ public static class DepartmentManagerSyncHelper
                     .Where(rp => rp.Permission is not null)
                     .Select(rp => rp.Permission!.Code.Value);
 
-                var hasExplicitHrPermission = explicitRolePermissions.Any(code =>
+                var hasExplicitHrRole = actorUser.UserRoles.Any(ur =>
+                    ur.Role is not null &&
+                    string.Equals(ur.Role.Code.Value, "HR", StringComparison.OrdinalIgnoreCase));
+
+                var hasExplicitHrPermission = hasExplicitHrRole || explicitRolePermissions.Any(code =>
                     string.Equals(code, PermissionConstants.Employee.Create, StringComparison.OrdinalIgnoreCase) ||
                     (allowUpdatePermissionAsFullAccess &&
                      string.Equals(code, PermissionConstants.Employee.Update, StringComparison.OrdinalIgnoreCase)));
 
                 if (hasExplicitHrPermission)
+                {
+                    return new EmployeeManagementScope(true, new HashSet<Guid>());
+                }
+            }
+        }
+
+        if (employeeRepository is not null && departmentRepository is not null)
+        {
+            var actorProfile = await employeeRepository.GetByUserIdAsync(actorUserId, cancellationToken);
+            if (actorProfile is { IsActive: true } && actorProfile.DepartmentId != Guid.Empty)
+            {
+                var actorDept = await departmentRepository.GetByIdAsync(actorProfile.DepartmentId, cancellationToken);
+                if (actorDept is { IsActive: true } &&
+                    string.Equals(actorDept.Code, "HR", StringComparison.OrdinalIgnoreCase))
                 {
                     return new EmployeeManagementScope(true, new HashSet<Guid>());
                 }

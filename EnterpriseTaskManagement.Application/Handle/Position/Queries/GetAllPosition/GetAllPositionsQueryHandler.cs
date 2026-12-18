@@ -35,6 +35,8 @@ public class GetAllPositionsQueryHandler : IRequestHandler<GetAllPositionsQuery,
                     Code = p.Code,
                     Name = p.Name,
                     Description = p.Description,
+                    DepartmentId = p.DepartmentId,
+                    DepartmentName = p.Department?.Name,
                     IsActive = p.IsActive,
                     CreatedDate = p.CreatedAt
                 }).ToList();

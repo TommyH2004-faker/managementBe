@@ -21,6 +21,14 @@ public interface IDepartmentAccessService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Kiểm tra người dùng hiện tại có quyền đổi vai trò thành viên phòng ban (chỉ Trưởng phòng hoặc Admin, không bao gồm Phó phòng).
+    /// </summary>
+    Task<bool> CanManageDepartmentRolesAsync(
+        Guid departmentId,
+        CancellationToken cancellationToken = default)
+        => CanManageDepartmentAsync(departmentId, cancellationToken);
+
+    /// <summary>
     /// Kiểm tra người dùng hiện tại có quyền xem phòng ban cụ thể.
     /// </summary>
     Task<bool> CanViewDepartmentAsync(

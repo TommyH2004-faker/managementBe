@@ -12,7 +12,7 @@ namespace EnterpriseTaskManagement.API.Controllers;
 
 [Route("api/v1/activity-logs")]
 [Authorize]
-[Authorize(Policy = PermissionConstants.AuditLog.View)]
+[Authorize(Policy = PermissionConstants.Project.View)]
 public sealed class ActivityLogsController : ApiController
 {
     private readonly IMediator _mediator;
