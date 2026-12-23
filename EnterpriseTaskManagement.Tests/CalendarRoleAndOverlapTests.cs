@@ -247,6 +247,19 @@ public sealed class CalendarRoleAndOverlapTests
 
         Assert.True(withCreated.IsSuccess);
         Assert.Equal(3, withCreated.Value.Items.Count);
+
+        var dtoByUserId = Assert.Single(withCreated.Value.Items, x => x.Id == taskByUserId.Id);
+        Assert.True(dtoByUserId.IsAssignedToMe);
+        Assert.False(dtoByUserId.IsCreatedByMe);
+
+        var dtoByProfileId = Assert.Single(withCreated.Value.Items, x => x.Id == taskByProfileId.Id);
+        Assert.True(dtoByProfileId.IsAssignedToMe);
+        Assert.False(dtoByProfileId.IsCreatedByMe);
+
+        var dtoCreatedOnly = Assert.Single(withCreated.Value.Items, x => x.Id == taskCreatedOnly.Id);
+        Assert.False(dtoCreatedOnly.IsAssignedToMe);
+        Assert.True(dtoCreatedOnly.IsCreatedByMe);
+        Assert.True(dtoCreatedOnly.IsDelegatedByMe);
     }
 
     [Fact]
@@ -358,10 +371,15 @@ public sealed class CalendarRoleAndOverlapTests
         var colleagueDto = Assert.Single(projectScopeResult.Value.Items, x => x.Id == colleagueTaskInJoined.Id);
         Assert.False(colleagueDto.CanEdit); // Việc đồng nghiệp xem chỉ đọc
         Assert.False(colleagueDto.CanRemind); // Thành viên thường không có quyền nhắc việc
+        Assert.False(colleagueDto.IsAssignedToMe);
+        Assert.False(colleagueDto.IsCreatedByMe);
 
         var myReportedDto = Assert.Single(projectScopeResult.Value.Items, x => x.Id == myReportedTaskInJoined.Id);
         Assert.True(myReportedDto.CanEdit); // Việc do tôi tạo (Reporter) có quyền sửa lịch
         Assert.False(myReportedDto.CanRemind); // Dù là Reporter nhưng không phải PM/Admin thì vẫn không có nút nhắc việc
+        Assert.False(myReportedDto.IsAssignedToMe);
+        Assert.True(myReportedDto.IsCreatedByMe);
+        Assert.False(myReportedDto.IsDelegatedByMe); // Chưa gán người nhận nào nên chưa tính là đã giao cho người khác
 
         // Kiểm tra thêm Summary endpoint cho Admin vs Employee
         var summaryHandler = new GetCalendarSummaryQueryHandler(repo, currentUser.Object);
@@ -616,5 +634,146 @@ public sealed class CalendarRoleAndOverlapTests
         Assert.Equal(3, result.Value.NeedActionTasks.Count);
         Assert.Single(result.Value.CompletedTasks);
         Assert.Equal(tDone.Id, result.Value.CompletedTasks[0].Id);
+    }
+
+    [Fact]
+    public async Task OverdueOnlyAndUnscheduled_MatchSummaryCounts_IgnoreStatusPriorityUnassignedFilters_AndEnforceEmployeeScope()
+    {
+        var employeeUserId = Guid.NewGuid();
+        var otherManagerId = Guid.NewGuid();
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.SetupGet(u => u.UserId).Returns(employeeUserId);
+        currentUser.SetupGet(u => u.IsAdmin).Returns(false);
+
+        await using var db = CreateInMemoryDb(currentUser.Object);
+
+        var joinedProject = CreateProject("JOIN2", "Dự án Nhân Viên Tham Gia", otherManagerId, ProjectStatus.Active);
+        var outsiderProject = CreateProject("OUT2", "Dự án Ngoài Phạm Vi", otherManagerId, ProjectStatus.Active);
+        db.Projects.AddRange(joinedProject, outsiderProject);
+        db.ProjectMembers.Add(ProjectMember.Create(joinedProject.Id, employeeUserId, ProjectMemberRole.Developer).Value!);
+
+        var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+
+        // 2 việc mở quá hạn trong dự án tham gia (1 việc từ 2 tháng trước nằm ngoài kỳ đang hỏi, 1 việc tuần trước)
+        var overdueTwoMonthsAgo = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc quá hạn 2 tháng trước", "", TaskType.Task, TaskPriority.High, otherManagerId,
+            todayUtc.AddDays(-65), todayUtc.AddDays(-60)).Value!;
+        db.TaskAssignments.Add(TaskAssignment.Create(overdueTwoMonthsAgo.Id, employeeUserId, otherManagerId).Value!);
+
+        var overdueLastWeek = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc quá hạn tuần trước", "", TaskType.Task, TaskPriority.Medium, otherManagerId,
+            todayUtc.AddDays(-10), todayUtc.AddDays(-3)).Value!;
+        overdueLastWeek.ChangeStatus(Domain.Enums.TaskManagementEnum.TaskStatus.InProgress);
+        db.TaskAssignments.Add(TaskAssignment.Create(overdueLastWeek.Id, employeeUserId, otherManagerId).Value!);
+
+        // 1 việc hạn cũ nhưng đã Done -> không tính vào quá hạn
+        var overdueButDone = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc hạn cũ đã hoàn thành", "", TaskType.Task, TaskPriority.High, otherManagerId,
+            todayUtc.AddDays(-20), todayUtc.AddDays(-15)).Value!;
+        overdueButDone.ChangeStatus(Domain.Enums.TaskManagementEnum.TaskStatus.Done);
+        db.TaskAssignments.Add(TaskAssignment.Create(overdueButDone.Id, employeeUserId, otherManagerId).Value!);
+
+        // 1 việc chưa đến hạn trong tuần hiện tại -> không tính vào quá hạn
+        var upcomingInWindow = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc sắp tới trong tuần", "", TaskType.Task, TaskPriority.Medium, otherManagerId,
+            todayUtc.AddDays(1), todayUtc.AddDays(3)).Value!;
+        db.TaskAssignments.Add(TaskAssignment.Create(upcomingInWindow.Id, employeeUserId, otherManagerId).Value!);
+
+        // 2 việc chưa xếp lịch đang mở + 1 việc chưa xếp lịch đã Done
+        var unscheduledTodo = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc chưa xếp lịch Todo", "", TaskType.Task, TaskPriority.High, otherManagerId,
+            null, null).Value!;
+        db.TaskAssignments.Add(TaskAssignment.Create(unscheduledTodo.Id, employeeUserId, otherManagerId).Value!);
+
+        var unscheduledInProgress = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc chưa xếp lịch InProgress", "", TaskType.Task, TaskPriority.Medium, otherManagerId,
+            null, null).Value!;
+        unscheduledInProgress.ChangeStatus(Domain.Enums.TaskManagementEnum.TaskStatus.InProgress);
+
+        var unscheduledDone = TaskItem.Create(
+            joinedProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc chưa xếp lịch nhưng đã Done", "", TaskType.Task, TaskPriority.Low, otherManagerId,
+            null, null).Value!;
+        unscheduledDone.ChangeStatus(Domain.Enums.TaskManagementEnum.TaskStatus.Done);
+
+        // Việc quá hạn & chưa xếp lịch thuộc dự án nhân viên KHÔNG tham gia -> tuyệt đối không lộ
+        var outsiderOverdue = TaskItem.Create(
+            outsiderProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc quá hạn dự án khác", "", TaskType.Task, TaskPriority.High, otherManagerId,
+            todayUtc.AddDays(-8), todayUtc.AddDays(-4)).Value!;
+
+        var outsiderUnscheduled = TaskItem.Create(
+            outsiderProject.Id, Guid.NewGuid(), Guid.NewGuid(),
+            "Việc chưa xếp lịch dự án khác", "", TaskType.Task, TaskPriority.High, otherManagerId,
+            null, null).Value!;
+
+        db.TaskItems.AddRange(
+            overdueTwoMonthsAgo,
+            overdueLastWeek,
+            overdueButDone,
+            upcomingInWindow,
+            unscheduledTodo,
+            unscheduledInProgress,
+            unscheduledDone,
+            outsiderOverdue,
+            outsiderUnscheduled);
+        await db.SaveChangesAsync();
+
+        var accessService = new ProjectAccessService(db, currentUser.Object);
+        var repo = new CalendarRepository(db, accessService);
+
+        var summaryHandler = new GetCalendarSummaryQueryHandler(repo, currentUser.Object);
+        var tasksHandler = new GetCalendarTasksQueryHandler(repo, currentUser.Object);
+        var unscheduledHandler = new GetCalendarUnscheduledTasksQueryHandler(repo, currentUser.Object);
+
+        var summaryRes = await summaryHandler.Handle(
+            new GetCalendarSummaryQuery(Scope: "project"),
+            CancellationToken.None);
+        Assert.True(summaryRes.IsSuccess);
+        Assert.Equal(2, summaryRes.Value.Overdue);
+        Assert.Equal(2, summaryRes.Value.Unscheduled);
+
+        // (a) & (c): Hỏi tuần hiện tại [todayUtc, todayUtc + 6] kèm Status/Priority/UnassignedOnly xung đột nhưng bật OverdueOnly = true
+        var overdueRes = await tasksHandler.Handle(
+            new GetCalendarTasksQuery(
+                StartDate: todayUtc,
+                EndDate: todayUtc.AddDays(6),
+                Scope: "project",
+                Status: Domain.Enums.TaskManagementEnum.TaskStatus.Review,
+                Priority: TaskPriority.Low,
+                UnassignedOnly: true,
+                OverdueOnly: true),
+            CancellationToken.None);
+
+        Assert.True(overdueRes.IsSuccess);
+        Assert.Equal(summaryRes.Value.Overdue, overdueRes.Value.Items.Count);
+        Assert.Contains(overdueRes.Value.Items, x => x.Id == overdueTwoMonthsAgo.Id);
+        Assert.Contains(overdueRes.Value.Items, x => x.Id == overdueLastWeek.Id);
+        Assert.DoesNotContain(overdueRes.Value.Items, x => x.Id == overdueButDone.Id);
+        Assert.DoesNotContain(overdueRes.Value.Items, x => x.Id == upcomingInWindow.Id);
+        Assert.DoesNotContain(overdueRes.Value.Items, x => x.Id == outsiderOverdue.Id);
+
+        // (b) & (c): Gọi /unscheduled kèm Status/Priority/UnassignedOnly xung đột -> vẫn trả đúng 2 việc mở, khớp summary.Unscheduled
+        var unscheduledRes = await unscheduledHandler.Handle(
+            new GetCalendarUnscheduledTasksQuery(
+                Scope: "project",
+                Status: Domain.Enums.TaskManagementEnum.TaskStatus.Review,
+                Priority: TaskPriority.Low,
+                UnassignedOnly: true),
+            CancellationToken.None);
+
+        Assert.True(unscheduledRes.IsSuccess);
+        Assert.Equal(summaryRes.Value.Unscheduled, unscheduledRes.Value.Items.Count);
+        Assert.Contains(unscheduledRes.Value.Items, x => x.Id == unscheduledTodo.Id);
+        Assert.Contains(unscheduledRes.Value.Items, x => x.Id == unscheduledInProgress.Id);
+        Assert.DoesNotContain(unscheduledRes.Value.Items, x => x.Id == unscheduledDone.Id);
+        Assert.DoesNotContain(unscheduledRes.Value.Items, x => x.Id == outsiderUnscheduled.Id);
     }
 }

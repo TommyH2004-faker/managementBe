@@ -53,6 +53,8 @@ public abstract class ApiController : ControllerBase
 
     private IActionResult HandleFailure(Error error)
     {
+        var field = GetFieldForError(error);
+
         var response = new
         {
             isSuccess = false,
@@ -60,12 +62,14 @@ public abstract class ApiController : ControllerBase
             traceId = HttpContext.TraceIdentifier,
             code = error.Code,
             message = error.Description,
+            field,
             errors = new[]
             {
                 new
                 {
                     error.Code,
-                    error.Description
+                    error.Description,
+                    field
                 }
             }
         };
@@ -89,6 +93,32 @@ public abstract class ApiController : ControllerBase
             _ => StatusCode(
                 StatusCodes.Status500InternalServerError,
                 response)
+        };
+    }
+
+    /// <summary>
+    /// Ánh xạ mã lỗi domain từ handler về tên trường form để frontend tô đỏ đúng ô nhập liệu
+    /// khi tạo nhân viên (ví dụ: "Email.InvalidGmail" -> "Email").
+    /// </summary>
+    private static string? GetFieldForError(Error error)
+    {
+        return error.Code switch
+        {
+            "Employee.Code.Required" => "EmployeeCode",
+            "Employee.Code.AlreadyExists" => "EmployeeCode",
+            "Email.Empty" => "Email",
+            "Email.Invalid" => "Email",
+            "Email.InvalidGmail" => "Email",
+            "Employee.Email.AlreadyExists" => "Email",
+            "Employee.Account.Locked" => "Email",
+            "Employee.Department.NotFound" => "DepartmentId",
+            "Employee.Department.Inactive" => "DepartmentId",
+            "Employee.Department.Required" => "DepartmentId",
+            "Employee.Position.NotFound" => "PositionId",
+            "Employee.Position.Inactive" => "PositionId",
+            "Employee.Position.Required" => "PositionId",
+            "Employee.FullName.Required" => "FullName",
+            _ => null
         };
     }
 

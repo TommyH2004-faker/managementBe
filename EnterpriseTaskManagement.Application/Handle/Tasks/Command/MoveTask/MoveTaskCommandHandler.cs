@@ -90,20 +90,38 @@ public sealed class MoveTaskCommandHandler
                     new { request.ColumnId, outcome.Task.Status, SelfApprovedByAdminOrPm = outcome.IsSelfApprovalByAdminOrPm },
                     cancellationToken: ct);
 
+                var isWithdrawingFromReview =
+                    outcome.OldStatus == TaskStatusEnum.Review &&
+                    outcome.Task.Status is TaskStatusEnum.InProgress or TaskStatusEnum.Todo;
+
+                var currentEmployeeId = _currentUser.EmployeeId;
+                var actorIsActiveAssignee = outcome.Task.Assignees.Any(a =>
+                    a.IsActive &&
+                    (a.EmployeeId == currentUserId ||
+                     (currentEmployeeId.HasValue && a.EmployeeId == currentEmployeeId.Value)));
+
+                // Người khác (không phải assignee) rút task khỏi Chờ duyệt -> dùng ActivityType.TaskReviewWithdrawn để tính là 1 vòng duyệt mới.
+                // Assignee tự rút -> giữ ActivityType.TaskMoved để không phá cơ chế chống spam khi tự kéo ra kéo vào.
+                var activityType = isWithdrawingFromReview && !actorIsActiveAssignee
+                    ? ActivityType.TaskReviewWithdrawn
+                    : ActivityType.TaskMoved;
+
                 var activityTitle = outcome.IsSelfApprovalByAdminOrPm
                     ? $"Tự duyệt hoàn thành công việc (Admin/PM) sang cột '{outcome.TargetColumnName}'"
                     : outcome.OldStatus == TaskStatusEnum.Done && outcome.Task.Status == TaskStatusEnum.InProgress
                         ? $"Đã mở lại công việc (Reopen) về cột '{outcome.TargetColumnName}'"
                         : outcome.Task.Status == TaskStatusEnum.Review && outcome.OldStatus != TaskStatusEnum.Review
                             ? $"Đã gửi công việc sang Kiểm duyệt ({outcome.TargetColumnName})"
-                            : $"Chuyển task sang cột '{outcome.TargetColumnName}'";
+                            : isWithdrawingFromReview
+                                ? $"Đã rút công việc khỏi Chờ duyệt về cột '{outcome.TargetColumnName}'"
+                                : $"Chuyển task sang cột '{outcome.TargetColumnName}'";
 
                 var activityDescription = outcome.NewStatus == TaskStatusEnum.Done && outcome.IncompleteChecklistItemCount > 0
                     ? $"Trạng thái: {outcome.OldStatus} → {outcome.Task.Status} (còn {outcome.IncompleteChecklistItemCount} mục checklist chưa hoàn thành)"
                     : $"Trạng thái: {outcome.OldStatus} → {outcome.Task.Status}";
 
                 await _activity.RecordAsync(
-                    ActivityType.TaskMoved, outcome.Task.Id, activityTitle,
+                    activityType, outcome.Task.Id, activityTitle,
                     activityDescription,
                     ct);
             },
@@ -141,6 +159,19 @@ public sealed class MoveTaskCommandHandler
                         outcome.Task.Title,
                         currentUserId,
                         IsApproved: true),
+                    cancellationToken);
+            }
+            else if (outcome.OldStatus == TaskStatusEnum.Review &&
+                     outcome.Task.Status is TaskStatusEnum.InProgress or TaskStatusEnum.Todo)
+            {
+                await _publisher.Publish(
+                    new TaskWithdrawnFromReviewEvent(
+                        outcome.Task.Id,
+                        outcome.Task.ProjectId,
+                        outcome.Task.BoardId,
+                        outcome.Task.Title,
+                        outcome.TargetColumnName,
+                        currentUserId),
                     cancellationToken);
             }
             else if (outcome.OldStatus == TaskStatusEnum.Done && outcome.Task.Status == TaskStatusEnum.InProgress)

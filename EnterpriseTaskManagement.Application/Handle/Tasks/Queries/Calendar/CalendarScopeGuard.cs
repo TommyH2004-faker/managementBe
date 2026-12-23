@@ -35,7 +35,8 @@ internal static class CalendarScopeGuard
         TaskPriority? priority,
         bool includeCreatedByMe,
         bool unassignedOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool overdueOnly = false)
     {
         var currentUserId = currentUser.UserId;
         if (!currentUserId.HasValue || currentUserId.Value == Guid.Empty)
@@ -83,7 +84,8 @@ internal static class CalendarScopeGuard
                     Priority: priority,
                     IncludeCreatedByMe: includeCreatedByMe,
                     UnassignedOnly: unassignedOnly,
-                    IsAdmin: false)));
+                    IsAdmin: false,
+                    OverdueOnly: overdueOnly)));
         }
 
         // Admin: mặc định scope = "all", vẫn hỗ trợ scope = "mine" hoặc onlyMine = true nếu Admin tự lọc việc của mình
@@ -101,6 +103,7 @@ internal static class CalendarScopeGuard
                 Priority: priority,
                 IncludeCreatedByMe: includeCreatedByMe,
                 UnassignedOnly: unassignedOnly,
-                IsAdmin: true)));
+                IsAdmin: true,
+                OverdueOnly: overdueOnly)));
     }
 }

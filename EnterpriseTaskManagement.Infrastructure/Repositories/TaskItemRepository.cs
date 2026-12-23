@@ -806,8 +806,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
             .Where(t => t.ProjectId == projectId &&
                         !t.IsDeleted &&
                         !t.IsArchived &&
-                        t.DueDate.HasValue &&
-                        t.DueDate.Value.Date > endDate.Date &&
+                        ((t.DueDate.HasValue && t.DueDate.Value.Date > endDate.Date) ||
+                         (t.StartDate.HasValue && t.StartDate.Value.Date > endDate.Date)) &&
                         t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
             .CountAsync(cancellationToken);
     }
@@ -821,8 +821,8 @@ public sealed class TaskItemRepository : ITaskItemRepository
             .Where(t => t.ProjectId == projectId &&
                         !t.IsDeleted &&
                         !t.IsArchived &&
-                        t.StartDate.HasValue &&
-                        t.StartDate.Value.Date < startDate.Date &&
+                        ((t.StartDate.HasValue && t.StartDate.Value.Date < startDate.Date) ||
+                         (t.DueDate.HasValue && t.DueDate.Value.Date < startDate.Date)) &&
                         t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
             .CountAsync(cancellationToken);
     }

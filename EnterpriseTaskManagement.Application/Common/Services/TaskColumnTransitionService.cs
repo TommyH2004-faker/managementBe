@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TaskStatusEnum = EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus;
 
@@ -114,9 +115,18 @@ public sealed class TaskColumnTransitionService : ITaskColumnTransitionService
                 ErrorType.Conflict));
         }
 
-        // Gán OriginalValue cho xmin nếu client/request có gửi Version
+        // Kiểm tra sớm phiên bản lạc quan (xmin) trước khi thay đổi vị trí & gán OriginalValue cho EF Core
         if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value > 0)
         {
+            var currentVersion = _taskItemRepository.GetCurrentVersion(before);
+            if (currentVersion > 0 && currentVersion != request.ExpectedVersion.Value)
+            {
+                return Result.Failure<TaskColumnTransitionOutcome>(new Error(
+                    "Task.ConcurrencyConflict",
+                    "Công việc vừa được người khác cập nhật hoặc chuyển trạng thái. Vui lòng tải lại.",
+                    ErrorType.Conflict));
+            }
+
             _taskItemRepository.SetOriginalVersion(before, request.ExpectedVersion.Value);
         }
 
@@ -189,24 +199,8 @@ public sealed class TaskColumnTransitionService : ITaskColumnTransitionService
                 return Result.Failure<TaskColumnTransitionOutcome>(TaskPermissionGuard.MoveTaskForbidden);
         }
 
-        if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
-            (isChangingColumn || newStatus != TaskStatusEnum.Todo))
-        {
-            return Result.Failure<TaskColumnTransitionOutcome>(new Error(
-                "Project.PlanningExecutionLocked",
-                "Dự án đang ở giai đoạn Lên kế hoạch. Chỉ cho phép sắp xếp công việc trong cột Cần làm; Quản lý dự án cần kích hoạt dự án sang Đang hoạt động trước khi thực hiện công việc.",
-                ErrorType.Validation));
-        }
-
-        if (oldStatus == TaskStatusEnum.Todo && newStatus == TaskStatusEnum.Review)
-        {
-            return Result.Failure<TaskColumnTransitionOutcome>(new Error(
-                "Task.CannotSkipInProgress",
-                "Công việc cần được chuyển sang cột Đang thực hiện trước khi gửi sang Chờ duyệt.",
-                ErrorType.Validation));
-        }
-
-        // Kiểm tra WIP khi đã giữ khóa dòng cột đích
+        // Cho phép chuyển tự do qua lại giữa Todo <-> InProgress <-> Review đối với người có quyền (Assignee/Reporter/PM/Admin).
+        // Vẫn chạy đầy đủ kiểm tra WIP và công việc tiền nhiệm (nếu cấu hình bật) ở bên dưới.
         if (isChangingColumn)
         {
             var wipResult = await _wipLimitChecker.EnsureCanAddAsync(
@@ -284,27 +278,6 @@ public sealed class TaskColumnTransitionService : ITaskColumnTransitionService
                 isSelfApprovalByAdminOrPm = true;
         }
 
-        if (oldStatus == TaskStatusEnum.Review &&
-            newStatus != TaskStatusEnum.Review &&
-            newStatus != TaskStatusEnum.Done)
-        {
-            if (!isAdmin && !isManager)
-            {
-                return Result.Failure<TaskColumnTransitionOutcome>(new Error(
-                    "Task.ReviewWithdrawForbidden",
-                    "Công việc đang chờ kiểm duyệt (Review). Nhân viên không được tự ý rút công việc ra khỏi bước Kiểm duyệt.",
-                    ErrorType.Forbidden));
-            }
-
-            if (newStatus != TaskStatusEnum.InProgress || !request.IsReviewDecisionTransition)
-            {
-                return Result.Failure<TaskColumnTransitionOutcome>(new Error(
-                    "Task.ReviewMustUseReject",
-                    "Vui lòng sử dụng chức năng Từ chối kiểm duyệt (Reject) kèm lý do để trả công việc về Đang thực hiện (InProgress).",
-                    ErrorType.Validation));
-            }
-        }
-
         if (oldStatus == TaskStatusEnum.Done && newStatus != TaskStatusEnum.Done)
         {
             if (!isAdmin && !isManager)
@@ -361,7 +334,17 @@ public sealed class TaskColumnTransitionService : ITaskColumnTransitionService
             await onBeforeSave(outcome, cancellationToken);
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure<TaskColumnTransitionOutcome>(new Error(
+                "Task.ConcurrencyConflict",
+                "Công việc vừa được người khác cập nhật hoặc chuyển trạng thái. Vui lòng tải lại.",
+                ErrorType.Conflict));
+        }
 
         return Result.Success(outcome with { NewVersion = _taskItemRepository.GetCurrentVersion(task) });
     }

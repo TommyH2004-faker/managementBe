@@ -31,7 +31,8 @@ public sealed record UpdateNotificationSettingsRequest(
     bool TaskReminderEnabled,
     bool ProjectNotificationEnabled,
     bool MentionNotificationEnabled,
-    bool? PushNotificationEnabled = null);
+    bool? PushNotificationEnabled = null,
+    bool? EmailNotificationEnabled = null);
 
 [Authorize]
 [Authorize(Policy = PermissionConstants.User.ViewDetail)]
@@ -202,6 +203,7 @@ public sealed class NotificationsController : ApiController
         {
             return Ok(new
             {
+                emailNotificationEnabled = setting?.EmailNotificationEnabled ?? true,
                 taskReminderEnabled = setting?.TaskReminderEnabled ?? true,
                 projectNotificationEnabled = setting?.ProjectNotificationEnabled ?? true,
                 mentionNotificationEnabled = setting?.MentionNotificationEnabled ?? true
@@ -214,6 +216,7 @@ public sealed class NotificationsController : ApiController
         var pushEnabled = pushPreferenceEnabled && activeSubscriptions > 0;
         return Ok(new
         {
+            emailNotificationEnabled = setting?.EmailNotificationEnabled ?? true,
             pushNotificationEnabled = pushEnabled,
             pushPreferenceEnabled,
             hasActivePushSubscription = activeSubscriptions > 0,
@@ -240,13 +243,18 @@ public sealed class NotificationsController : ApiController
         var setting = await _db.NotificationSettings
             .FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
 
+        var effectiveEmailEnabled =
+            request.EmailNotificationEnabled ??
+            setting?.EmailNotificationEnabled ??
+            true;
+
         if (!_webPushOptions.Enabled)
         {
             if (setting is null)
             {
                 setting = NotificationSetting.Create(userId);
                 setting.Update(
-                    email: false,
+                    email: effectiveEmailEnabled,
                     push: false,
                     sms: false,
                     reminder: request.TaskReminderEnabled,
@@ -257,7 +265,7 @@ public sealed class NotificationsController : ApiController
             else
             {
                 setting.Update(
-                    email: setting.EmailNotificationEnabled,
+                    email: effectiveEmailEnabled,
                     push: setting.PushNotificationEnabled,
                     sms: setting.SmsNotificationEnabled,
                     reminder: request.TaskReminderEnabled,
@@ -269,6 +277,7 @@ public sealed class NotificationsController : ApiController
 
             return Ok(new
             {
+                emailNotificationEnabled = setting.EmailNotificationEnabled,
                 taskReminderEnabled = setting.TaskReminderEnabled,
                 projectNotificationEnabled = setting.ProjectNotificationEnabled,
                 mentionNotificationEnabled = setting.MentionNotificationEnabled,
@@ -284,7 +293,7 @@ public sealed class NotificationsController : ApiController
         {
             setting = NotificationSetting.Create(userId);
             setting.Update(
-                email: false,
+                email: effectiveEmailEnabled,
                 push: effectivePushEnabled,
                 sms: false,
                 reminder: request.TaskReminderEnabled,
@@ -295,7 +304,7 @@ public sealed class NotificationsController : ApiController
         else
         {
             setting.Update(
-                email: setting.EmailNotificationEnabled,
+                email: effectiveEmailEnabled,
                 push: effectivePushEnabled,
                 sms: setting.SmsNotificationEnabled,
                 reminder: request.TaskReminderEnabled,
@@ -307,6 +316,7 @@ public sealed class NotificationsController : ApiController
 
         return Ok(new
         {
+            emailNotificationEnabled = setting.EmailNotificationEnabled,
             pushNotificationEnabled = effectivePushEnabled,
             pushPreferenceEnabled = setting.PushNotificationEnabled,
             hasActivePushSubscription = activeSubscriptions > 0,

@@ -9,11 +9,13 @@ using EnterpriseTaskManagement.Application.HandlerEvents.Tasks;
 using EnterpriseTaskManagement.Application.HandlerEvents.Tasks.TaskMoveEvent;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
+using EnterpriseTaskManagement.Domain.Entities.Audit;
 using EnterpriseTaskManagement.Domain.Entities.Identity;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
 using EnterpriseTaskManagement.Domain.Entities.Organization;
 using EnterpriseTaskManagement.Domain.Entities.ProjectManagement;
 using EnterpriseTaskManagement.Domain.Entities.TaskManagement;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.KanbanEnum;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using EnterpriseTaskManagement.Domain.Enums.ProjectManagementEnum;
@@ -114,22 +116,24 @@ public sealed class WorkflowPhase3NotificationTests
     }
 
     [Fact]
-    public async Task SubmitReview_FromTodoOrInProgress_PublishesTaskSubmittedForReview_WithCycleId_AndNoTaskMoved()
+    public async Task SubmitReview_FromTodoOrInProgress_PublishesTaskSubmittedForReview_AndNoTaskMoved()
     {
         var pmId = Guid.NewGuid();
         var employeeId = Guid.NewGuid();
         var (project, board, todoCol, inProgCol, reviewCol, _) = SetupBoard(pmId);
 
-        // 1. Todo -> Review trực tiếp bị chặn (bắt buộc qua InProgress), không bắn sự kiện
+        // 1. Todo -> Review trực tiếp được phép và bắn TaskSubmittedForReviewEvent
         var task1 = TaskItem.Create(project.Id, board.Id, todoCol.Id, "Task From Todo", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
         task1.AddAssignee(employeeId, pmId);
         var cycle1 = Guid.NewGuid();
         var pub1 = new Mock<IPublisher>();
         var res1 = await BuildMoveHandler(project, task1, reviewCol, employeeId, pub1, cycle1)
             .Handle(new MoveTaskCommand(task1.Id, reviewCol.Id, 0), CancellationToken.None);
-        Assert.True(res1.IsFailure);
-        Assert.Equal("Task.CannotSkipInProgress", res1.Error.Code);
-        pub1.Verify(p => p.Publish(It.IsAny<INotification>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(res1.IsSuccess);
+        pub1.Verify(p => p.Publish(
+            It.Is<TaskSubmittedForReviewEvent>(e => e.TaskId == task1.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
+        pub1.Verify(p => p.Publish(It.IsAny<TaskMovedEvent>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // 2. InProgress -> Review
         var task2 = TaskItem.Create(project.Id, board.Id, inProgCol.Id, "Task From InProg", "", TaskType.Task, TaskPriority.Medium, pmId, null, null).Value!;
@@ -195,25 +199,86 @@ public sealed class WorkflowPhase3NotificationTests
         resolver.Setup(r => r.ResolveProjectManagerUserIdAsync(taskId, empId, It.IsAny<CancellationToken>())).ReturnsAsync(pmId);
         resolver.Setup(r => r.ResolveProjectManagerUserIdAsync(taskId, pmId, It.IsAny<CancellationToken>())).ReturnsAsync((Guid?)null);
 
+        var activities = new List<ActivityLog>();
+        var activityRepo = new Mock<IActivityLogRepository>();
+        activityRepo.Setup(r => r.GetByTaskIdAsync(taskId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => activities.ToList());
+
+        var handler = new TaskAssignmentNotificationHandler(
+            notifService.Object, resolver.Object,
+            new Mock<ITaskItemRepository>().Object, new Mock<IProjectRepository>().Object,
+            new Mock<ILogger<TaskAssignmentNotificationHandler>>().Object,
+            activityRepo.Object);
+
+        // 1. Employee gửi Review lần 1 (round R0) -> gửi đúng PM kèm deduplicationKey R0
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, cycle1), CancellationToken.None);
+        // 2. Tự kéo ra kéo vào Review liên tục (chưa bị Reject) trong cùng khung 10 phút -> tạo CÙNG deduplicationKey R0 để chống spam PM
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, cycle2), CancellationToken.None);
+        Assert.Single(sentKeys);
+        Assert.Contains(sentKeys, k => k.StartsWith($"TASK:{taskId}:SUBMIT_REVIEW:R0:", StringComparison.Ordinal));
+
+        // 3. PM bấm Từ chối (ghi nhận ActivityType.TaskRejected) -> Assignee sửa và gửi duyệt lại NGAY trong cùng khung 10 phút:
+        //    BẮT BUỘC tạo deduplicationKey mới (R1) để PM nhận được thông báo gửi lại!
+        activities.Add(ActivityLog.Create(pmId, null, ActivityType.TaskRejected, taskId, "Yêu cầu chỉnh sửa", "Lý do").Value!);
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, Guid.NewGuid()), CancellationToken.None);
+        Assert.Equal(2, sentKeys.Count);
+        Assert.Contains(sentKeys, k => k.StartsWith($"TASK:{taskId}:SUBMIT_REVIEW:R1:", StringComparison.Ordinal));
+
+        // 4. Lại tự kéo ra kéo vào ở vòng R1 (assignee tự rút chỉ ghi TaskMoved, không ghi TaskReviewWithdrawn) -> vẫn không gửi trùng key R1
+        activities.Add(ActivityLog.Create(empId, null, ActivityType.TaskMoved, taskId, "Đã rút công việc khỏi Chờ duyệt", "Review -> InProgress").Value!);
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, Guid.NewGuid()), CancellationToken.None);
+        Assert.Equal(2, sentKeys.Count);
+
+        // 5. PM tự kéo thẻ khỏi Chờ duyệt không bấm Từ chối (ghi ActivityType.TaskReviewWithdrawn) ->
+        //    Assignee gửi duyệt lại NGAY trong cùng khung 10 phút -> tạo key mới R2, PM BẮT BUỘC nhận được thông báo!
+        activities.Add(ActivityLog.Create(pmId, null, ActivityType.TaskReviewWithdrawn, taskId, "Đã rút công việc khỏi Chờ duyệt", "Review -> InProgress").Value!);
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, Guid.NewGuid()), CancellationToken.None);
+        Assert.Equal(3, sentKeys.Count);
+        Assert.Contains(sentKeys, k => k.StartsWith($"TASK:{taskId}:SUBMIT_REVIEW:R2:", StringComparison.Ordinal));
+
+        // 6. PM tự gửi Review -> không tự gửi thông báo cho chính PM
+        notifService.Invocations.Clear();
+        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", pmId, Guid.NewGuid()), CancellationToken.None);
+        notifService.Verify(s => s.SendToUsersAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationType>(), It.IsAny<NotificationPriority>(),
+            It.IsAny<Guid>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task WithdrawFromReview_NotifiesAssigneeWhenOtherUserMoves_AndSkipsSelf()
+    {
+        var pmId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var taskId = Guid.NewGuid();
+        var projectId = Guid.NewGuid();
+        var boardId = Guid.NewGuid();
+
+        var notifService = new Mock<INotificationService>();
+        var resolver = new Mock<ITaskNotificationRecipientResolver>();
+        // PM kéo ra -> báo cho assignee
+        resolver.Setup(r => r.ResolveActiveAssigneesAsync(taskId, pmId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { assigneeId });
+        // Assignee tự kéo ra -> không tự báo cho mình
+        resolver.Setup(r => r.ResolveActiveAssigneesAsync(taskId, assigneeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<Guid>());
+
         var handler = new TaskAssignmentNotificationHandler(
             notifService.Object, resolver.Object,
             new Mock<ITaskItemRepository>().Object, new Mock<IProjectRepository>().Object,
             new Mock<ILogger<TaskAssignmentNotificationHandler>>().Object);
 
-        // 1. Employee gửi Review chu kỳ 1 -> gửi đúng PM kèm deduplicationKey gắn với cycle1
-        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, cycle1), CancellationToken.None);
-        // 2. Retry cùng chu kỳ 1 -> tạo cùng key (DB Unique Index / NotificationService sẽ chặn trùng)
-        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, cycle1), CancellationToken.None);
-        // 3. Chu kỳ mới sau Reject (cycle2) -> tạo key mới khác hẳn cycle1
-        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", empId, cycle2), CancellationToken.None);
+        await handler.Handle(new TaskWithdrawnFromReviewEvent(taskId, projectId, boardId, "Task A", "Đang thực hiện", pmId), CancellationToken.None);
+        notifService.Verify(s => s.SendToUsersAsync(
+            It.IsAny<string>(), It.Is<string>(c => c.Contains("Đang thực hiện")),
+            NotificationType.Task, NotificationPriority.Normal, pmId,
+            It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { assigneeId })),
+            taskId, null, null, projectId, boardId, "TASK_REVIEW_WITHDRAWN", null, true,
+            It.IsAny<CancellationToken>()), Times.Once);
 
-        Assert.Equal(2, sentKeys.Count);
-        Assert.Contains($"TASK:{taskId}:SUBMIT_REVIEW:{cycle1}", sentKeys);
-        Assert.Contains($"TASK:{taskId}:SUBMIT_REVIEW:{cycle2}", sentKeys);
-
-        // 4. PM tự gửi Review -> không tự gửi thông báo cho chính PM
         notifService.Invocations.Clear();
-        await handler.Handle(new TaskSubmittedForReviewEvent(taskId, projectId, boardId, "Task R1", pmId, Guid.NewGuid()), CancellationToken.None);
+        await handler.Handle(new TaskWithdrawnFromReviewEvent(taskId, projectId, boardId, "Task A", "Đang thực hiện", assigneeId), CancellationToken.None);
         notifService.Verify(s => s.SendToUsersAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationType>(), It.IsAny<NotificationPriority>(),
             It.IsAny<Guid>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(),

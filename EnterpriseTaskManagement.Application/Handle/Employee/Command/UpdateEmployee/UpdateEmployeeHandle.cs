@@ -181,6 +181,33 @@ public sealed class UpdateEmployeeCommandHandler
         if (!department.IsActive)
             return Result.Failure(EmployeeErrors.DepartmentInactive);
 
+        if (!scope.HasFullAccess && employee.UserId != actorUserId)
+        {
+            var actorMember = await _departmentMemberRepository.GetMemberAsync(
+                employee.DepartmentId,
+                actorUserId,
+                cancellationToken);
+            var targetMember = await _departmentMemberRepository.GetMemberAsync(
+                employee.DepartmentId,
+                employee.UserId,
+                cancellationToken);
+
+            var actorIsDeptHead =
+                department.ManagerUserId == actorUserId ||
+                (actorMember is { IsActive: true } && actorMember.Role == DepartmentMemberRole.Head);
+            var targetIsDeptHead =
+                department.ManagerUserId == employee.UserId ||
+                (targetMember is { IsActive: true } && targetMember.Role == DepartmentMemberRole.Head);
+
+            if (!actorIsDeptHead && targetIsDeptHead)
+            {
+                return Result.Failure(new Error(
+                    "Employee.CannotModifyDepartmentHead",
+                    "Phó phòng không có quyền chỉnh sửa hồ sơ hoặc chức vụ của Trưởng phòng.",
+                    ErrorType.Forbidden));
+            }
+        }
+
         var position = await _positionRepository.GetByIdAsync(
             request.PositionId,
             cancellationToken);

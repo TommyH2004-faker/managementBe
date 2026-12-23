@@ -16,7 +16,8 @@ public sealed record GetCalendarTasksQuery(
     TaskPriority? Priority = null,
     bool? OnlyMine = null,
     bool IncludeCreatedByMe = false,
-    bool UnassignedOnly = false
+    bool UnassignedOnly = false,
+    bool OverdueOnly = false
 ) : IRequest<Result<CalendarTasksResponseDto>>;
 
 public sealed class GetCalendarTasksQueryHandler
@@ -48,7 +49,8 @@ public sealed class GetCalendarTasksQueryHandler
             request.Priority,
             request.IncludeCreatedByMe,
             request.UnassignedOnly,
-            cancellationToken);
+            cancellationToken,
+            request.OverdueOnly);
 
         if (guardResult.IsFailure)
             return Result.Failure<CalendarTasksResponseDto>(guardResult.Error);

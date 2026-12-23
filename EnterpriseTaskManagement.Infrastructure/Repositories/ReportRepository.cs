@@ -540,6 +540,8 @@ public sealed class ReportRepository : IReportRepository
             if (totalTasks > 0)
             {
                 progress = (int)Math.Round(completedTasks * 100.0 / totalTasks);
+                if (completedTasks < totalTasks && progress >= 100)
+                    progress = 99;
             }
             else
             {

@@ -100,10 +100,11 @@ public sealed class ChecklistRepository : IChecklistRepository
         }
         else if (children.Count > 0)
         {
-            // Trung bình đồng đều theo tiến độ các công việc con (không dùng StoryPoint).
-            progress = (int)Math.Round(
+            // Trung bình đồng đều theo tiến độ các công việc con (không dùng StoryPoint), trần 95% khi task cha chưa Done.
+            var rawParentProgress = (int)Math.Round(
                 children.Average(child => child.Progress),
                 MidpointRounding.AwayFromZero);
+            progress = Math.Min(95, rawParentProgress);
         }
         else
         {
@@ -131,9 +132,10 @@ public sealed class ChecklistRepository : IChecklistRepository
                         item => item.IsCompleted,
                         cancellationToken);
 
-                progress = (int)Math.Round(
+                var rawLeafProgress = (int)Math.Round(
                     (double)completedItems / totalItems * 100,
                     MidpointRounding.AwayFromZero);
+                progress = Math.Min(95, rawLeafProgress);
             }
             var activeChecklists = await _context.Checklists
                 .Include(c => c.Items.Where(i => !i.IsDeleted))

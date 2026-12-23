@@ -153,6 +153,23 @@ public class DepartmentController : ApiController
         return HandleResult(result);
     }
 
+    [HttpPatch("{departmentId:guid}/members/{userId:guid}/position")]
+    [Authorize(Policy = PermissionConstants.Employee.Update)]
+    public async Task<IActionResult> UpdateMemberPosition(
+        [FromRoute] Guid departmentId,
+        [FromRoute] Guid userId,
+        [FromBody] UpdateDepartmentMemberPositionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new EnterpriseTaskManagement.Application.Handle.Department.command.UpdateMemberPosition.UpdateDepartmentMemberPositionCommand(
+            departmentId,
+            userId,
+            request.PositionId);
+
+        var result = await _mediator.Send(command, cancellationToken);
+        return HandleResult(result);
+    }
+
     [HttpDelete("{departmentId:guid}/members/{userId:guid}")]
     [Authorize(Policy = PermissionConstants.DepartmentMember.Remove)]
     public async Task<IActionResult> RemoveMember(

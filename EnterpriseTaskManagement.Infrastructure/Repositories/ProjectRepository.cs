@@ -848,6 +848,22 @@ public sealed class ProjectRepository : IProjectRepository
             ))
             .ToListAsync(cancellationToken);
 
+        var pageProjectIds = items.Select(x => x.Id).ToList();
+        // 1A: Nếu dự án còn BẤT KỲ công việc nào chưa Done (kể cả công việc cha), tiến độ dự án tối đa 99%
+        var projectsWithIncompleteTasks = pageProjectIds.Count > 0
+            ? (await _db.TaskItems
+                .AsNoTracking()
+                .Where(t =>
+                    pageProjectIds.Contains(t.ProjectId) &&
+                    !t.IsDeleted &&
+                    !t.IsArchived &&
+                    t.Status != DomainTaskStatus.Done)
+                .Select(t => t.ProjectId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+                .ToHashSet()
+            : new HashSet<Guid>();
+
         var candidateManagerIds = new HashSet<Guid>();
         var managedDepartmentIds = new HashSet<Guid>();
         var pmManagedProjectIds = new HashSet<Guid>();
@@ -943,8 +959,13 @@ public sealed class ProjectRepository : IProjectRepository
                 }
             }
 
+            var cappedProgress = projectsWithIncompleteTasks.Contains(item.Id)
+                ? Math.Min(99, item.Progress)
+                : item.Progress;
+
             enrichedItems.Add(item with
             {
+                Progress = cappedProgress,
                 IsOverdue = isOverdue,
                 OverdueDays = overdueDays,
                 AllowedActions = ProjectPolicy.GetAllowedActions(
@@ -1105,12 +1126,25 @@ public sealed class ProjectRepository : IProjectRepository
                  t.DueDate.HasValue &&
                  t.DueDate.Value < startOfTodayUtc);
 
+        // 1A: Đếm tất cả công việc chưa Done (bao gồm cả công việc cha lẫn công việc lá) khớp 100% với CountIncompleteTasksAsync
+        var incompleteTaskCount = await _db.TaskItems
+            .AsNoTracking()
+            .CountAsync(
+                t => t.ProjectId == projectId &&
+                     !t.IsDeleted &&
+                     !t.IsArchived &&
+                     t.Status != DomainTaskStatus.Done,
+                cancellationToken);
+
         // Trung bình đồng đều tiến độ các công việc lá (không dùng StoryPoint).
+        // 1A: Nếu dự án còn bất kỳ công việc nào chưa Done (kể cả công việc cha), tiến độ dự án tối đa 99%.
         var overallProgress = totalTasks > 0
             ? (int)Math.Round(
                 tasks.Average(t => t.Progress),
                 MidpointRounding.AwayFromZero)
             : 0;
+        if ((completedTasks < totalTasks || incompleteTaskCount > 0) && overallProgress >= 100)
+            overallProgress = 99;
 
         var milestones = await _db.ProjectMilestones
             .AsNoTracking()
@@ -1137,6 +1171,7 @@ public sealed class ProjectRepository : IProjectRepository
             InProgressTasks = inProgressTasks,
             ReviewTasks = reviewTasks,
             TodoTasks = todoTasks,
+            IncompleteTaskCount = incompleteTaskCount,
             OverdueTaskCount = overdueTaskCount,
 
             TotalMilestones = milestones.Count,

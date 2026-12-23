@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Application.Common.Authorization;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.ChangeProjectStatus;
 using EnterpriseTaskManagement.Application.Features.Projects.Commands.DeleteProject;
 using EnterpriseTaskManagement.Application.Handle.Department.command.UpdateMemberRole;
+using EnterpriseTaskManagement.Application.Handle.Employee.Command.UpdateEmployee;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.ChangeProjectStatus;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.DeleteProject;
 using EnterpriseTaskManagement.Application.Repositories;
@@ -361,5 +362,107 @@ public sealed class Phase1AuthorizationRemediationTests
 
         var projectAccess = new ProjectAccessService(db, currentUser.Object);
         Assert.False(await projectAccess.CanCreateProjectInDepartmentAsync(regularUser.Id, dept.Id));
+    }
+
+    [Fact]
+    public async Task DeputyHead_CanUpdateMemberPosition_ButCannotUpdateDepartmentHeadPosition()
+    {
+        var deputyUser = CreateUser("deputy_pos", "deputy.pos@gmail.com");
+        var headUser = CreateUser("head_pos", "head.pos@gmail.com");
+        var memberUser = CreateUser("member_pos", "member.pos@gmail.com");
+        deputyUser.ActivateAsAdminCreatedAccount();
+        headUser.ActivateAsAdminCreatedAccount();
+        memberUser.ActivateAsAdminCreatedAccount();
+
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.SetupGet(x => x.UserId).Returns(deputyUser.Id);
+        currentUser.SetupGet(x => x.IsAdmin).Returns(false);
+
+        await using var db = CreateInMemoryDb(currentUser.Object);
+
+        var dept = Department.Create("DEP_POS", "Phòng Nhân Sự", "Mô tả", true).Value!;
+        dept.SetManager(headUser.Id);
+
+        var staffPos = Position.Create("STAFF_POS", "Nhân viên", "Nhân viên").Value!;
+        var seniorPos = Position.Create("SENIOR_POS", "Chuyên viên", "Chuyên viên").Value!;
+
+        var deputyProfile = EmployeeProfile.Create(deputyUser.Id, "EMP201", "Phó phòng", "deputy.pos@gmail.com", dept.Id, staffPos.Id).Value!;
+        var headProfile = EmployeeProfile.Create(headUser.Id, "EMP202", "Trưởng phòng", "head.pos@gmail.com", dept.Id, staffPos.Id).Value!;
+        var memberProfile = EmployeeProfile.Create(memberUser.Id, "EMP203", "Thành viên", "member.pos@gmail.com", dept.Id, staffPos.Id).Value!;
+
+        db.Users.AddRange(deputyUser, headUser, memberUser);
+        db.Departments.Add(dept);
+        db.Positions.AddRange(staffPos, seniorPos);
+        db.EmployeeProfiles.AddRange(deputyProfile, headProfile, memberProfile);
+        db.DepartmentMembers.AddRange(
+            DepartmentMember.Create(dept.Id, headUser.Id, DepartmentMemberRole.Head).Value!,
+            DepartmentMember.Create(dept.Id, deputyUser.Id, DepartmentMemberRole.DeputyHead).Value!,
+            DepartmentMember.Create(dept.Id, memberUser.Id, DepartmentMemberRole.Member).Value!);
+        await db.SaveChangesAsync();
+
+        var empRepo = new EmployeeProfileRepository(db);
+        var userRepo = new UserRepository(db, NullLogger<UserRepository>.Instance);
+        var deptRepo = new Mock<IDepartmentRepository>();
+        deptRepo.Setup(x => x.GetByIdAsync(dept.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(dept);
+        deptRepo.Setup(x => x.GetPagedAsync(
+                It.IsAny<System.Linq.Expressions.Expression<Func<Department, bool>>>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<System.Linq.Expressions.Expression<Func<Department, object>>?>(),
+                It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Department> { dept });
+        var memberRepo = new DepartmentMemberRepository(db);
+        var posRepo = new PositionRepository(db);
+        var sessionRepo = new Mock<IUserSessionRepository>();
+
+        var handler = new UpdateEmployeeCommandHandler(
+            empRepo,
+            userRepo,
+            deptRepo.Object,
+            memberRepo,
+            posRepo,
+            new Mock<IAuditTrail>().Object,
+            new UnitOfWork(db),
+            currentUser.Object,
+            sessionRepo.Object);
+
+        // 1. Phó phòng đổi Position cho Thành viên thường cùng phòng -> Thành công
+        var updateMemberRes = await handler.Handle(
+            new UpdateEmployeeCommand
+            {
+                EmployeeId = memberProfile.Id,
+                EmployeeCode = memberProfile.EmployeeCode,
+                FullName = memberProfile.FullName,
+                Email = memberProfile.Email,
+                DepartmentId = dept.Id,
+                PositionId = seniorPos.Id,
+                JoinedDate = memberProfile.JoinedDate,
+                IsActive = true
+            },
+            CancellationToken.None);
+
+        Assert.True(updateMemberRes.IsSuccess);
+        Assert.Equal(seniorPos.Id, memberProfile.PositionId);
+
+        // 2. Phó phòng cố đổi Position cho Trưởng phòng -> Bị chặn 403
+        var updateHeadRes = await handler.Handle(
+            new UpdateEmployeeCommand
+            {
+                EmployeeId = headProfile.Id,
+                EmployeeCode = headProfile.EmployeeCode,
+                FullName = headProfile.FullName,
+                Email = headProfile.Email,
+                DepartmentId = dept.Id,
+                PositionId = seniorPos.Id,
+                JoinedDate = headProfile.JoinedDate,
+                IsActive = true
+            },
+            CancellationToken.None);
+
+        Assert.True(updateHeadRes.IsFailure);
+        Assert.Equal("Employee.CannotModifyDepartmentHead", updateHeadRes.Error.Code);
+        Assert.Equal(staffPos.Id, headProfile.PositionId);
     }
 }

@@ -90,32 +90,68 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
         var oldStatus = project.Status;
         var incompleteTasksOnComplete = 0;
 
+        if (action == "reopen" && project.Status == ProjectStatus.Cancelled && !isAdmin)
+        {
+            return Result.Failure(new Error(
+                "Project.ReopenCancelledForbidden",
+                "Chỉ Quản trị viên hệ thống mới có quyền mở lại dự án đã hủy.",
+                ErrorType.Forbidden));
+        }
+
         if (action == "complete")
         {
             incompleteTasksOnComplete = await _taskItemRepository.CountIncompleteTasksAsync(
                 project.Id,
                 cancellationToken);
 
-            if (incompleteTasksOnComplete > 0 && !request.Force)
+            if (incompleteTasksOnComplete > 0)
             {
-                return Result.Failure(new Error(
-                    "Project.IncompleteTasksExist",
-                    $"Còn {incompleteTasksOnComplete} công việc chưa hoàn thành trong dự án. Vui lòng hoàn tất toàn bộ công việc hoặc xác nhận vẫn hoàn thành dự án.",
-                    ErrorType.Validation));
+                if (!request.Force)
+                {
+                    return Result.Failure(new Error(
+                        "Project.IncompleteTasksExist",
+                        $"Còn {incompleteTasksOnComplete} công việc chưa hoàn thành trong dự án. Vui lòng hoàn tất toàn bộ công việc trước khi đóng dự án (chỉ Quản trị viên hoặc Trưởng phòng chủ quản mới có thể đóng sớm kèm lý do).",
+                        ErrorType.Validation));
+                }
+
+                bool isDepartmentHead = currentUserId.HasValue &&
+                    _projectAccessService is not null &&
+                    await _projectAccessService.IsDepartmentHeadAsync(
+                        currentUserId.Value,
+                        project.DepartmentId,
+                        cancellationToken);
+
+                if (!isAdmin && !isDepartmentHead)
+                {
+                    return Result.Failure(new Error(
+                        "Project.ForceCompleteForbidden",
+                        "Chỉ Quản trị viên hoặc Trưởng phòng chủ quản mới có quyền đóng sớm dự án khi vẫn còn công việc chưa hoàn thành.",
+                        ErrorType.Forbidden));
+                }
+
+                var forceReason = request.Reason?.Trim() ?? string.Empty;
+                if (forceReason.Length < 5)
+                {
+                    return Result.Failure(new Error(
+                        "Project.ForceCompleteReasonRequired",
+                        "Vui lòng nhập lý do đóng sớm dự án (tối thiểu 5 ký tự) khi vẫn còn công việc chưa hoàn thành.",
+                        ErrorType.Validation));
+                }
             }
         }
 
+        var trimmedReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         var result = action switch
         {
             "start"      => project.Start(_currentUser.UserId),
-            "planning" or "replan" => project.ReturnToPlanning(request.Reason, _currentUser.UserId),
-            "complete"   => project.Complete(_currentUser.UserId),
-            "cancel"     => project.Cancel(request.Reason, _currentUser.UserId),
-            "onhold"     => project.PutOnHold(request.Reason, _currentUser.UserId),
+            "planning" or "replan" => project.ReturnToPlanning(trimmedReason, _currentUser.UserId),
+            "complete"   => project.Complete(_currentUser.UserId, reason: request.Force && incompleteTasksOnComplete > 0 ? trimmedReason : null),
+            "cancel"     => project.Cancel(trimmedReason, _currentUser.UserId),
+            "onhold"     => project.PutOnHold(trimmedReason, _currentUser.UserId),
             "resume"     => project.Resume(_currentUser.UserId),
             "reopen"     => project.Reopen(_currentUser.UserId),
             "activate"   => project.Status == ProjectStatus.OnHold ? project.Resume(_currentUser.UserId) : project.Start(_currentUser.UserId),
-            "deactivate" => project.PutOnHold(request.Reason ?? "Dự án tạm ngưng hoạt động.", _currentUser.UserId),
+            "deactivate" => project.PutOnHold(trimmedReason ?? "Dự án tạm ngưng hoạt động.", _currentUser.UserId),
             _ => Result.Failure(ProjectErrors.InvalidProjectAction)
         };
 
@@ -123,14 +159,14 @@ public sealed class ChangeProjectStatusCommandHandler : IRequestHandler<ChangePr
             return result;
 
         var activityDescription = action == "complete" && request.Force && incompleteTasksOnComplete > 0
-            ? $"Bắt buộc hoàn thành dự án '{project.Name}' (force) khi còn {incompleteTasksOnComplete} công việc chưa hoàn thành"
+            ? $"Bắt buộc hoàn thành dự án '{project.Name}' (force) khi còn {incompleteTasksOnComplete} công việc chưa hoàn thành — Lý do: {trimmedReason}"
             : $"Dự án '{project.Name}': {request.Action}";
 
         await _audit.RecordAsync(
             AuditModule.ProjectManagement, AuditEntityType.Project, project.Id, AuditAction.ChangeStatus,
             $"Đổi trạng thái dự án '{project.Name}': {oldStatus} -> {project.Status}." +
             (action == "complete" && request.Force && incompleteTasksOnComplete > 0
-                ? $" (Force complete với {incompleteTasksOnComplete} công việc tồn đọng)"
+                ? $" (Force complete với {incompleteTasksOnComplete} công việc tồn đọng — Lý do: {trimmedReason})"
                 : string.Empty),
             newValues: new { request.Action, request.Reason, request.Force, IncompleteTasksCount = incompleteTasksOnComplete, FromStatus = oldStatus, ToStatus = project.Status },
             cancellationToken: cancellationToken);

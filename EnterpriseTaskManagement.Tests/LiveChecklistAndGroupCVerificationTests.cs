@@ -179,8 +179,8 @@ public sealed class LiveChecklistAndGroupCVerificationTests
             db.KanbanColumns.AddRange(todoCol, doneCol);
             await db.SaveChangesAsync();
 
-            // S5 + S15 trên PostgreSQL thật:
-            // Tạo task mới với DueDate >= hôm nay (vượt EndDate dự án quá hạn) -> thành công + cảnh báo
+            // 1A trên PostgreSQL thật:
+            // Đặt hạn vượt EndDate của dự án quá hạn -> bị chặn cứng Project.ExpiredNeedExtend (yêu cầu gia hạn dự án trước)
             currentUserMock.Setup(u => u.UserId).Returns(pmId);
             currentUserMock.Setup(u => u.IsAdmin).Returns(false);
             var access = new ProjectAccessService(db, currentUserMock.Object);
@@ -194,8 +194,8 @@ public sealed class LiveChecklistAndGroupCVerificationTests
                 DateTime.UtcNow.Date,
                 DateTime.UtcNow.Date.AddDays(5),
                 rejectPastDueDate: true);
-            Assert.True(s5Schedule.IsSuccess);
-            Assert.NotEmpty(s5Schedule.Value);
+            Assert.True(s5Schedule.IsFailure);
+            Assert.Equal("Project.ExpiredNeedExtend", s5Schedule.Error.Code);
 
             // Tạo 1 task không ngày (S15) + 1 task chưa Done (S7)
             var undatedTask = TaskItem.Create(
@@ -224,8 +224,9 @@ public sealed class LiveChecklistAndGroupCVerificationTests
             Assert.Equal("Project.AccessDenied", ProjectErrors.ProjectAccessDenied.Code);
             Assert.Equal(ErrorType.Forbidden, ProjectErrors.ProjectAccessDenied.Type);
 
-            // S7 trên PostgreSQL thật: Complete dự án khi còn 1 task chưa Done -> chặn nếu force=false, thành công nếu force=true
+            // 2A trên PostgreSQL thật: Complete khi còn task chưa Done -> chặn nếu force=false, chặn PM nếu force=true, thành công khi Admin force=true + có lý do
             currentUserMock.Setup(u => u.UserId).Returns(pmId);
+            currentUserMock.Setup(u => u.IsAdmin).Returns(false);
             var projRepoMock = new Mock<IProjectRepository>();
             projRepoMock.Setup(r => r.GetByIdAsync(expiredProj.Id, It.IsAny<CancellationToken>())).ReturnsAsync(expiredProj);
             var uowMock = new Mock<IUnitOfWork>();
@@ -244,7 +245,12 @@ public sealed class LiveChecklistAndGroupCVerificationTests
             Assert.True(blockComplete.IsFailure);
             Assert.Equal("Project.IncompleteTasksExist", blockComplete.Error.Code);
 
-            var forceComplete = await statusHandler.Handle(new ChangeProjectStatusCommand(expiredProj.Id, "complete", Force: true), CancellationToken.None);
+            var pmForceDenied = await statusHandler.Handle(new ChangeProjectStatusCommand(expiredProj.Id, "complete", Reason: "PM thử ép đóng", Force: true), CancellationToken.None);
+            Assert.True(pmForceDenied.IsFailure);
+            Assert.Equal("Project.ForceCompleteForbidden", pmForceDenied.Error.Code);
+
+            currentUserMock.Setup(u => u.IsAdmin).Returns(true);
+            var forceComplete = await statusHandler.Handle(new ChangeProjectStatusCommand(expiredProj.Id, "complete", Reason: "Hoàn thành sớm giai đoạn 1 theo phê duyệt", Force: true), CancellationToken.None);
             Assert.True(forceComplete.IsSuccess);
             Assert.Equal(ProjectStatus.Completed, expiredProj.Status);
         }

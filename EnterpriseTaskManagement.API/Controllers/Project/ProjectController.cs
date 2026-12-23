@@ -190,10 +190,11 @@ public sealed class ProjectController(IMediator mediator) : ApiController
     public async Task<IActionResult> Complete(
         Guid projectId,
         [FromQuery] bool force = false,
+        [FromBody] StatusReasonRequest? request = null,
         CancellationToken cancellationToken = default)
     {
         var result = await mediator.Send(
-            new ChangeProjectStatusCommand(projectId, "complete", Force: force),
+            new ChangeProjectStatusCommand(projectId, "complete", request?.Reason, Force: force),
             cancellationToken);
         return HandleResult(result);
     }

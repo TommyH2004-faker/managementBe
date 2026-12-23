@@ -782,12 +782,15 @@ public sealed class TaskItem : AggregateRoot
 
     /// <summary>
     /// Cập nhật Progress được tính từ ChecklistItem hoặc Child Task.
-    /// Không được gọi khi thay đổi Kanban Status.
+    /// Task chưa ở trạng thái Done luôn bị chặn trần tối đa 95%.
     /// </summary>
     public Result UpdateProgress(int progress)
     {
         if (progress < 0 || progress > 100)
             return Result.Failure(CommonErrors.Validation);
+
+        if (Status != Enums.TaskManagementEnum.TaskStatus.Done && progress > 95)
+            progress = 95;
 
         Progress = progress;
         return Result.Success();

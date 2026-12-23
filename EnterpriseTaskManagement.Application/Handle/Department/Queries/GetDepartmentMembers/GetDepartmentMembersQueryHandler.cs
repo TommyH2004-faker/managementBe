@@ -51,14 +51,33 @@ public sealed class GetDepartmentMembersQueryHandler
             request.DepartmentId,
             cancellationToken);
 
+        var validMembers = members
+            .Where(m =>
+            {
+                if (m.User is { IsDeleted: true })
+                    return false;
+
+                var emp = m.User?.EmployeeProfile;
+                if (emp is not null)
+                {
+                    if (emp.IsDeleted)
+                        return false;
+                    if (emp.DepartmentId != Guid.Empty && emp.DepartmentId != request.DepartmentId)
+                        return false;
+                }
+
+                return true;
+            })
+            .ToList();
+
         Guid? effectiveHeadUserId = department.ManagerUserId;
         if (!effectiveHeadUserId.HasValue || effectiveHeadUserId.Value == Guid.Empty)
         {
-            effectiveHeadUserId = members
+            effectiveHeadUserId = validMembers
                 .FirstOrDefault(m => m.IsActive && m.Role == DepartmentMemberRole.Head)
                 ?.UserId;
         }
-        var response = members.Select(m =>
+        var response = validMembers.Select(m =>
         {
             var emp = m.User?.EmployeeProfile;
             var displayRole = (effectiveHeadUserId.HasValue && m.UserId == effectiveHeadUserId.Value)
@@ -69,16 +88,20 @@ public sealed class GetDepartmentMembersQueryHandler
                 Id = m.Id,
                 DepartmentId = m.DepartmentId,
                 UserId = m.UserId,
+                EmployeeId = emp?.Id,
                 EmployeeCode = emp?.EmployeeCode ?? string.Empty,
                 FullName = emp?.FullName ?? (m.User != null ? $"{m.User.FirstName} {m.User.LastName}".Trim() : string.Empty),
                 Email = emp?.Email ?? m.User?.Email?.Value ?? string.Empty,
                 AvatarUrl = m.User?.AvatarUrl,
                 Role = displayRole,
                 RoleName = GetRoleDisplayName(displayRole),
+                PositionId = emp?.PositionId,
+                PositionCode = emp?.Position?.Code,
                 PositionName = emp?.Position?.Name,
-                JoinedDate = m.JoinedDate,
+                UserStatus = m.User?.Status.ToString() ?? "Active",
+                JoinedDate = emp?.JoinedDate ?? m.JoinedDate,
                 LeftDate = m.LeftDate,
-                IsActive = m.IsActive
+                IsActive = emp?.IsActive ?? m.IsActive
             };
         })
         .OrderBy(r => r.Role)

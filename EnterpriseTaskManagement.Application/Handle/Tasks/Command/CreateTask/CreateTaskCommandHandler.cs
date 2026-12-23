@@ -188,15 +188,6 @@ public sealed class CreateTaskCommandHandler
                     ErrorType.Validation));
             }
 
-            if (project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Planning &&
-                status != Domain.Enums.TaskManagementEnum.TaskStatus.Todo)
-            {
-                return Result.Failure<TaskCard>(new Error(
-                    "Project.PlanningOnlyTodoAllowed",
-                    "Dự án đang ở giai đoạn Lên kế hoạch (Planning). Chỉ được phép tạo công việc chuẩn bị ở cột Cần làm (Todo); Quản lý dự án vui lòng kích hoạt dự án trước khi thực thi.",
-                    ErrorType.Validation));
-            }
-
             var wipResult = await _wipLimitChecker.EnsureCanAddAsync(
                 column,
                 additionalCount: 1,

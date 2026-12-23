@@ -35,7 +35,11 @@ public sealed record CalendarTaskDto(
     IReadOnlyList<CalendarAssigneeDto> Assignees,
     string SpanType,
     bool CanEdit,
-    bool CanRemind
+    bool CanRemind,
+    uint Version = 0,
+    bool IsAssignedToMe = false,
+    bool IsCreatedByMe = false,
+    bool IsDelegatedByMe = false
 );
 
 public sealed record CalendarFilterOptions(
@@ -46,7 +50,8 @@ public sealed record CalendarFilterOptions(
     TaskPriority? Priority = null,
     bool IncludeCreatedByMe = false,
     bool UnassignedOnly = false,
-    bool IsAdmin = false
+    bool IsAdmin = false,
+    bool OverdueOnly = false
 );
 
 public sealed record CalendarTasksResponseDto(

@@ -8,6 +8,11 @@ public sealed class NotificationOptions
     /// Múi giờ hiển thị trong nội dung thông báo (mặc định Asia/Ho_Chi_Minh). Dữ liệu lưu DB vẫn là UTC.
     /// </summary>
     public string DisplayTimeZone { get; set; } = "Asia/Ho_Chi_Minh";
+
+    /// <summary>
+    /// Bật/tắt gửi thông báo qua Email (qua OutboxProcessorService) cho các sự kiện quan trọng khi người dùng không trực tuyến.
+    /// </summary>
+    public bool EmailEnabled { get; set; } = true;
 }
 
 public static class NotificationTimeFormatter

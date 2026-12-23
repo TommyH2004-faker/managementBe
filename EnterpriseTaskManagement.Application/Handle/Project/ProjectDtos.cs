@@ -99,6 +99,8 @@ public sealed class ProjectProgress
     public int InProgressTasks { get; init; }
     public int ReviewTasks { get; init; }
     public int TodoTasks { get; init; }
+    public int IncompleteTaskCount { get; init; }
+    public bool HasIncompleteTasks => IncompleteTaskCount > 0;
     public int OverdueTaskCount { get; init; }
     public int TotalMilestones { get; init; }
     public int CompletedMilestones { get; init; }

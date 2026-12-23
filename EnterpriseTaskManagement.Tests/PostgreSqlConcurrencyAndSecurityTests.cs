@@ -331,6 +331,65 @@ public sealed class PostgreSqlConcurrencyAndSecurityTests
     }
 
     // =========================================================================
+    // TH3B: Một người Rút khỏi Review (MoveTask), một người Phê duyệt (Approve) cùng lúc (lặp 20 vòng)
+    // =========================================================================
+    [Fact]
+    public async Task PostgreSql_TH3B_ConcurrentWithdrawAndApprove_20Loops_ExactlyOneWinsNoOverwrite()
+    {
+        await using var factory = new PostgreSqlTestApiFactory();
+        await factory.InitializeDatabaseAsync();
+        var ctx = await factory.SeedWorkspaceAsync();
+        Assert.Equal("Npgsql.EntityFrameworkCore.PostgreSQL", factory.GetProviderName());
+
+        for (int loop = 1; loop <= ConcurrencyLoops; loop++)
+        {
+            var reviewTask = await factory.AddTaskToColumnAsync(
+                ctx.ProjectId, ctx.BoardId, ctx.ReviewColumnId, ctx.AdminUserId,
+                $"PG Withdraw vs Approve #{loop}", TaskStatusEnum.Review);
+
+            var results = await TestHelpers.RunConcurrentlyAsync(new Func<Task<(string Action, HttpStatusCode StatusCode)>>[]
+            {
+                async () =>
+                {
+                    using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+                    var resp = await client.PutAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/move", new
+                    {
+                        columnId = ctx.InProgressColumnId,
+                        position = 0,
+                        version = reviewTask.Version
+                    });
+                    return ("Withdraw", resp.StatusCode);
+                },
+                async () =>
+                {
+                    using var client = factory.CreateAuthenticatedClient(ctx.AdminToken);
+                    var resp = await client.PostAsJsonAsync($"/api/v1/tasks/{reviewTask.TaskId}/review/approve", new
+                    {
+                        version = reviewTask.Version
+                    });
+                    return ("Approve", resp.StatusCode);
+                }
+            });
+
+            Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.OK));
+            Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+
+            var (finalStatus, decisionActivities) = await factory.GetTaskStatusAndReviewActivitiesAsync(reviewTask.TaskId);
+            if (results[0].StatusCode == HttpStatusCode.OK)
+            {
+                Assert.Equal(TaskStatusEnum.InProgress, finalStatus);
+                Assert.Empty(decisionActivities);
+            }
+            else
+            {
+                Assert.Equal(TaskStatusEnum.Done, finalStatus);
+                Assert.Single(decisionActivities);
+                Assert.Equal(ActivityType.TaskApproved, decisionActivities[0]);
+            }
+        }
+    }
+
+    // =========================================================================
     // Bảo mật 1: Gửi chuỗi SQL Injection vào API tìm kiếm -> trả 200, không 500, không lộ dữ liệu
     // =========================================================================
     [Theory]

@@ -34,3 +34,11 @@ public sealed record TaskReopenedEvent(
     Guid BoardId,
     string TaskTitle,
     Guid ReopenedByUserId) : INotification;
+
+public sealed record TaskWithdrawnFromReviewEvent(
+    Guid TaskId,
+    Guid ProjectId,
+    Guid BoardId,
+    string TaskTitle,
+    string TargetColumnName,
+    Guid ActorUserId) : INotification;

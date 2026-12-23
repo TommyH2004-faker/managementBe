@@ -1,6 +1,7 @@
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -11,26 +12,30 @@ public sealed class TaskAssignmentNotificationHandler :
     INotificationHandler<TaskUnassignedEvent>,
     INotificationHandler<TaskCompletedEvent>,
     INotificationHandler<TaskSubmittedForReviewEvent>,
-    INotificationHandler<TaskReopenedEvent>
+    INotificationHandler<TaskReopenedEvent>,
+    INotificationHandler<TaskWithdrawnFromReviewEvent>
 {
     private readonly INotificationService _notificationService;
     private readonly ITaskNotificationRecipientResolver _taskRecipientResolver;
     private readonly ITaskItemRepository _taskItemRepository;
     private readonly IProjectRepository _projectRepository;
     private readonly ILogger<TaskAssignmentNotificationHandler> _logger;
+    private readonly IActivityLogRepository? _activityLogRepository;
 
     public TaskAssignmentNotificationHandler(
         INotificationService notificationService,
         ITaskNotificationRecipientResolver taskRecipientResolver,
         ITaskItemRepository taskItemRepository,
         IProjectRepository projectRepository,
-        ILogger<TaskAssignmentNotificationHandler> logger)
+        ILogger<TaskAssignmentNotificationHandler> logger,
+        IActivityLogRepository? activityLogRepository = null)
     {
         _notificationService = notificationService;
         _taskRecipientResolver = taskRecipientResolver;
         _taskItemRepository = taskItemRepository;
         _projectRepository = projectRepository;
         _logger = logger;
+        _activityLogRepository = activityLogRepository;
     }
 
     public async Task Handle(
@@ -148,7 +153,23 @@ public sealed class TaskAssignmentNotificationHandler :
             if (!managerUserId.HasValue || managerUserId.Value == Guid.Empty)
                 return;
 
-            var deduplicationKey = $"TASK:{notification.TaskId}:SUBMIT_REVIEW:{notification.ReviewCycleId}";
+            // Chống spam khi tự kéo ra kéo vào Review liên tục trong khung 10 phút,
+            // NHƯNG mỗi khi có quyết định Từ chối / Duyệt chính thức mới (reviewRound tăng) thì luôn tạo key mới để PM bắt buộc nhận được thông báo gửi duyệt lại.
+            var reviewRound = 0;
+            if (_activityLogRepository is not null)
+            {
+                var taskActivities = await _activityLogRepository.GetByTaskIdAsync(
+                    notification.TaskId,
+                    cancellationToken);
+                reviewRound = taskActivities.Count(a =>
+                    a.ActivityType is ActivityType.TaskRejected
+                        or ActivityType.TaskApproved
+                        or ActivityType.TaskReviewWithdrawn);
+            }
+
+            var utcNow = DateTime.UtcNow;
+            var tenMinBucket = $"{utcNow:yyyyMMddHH}_{utcNow.Minute / 10}";
+            var deduplicationKey = $"TASK:{notification.TaskId}:SUBMIT_REVIEW:R{reviewRound}:{tenMinBucket}";
 
             await _notificationService.SendToUsersAsync(
                 "Công việc chờ duyệt",
@@ -200,6 +221,42 @@ public sealed class TaskAssignmentNotificationHandler :
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to notify task reopen for {TaskId}", notification.TaskId);
+        }
+    }
+
+    public async Task Handle(
+        TaskWithdrawnFromReviewEvent notification,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // ResolveActiveAssigneesAsync tự loại trừ ActorUserId:
+            // - Nếu chính assignee tự rút khỏi Review -> không tự gửi thông báo cho mình
+            // - Nếu người khác (PM/Admin/đồng nghiệp) kéo task khỏi Review -> báo cho các assignee
+            var recipients = await _taskRecipientResolver.ResolveActiveAssigneesAsync(
+                notification.TaskId,
+                notification.ActorUserId,
+                cancellationToken);
+
+            if (recipients.Count == 0)
+                return;
+
+            await _notificationService.SendToUsersAsync(
+                "Công việc được chuyển khỏi Chờ duyệt",
+                $"Công việc '{notification.TaskTitle}' đã được chuyển từ Chờ duyệt về '{notification.TargetColumnName}'.",
+                NotificationType.Task,
+                NotificationPriority.Normal,
+                notification.ActorUserId,
+                recipients,
+                notification.TaskId,
+                projectId: notification.ProjectId,
+                boardId: notification.BoardId,
+                notificationCode: "TASK_REVIEW_WITHDRAWN",
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to notify review withdrawal for {TaskId}", notification.TaskId);
         }
     }
 }

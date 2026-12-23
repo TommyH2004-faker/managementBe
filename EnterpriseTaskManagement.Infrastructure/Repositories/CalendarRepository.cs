@@ -38,7 +38,7 @@ public sealed class CalendarRepository : ICalendarRepository
 
         var profileIds = await _db.EmployeeProfiles
             .AsNoTracking()
-            .Where(e => e.IsActive && (e.UserId == userOrEmployeeId || e.Id == userOrEmployeeId))
+            .Where(e => !e.IsDeleted && (e.UserId == userOrEmployeeId || e.Id == userOrEmployeeId))
             .Select(e => new { e.Id, e.UserId })
             .ToListAsync(cancellationToken);
 
@@ -82,23 +82,51 @@ public sealed class CalendarRepository : ICalendarRepository
 
         var allowedProjectIds = allowedProjects.Keys.ToList();
         var currentCandidateIds = await ResolveUserAndEmployeeIdsAsync(currentUserId, cancellationToken);
+        var isOverdueOnly = filterOptions?.OverdueOnly == true;
 
-        var tasksQuery = _db.TaskItems
-            .AsNoTracking()
-            .Where(t =>
-                allowedProjectIds.Contains(t.ProjectId) &&
-                !t.IsDeleted &&
-                !t.IsArchived &&
-                (t.StartDate.HasValue || t.DueDate.HasValue) &&
-                (t.StartDate ?? t.DueDate)!.Value < endExclusiveUtc &&
-                (t.DueDate ?? t.StartDate)!.Value >= startDayUtc);
+        IQueryable<TaskItem> tasksQuery;
+        if (isOverdueOnly)
+        {
+            var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+            tasksQuery = _db.TaskItems
+                .AsNoTracking()
+                .Where(t =>
+                    allowedProjectIds.Contains(t.ProjectId) &&
+                    !t.IsDeleted &&
+                    !t.IsArchived &&
+                    t.Status != DomainTaskStatus.Done &&
+                    t.DueDate.HasValue &&
+                    t.DueDate.Value < todayUtc);
+        }
+        else
+        {
+            tasksQuery = _db.TaskItems
+                .AsNoTracking()
+                .Where(t =>
+                    allowedProjectIds.Contains(t.ProjectId) &&
+                    !t.IsDeleted &&
+                    !t.IsArchived &&
+                    (t.StartDate.HasValue || t.DueDate.HasValue) &&
+                    (t.StartDate ?? t.DueDate)!.Value < endExclusiveUtc &&
+                    (t.DueDate ?? t.StartDate)!.Value >= startDayUtc);
+        }
+
+        // Khi OverdueOnly = true, bỏ qua Status, Priority, UnassignedOnly để khớp 100% với summary.overdue
+        var effectiveFilterOptions = isOverdueOnly && filterOptions is not null
+            ? filterOptions with
+            {
+                Status = null,
+                Priority = null,
+                UnassignedOnly = false
+            }
+            : filterOptions;
 
         tasksQuery = await ApplyCommonTaskFiltersAsync(
             tasksQuery,
             onlyMine,
             includeCreatedByMe,
             currentCandidateIds,
-            filterOptions,
+            effectiveFilterOptions,
             cancellationToken);
 
         var tasks = await tasksQuery
@@ -111,8 +139,8 @@ public sealed class CalendarRepository : ICalendarRepository
             allowedProjects,
             currentCandidateIds,
             filterOptions?.IsAdmin ?? false,
-            startDayUtc,
-            endInclusiveUtc,
+            isOverdueOnly ? null : startDayUtc,
+            isOverdueOnly ? null : endInclusiveUtc,
             cancellationToken);
     }
 
@@ -138,15 +166,26 @@ public sealed class CalendarRepository : ICalendarRepository
                 allowedProjectIds.Contains(t.ProjectId) &&
                 !t.IsDeleted &&
                 !t.IsArchived &&
+                t.Status != DomainTaskStatus.Done &&
                 !t.StartDate.HasValue &&
                 !t.DueDate.HasValue);
+
+        // Loại bỏ Status, Priority, UnassignedOnly để khớp 100% với summary.unscheduled
+        var effectiveFilterOptions = filterOptions is not null
+            ? filterOptions with
+            {
+                Status = null,
+                Priority = null,
+                UnassignedOnly = false
+            }
+            : null;
 
         tasksQuery = await ApplyCommonTaskFiltersAsync(
             tasksQuery,
             onlyMine,
             includeCreatedByMe,
             currentCandidateIds,
-            filterOptions,
+            effectiveFilterOptions,
             cancellationToken);
 
         var tasks = await tasksQuery
@@ -528,10 +567,22 @@ public sealed class CalendarRepository : ICalendarRepository
             return Array.Empty<CalendarTaskDto>();
 
         var taskIds = tasks.Select(t => t.Id).ToList();
+        var versionsByTask = await _db.TaskItems
+            .AsNoTracking()
+            .Where(t => taskIds.Contains(t.Id))
+            .Select(t => new
+            {
+                t.Id,
+                Version = EF.Property<uint>(t, "xmin")
+            })
+            .ToDictionaryAsync(
+                x => x.Id,
+                x => x.Version > 0 ? x.Version : 1u,
+                cancellationToken);
         var rawAssignments = await _db.TaskAssignments
             .AsNoTracking()
             .Where(a => a.IsActive && taskIds.Contains(a.TaskId))
-            .Select(a => new { a.TaskId, a.EmployeeId })
+            .Select(a => new { a.TaskId, a.EmployeeId, a.AssignedBy })
             .ToListAsync(cancellationToken);
 
         var distinctEmployeeIds = rawAssignments.Select(a => a.EmployeeId).Distinct().ToList();
@@ -563,6 +614,18 @@ public sealed class CalendarRepository : ICalendarRepository
         }
 
         var candidateSet = currentCandidateIds.ToHashSet();
+        var assignedToMeTaskIds = rawAssignments
+            .Where(a => candidateSet.Contains(a.EmployeeId))
+            .Select(a => a.TaskId)
+            .ToHashSet();
+        var hasOtherAssigneeTaskIds = rawAssignments
+            .Where(a => !candidateSet.Contains(a.EmployeeId))
+            .Select(a => a.TaskId)
+            .ToHashSet();
+        var assignedToOthersByMeTaskIds = rawAssignments
+            .Where(a => !candidateSet.Contains(a.EmployeeId) && candidateSet.Contains(a.AssignedBy))
+            .Select(a => a.TaskId)
+            .ToHashSet();
         var managedProjectIds = new HashSet<Guid>();
         if (!isAdmin && currentCandidateIds.Count > 0)
         {
@@ -589,8 +652,8 @@ public sealed class CalendarRepository : ICalendarRepository
             var isProjectManagerOrAdmin = isAdmin ||
                 (project != null && (candidateSet.Contains(project.ManagerId) || managedProjectIds.Contains(project.Id)));
 
-            var hasFieldAuthority = isProjectManagerOrAdmin ||
-                candidateSet.Contains(t.ReporterId);
+            var isCreatedByMe = candidateSet.Contains(t.ReporterId);
+            var hasFieldAuthority = isProjectManagerOrAdmin || isCreatedByMe;
 
             var canEdit = projectEditable &&
                 t.Status != DomainTaskStatus.Done &&
@@ -610,6 +673,12 @@ public sealed class CalendarRepository : ICalendarRepository
             var assignees = assigneesByTask.TryGetValue(t.Id, out var aList)
                 ? (IReadOnlyList<CalendarAssigneeDto>)aList
                 : Array.Empty<CalendarAssigneeDto>();
+            var isAssignedToMe = assignedToMeTaskIds.Contains(t.Id) ||
+                assignees.Any(a => candidateSet.Contains(a.Id));
+            var hasOtherAssignee = hasOtherAssigneeTaskIds.Contains(t.Id) ||
+                assignees.Any(a => !candidateSet.Contains(a.Id));
+            var isDelegatedByMe = assignedToOthersByMeTaskIds.Contains(t.Id) ||
+                (isCreatedByMe && hasOtherAssignee);
 
             return new CalendarTaskDto(
                 Id: t.Id,
@@ -629,7 +698,11 @@ public sealed class CalendarRepository : ICalendarRepository
                 Assignees: assignees,
                 SpanType: spanType,
                 CanEdit: canEdit,
-                CanRemind: canRemind);
+                CanRemind: canRemind,
+                Version: versionsByTask.GetValueOrDefault(t.Id, 1u),
+                IsAssignedToMe: isAssignedToMe,
+                IsCreatedByMe: isCreatedByMe,
+                IsDelegatedByMe: isDelegatedByMe);
         }).ToList();
     }
 

@@ -243,6 +243,7 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<IChatRepository, ChatRepository>();
 builder.Services.AddSingleton<IChatConnectionTracker, ChatConnectionTracker>();
+builder.Services.AddSingleton<IUserPresenceTracker>(sp => sp.GetRequiredService<IChatConnectionTracker>());
 builder.Services.AddScoped<IChatNotifier, ChatNotifier>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ChatUserIdProvider>();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();

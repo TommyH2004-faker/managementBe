@@ -103,9 +103,9 @@ public sealed class Project : AggregateRoot
     public ProjectStatus Status { get; private set; }
 
     /// <summary>
-    /// Dự án có đang bị quá hạn kết thúc hay không (chưa hoàn thành/hủy và đã qua EndDate).
+    /// Dự án có đang bị quá hạn kết thúc hay không (chưa hoàn thành/hủy và đã qua hết ngày EndDate).
     /// </summary>
-    public bool IsOverdue => EndDate.HasValue && DateTime.UtcNow > EndDate.Value && Status != ProjectStatus.Completed && Status != ProjectStatus.Cancelled;
+    public bool IsOverdue => EndDate.HasValue && EndDate.Value.Date < DateTime.UtcNow.Date && Status != ProjectStatus.Completed && Status != ProjectStatus.Cancelled;
 
     public string? StatusReason { get; private set; }
     public Guid? StatusChangedBy { get; private set; }
@@ -259,12 +259,12 @@ public sealed class Project : AggregateRoot
         return Result.Success();
     }
 
-    public Result Complete(Guid? changedBy = null, DateTime? changedAt = null)
+    public Result Complete(Guid? changedBy = null, DateTime? changedAt = null, string? reason = null)
     {
         if (Status != ProjectStatus.Active)
             return Result.Failure(ProjectErrors.InvalidProjectStatus);
 
-        ChangeStatus(ProjectStatus.Completed, null, changedBy, changedAt);
+        ChangeStatus(ProjectStatus.Completed, reason, changedBy, changedAt);
 
         return Result.Success();
     }

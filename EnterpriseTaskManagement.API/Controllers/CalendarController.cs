@@ -35,6 +35,7 @@ public sealed class CalendarController(IMediator mediator) : ApiController
         [FromQuery] bool? onlyMine = null,
         [FromQuery] bool includeCreatedByMe = false,
         [FromQuery] bool unassignedOnly = false,
+        [FromQuery] bool overdueOnly = false,
         CancellationToken cancellationToken = default)
     {
         var query = new GetCalendarTasksQuery(
@@ -47,7 +48,8 @@ public sealed class CalendarController(IMediator mediator) : ApiController
             priority,
             onlyMine,
             includeCreatedByMe,
-            unassignedOnly);
+            unassignedOnly,
+            overdueOnly);
 
         var result = await mediator.Send(query, cancellationToken);
         return HandleResult(result);

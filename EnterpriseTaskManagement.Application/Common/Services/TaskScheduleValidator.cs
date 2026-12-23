@@ -48,33 +48,40 @@ public sealed class TaskScheduleValidator : ITaskScheduleValidator
                 ErrorType.Validation));
         }
 
-        // 3. Nằm trong khoảng [Project.StartDate, Project.EndDate]
-        if (startDate.HasValue && startDate.Value.Date < project.StartDate.Date)
+        // 3. Nằm trong khoảng [Project.StartDate, Project.EndDate] (trần cứng tuyệt đối, không lách luật khi dự án hết hạn)
+        if ((startDate.HasValue && startDate.Value.Date < project.StartDate.Date) ||
+            (dueDate.HasValue && dueDate.Value.Date < project.StartDate.Date))
         {
+            var offendingDate = startDate.HasValue && startDate.Value.Date < project.StartDate.Date
+                ? startDate.Value
+                : dueDate!.Value;
             return Result.Failure<IReadOnlyList<string>>(new Error(
                 "Task.StartDateBeforeProject",
-                $"Ngày bắt đầu công việc ({startDate.Value:dd/MM/yyyy}) không thể sớm hơn ngày bắt đầu của dự án ({project.StartDate:dd/MM/yyyy}).",
+                $"Ngày công việc ({offendingDate:dd/MM/yyyy}) không thể sớm hơn ngày bắt đầu của dự án ({project.StartDate:dd/MM/yyyy}).",
                 ErrorType.Validation));
         }
 
-        if (dueDate.HasValue && project.EndDate.HasValue && dueDate.Value.Date > project.EndDate.Value.Date)
+        if (project.EndDate.HasValue &&
+            ((startDate.HasValue && startDate.Value.Date > project.EndDate.Value.Date) ||
+             (dueDate.HasValue && dueDate.Value.Date > project.EndDate.Value.Date)))
         {
-            bool isExpiredActiveProject =
-                project.Status == Domain.Enums.ProjectManagementEnum.ProjectStatus.Active &&
-                project.EndDate.Value.Date < DateTime.UtcNow.Date;
+            var offendingDate = dueDate.HasValue && dueDate.Value.Date > project.EndDate.Value.Date
+                ? dueDate.Value
+                : startDate!.Value;
+            bool isExpiredProject = project.EndDate.Value.Date < DateTime.UtcNow.Date;
 
-            if (isExpiredActiveProject)
-            {
-                warnings.Add(
-                    $"Cảnh báo: Hạn chót công việc ({dueDate.Value:dd/MM/yyyy}) vượt quá ngày kết thúc của dự án đã quá hạn ({project.EndDate.Value:dd/MM/yyyy}). Quản lý dự án vui lòng gia hạn dự án để đồng bộ tiến độ.");
-            }
-            else
+            if (isExpiredProject)
             {
                 return Result.Failure<IReadOnlyList<string>>(new Error(
-                    "Task.DueDateAfterProject",
-                    $"Hạn chót công việc ({dueDate.Value:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.",
+                    "Project.ExpiredNeedExtend",
+                    $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Không thể đặt hoặc dời lịch công việc sang {offendingDate:dd/MM/yyyy}; Quản lý dự án vui lòng gia hạn dự án trước.",
                     ErrorType.Validation));
             }
+
+            return Result.Failure<IReadOnlyList<string>>(new Error(
+                "Task.DueDateAfterProject",
+                $"Hạn chót công việc ({offendingDate:dd/MM/yyyy}) không được vượt quá ngày kết thúc của dự án ({project.EndDate.Value:dd/MM/yyyy}). Công việc không thể kéo dài hơn dự án.",
+                ErrorType.Validation));
         }
 
         // 4. Ràng buộc Subtask (Cha - Con): GIỮ kiểm tra cùng dự án + chống vòng lặp; BỎ chặn lệch ngày cha - con

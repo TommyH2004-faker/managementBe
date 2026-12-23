@@ -6,6 +6,7 @@ using EnterpriseTaskManagement.Application.Common.Services;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Handle.Project.Command.RequestProjectActivation;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.MoveTask;
+using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.ApproveTaskReview;
 using EnterpriseTaskManagement.Application.Handle.Tasks.Command.ReviewApproval.RejectTaskReview;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Common.Results;
@@ -352,7 +353,7 @@ public sealed class MoveTaskAndApprovalGateTests
     }
 
     [Fact]
-    public async Task PlanningProject_BlocksCrossColumnMove_AllowsTodoReorder()
+    public async Task PlanningProject_AllowsMovingToInProgress_AndTodoReorder()
     {
         var managerId = Guid.NewGuid();
         var employeeId = Guid.NewGuid();
@@ -363,31 +364,285 @@ public sealed class MoveTaskAndApprovalGateTests
         var inProgCol = KanbanColumn.Create(board.Id, "InProgress", ColumnType.InProgress, 1).Value!;
         var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, employeeId);
 
-        // 1. Cross-column move Todo -> InProgress must be blocked while Planning
-        var blockedHandler = BuildHandler(project, task, inProgCol, employeeId, isAdmin: false);
-        var blockedRes = await blockedHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
-        Assert.True(blockedRes.IsFailure);
-        Assert.Equal("Project.PlanningExecutionLocked", blockedRes.Error.Code);
+        // 1. Cross-column move Todo -> InProgress is allowed even while project is in Planning
+        var moveHandler = BuildHandler(project, task, inProgCol, employeeId, isAdmin: false);
+        var moveRes = await moveHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(moveRes.IsSuccess);
 
         // 2. Reordering inside Todo column remains allowed while Planning
-        var reorderHandler = BuildHandler(project, task, todoCol, employeeId, isAdmin: false);
-        var reorderRes = await reorderHandler.Handle(new MoveTaskCommand(task.Id, todoCol.Id, 2), CancellationToken.None);
+        var reorderTask = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, employeeId);
+        var reorderHandler = BuildHandler(project, reorderTask, todoCol, employeeId, isAdmin: false);
+        var reorderRes = await reorderHandler.Handle(new MoveTaskCommand(reorderTask.Id, todoCol.Id, 2), CancellationToken.None);
         Assert.True(reorderRes.IsSuccess);
     }
 
     [Fact]
-    public async Task ActiveProject_BlocksSkippingDirectlyFromTodoToReview()
+    public async Task ActiveProject_AllowsTodoToReview_AndStillEnforcesWipAndPredecessor()
     {
         var managerId = Guid.NewGuid();
         var assigneeId = Guid.NewGuid();
         var (project, board, todoCol, _, reviewCol, _) = SetupBoard(managerId);
         var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, assigneeId);
 
-        var handler = BuildHandler(project, task, reviewCol, assigneeId, isAdmin: false);
-        var res = await handler.Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
+        // 1. Todo -> Review thành công cho người có quyền
+        var okHandler = BuildHandler(project, task, reviewCol, assigneeId, isAdmin: false);
+        var okRes = await okHandler.Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
+        Assert.True(okRes.IsSuccess);
+        Assert.Equal(TaskStatusEnum.Review, task.Status);
 
-        Assert.True(res.IsFailure);
-        Assert.Equal("Task.CannotSkipInProgress", res.Error.Code);
+        // 2. Todo -> Review vẫn bị chặn khi cột Review vượt WIP
+        var taskWip = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, assigneeId);
+        var wipHandler = BuildHandler(project, taskWip, reviewCol, assigneeId, isAdmin: false, wipExceeded: true);
+        var wipRes = await wipHandler.Handle(new MoveTaskCommand(taskWip.Id, reviewCol.Id, 0), CancellationToken.None);
+        Assert.True(wipRes.IsFailure);
+        Assert.Equal("Task.WipLimitExceeded", wipRes.Error.Code);
+
+        // 3. Todo -> Review vẫn bị chặn tiền nhiệm khi BlockStartWhenPredecessorUnfinished = true
+        var pred = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.InProgress, managerId, assigneeId);
+        var succ = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, managerId, assigneeId);
+        var dep = TaskDependency.Create(pred.Id, succ.Id, DependencyType.FinishToStart, managerId).Value!;
+        var predHandler = BuildHandler(
+            project, succ, reviewCol, assigneeId, isAdmin: false,
+            predecessors: new[] { dep }, predTask: pred,
+            taskRules: new TaskRulesOptions { BlockStartWhenPredecessorUnfinished = true });
+        var predRes = await predHandler.Handle(new MoveTaskCommand(succ.Id, reviewCol.Id, 0), CancellationToken.None);
+        Assert.True(predRes.IsFailure);
+        Assert.Equal("Task.PredecessorIncomplete", predRes.Error.Code);
+    }
+
+    [Fact]
+    public async Task ApproveTaskReview_FailsWithConflict_WhenAssigneeJustWithdrewTaskFromReview()
+    {
+        var managerId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, _, inProgCol, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, assigneeId);
+
+        // 1. Assignee vừa tự rút công việc từ Review về InProgress
+        var withdrawHandler = BuildHandler(project, task, inProgCol, assigneeId, isAdmin: false);
+        var withdrawRes = await withdrawHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
+        Assert.True(withdrawRes.IsSuccess);
+        Assert.Equal(TaskStatusEnum.InProgress, task.Status);
+
+        // 2. PM bấm Duyệt (Approve) ngay sau đó -> phải thất bại 409 Conflict (Task.AlreadyReviewed)
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(c => c.GetByBoardIdAsync(board.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new List<KanbanColumn> { inProgCol, reviewCol, doneCol });
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+        var currentUser = new Mock<ICurrentUser>();
+        currentUser.Setup(u => u.UserId).Returns(managerId);
+        currentUser.Setup(u => u.IsAdmin).Returns(false);
+
+        var approveHandler = new ApproveTaskReviewCommandHandler(
+            taskRepo.Object, colRepo.Object, projRepo.Object, currentUser.Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IMediator>().Object, new Mock<IUnitOfWork>().Object);
+
+        var approveRes = await approveHandler.Handle(new ApproveTaskReviewCommand(task.Id), CancellationToken.None);
+        Assert.True(approveRes.IsFailure);
+        Assert.Equal("Task.AlreadyReviewed", approveRes.Error.Code);
+        Assert.Equal(ErrorType.Conflict, approveRes.Error.Type);
+    }
+
+    [Fact]
+    public async Task MovingLastTaskToDone_DoesNotAutoCompleteProject()
+    {
+        var managerId = Guid.NewGuid();
+        var (project, board, _, _, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, managerId);
+
+        var handler = BuildHandler(project, task, doneCol, managerId, isAdmin: false);
+        var res = await handler.Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+
+        Assert.True(res.IsSuccess);
+        Assert.Equal(TaskStatusEnum.Done, task.Status);
+        // C: Hoàn thành hết task KHÔNG tự động đổi trạng thái dự án sang Completed
+        Assert.Equal(ProjectStatus.Active, project.Status);
+    }
+
+    [Fact]
+    public async Task ConcurrentWithdrawAndApprove_SerializesViaColumnLock_AndRejectsStaleVersionWith409()
+    {
+        var managerId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, _, inProgCol, reviewCol, doneCol) = SetupBoard(managerId);
+        var task = TaskItem.Create(project.Id, board.Id, reviewCol.Id, "Race Review Task", "Desc", TaskType.Task, TaskPriority.Medium, managerId, null, null).Value!;
+        task.MoveToColumn(reviewCol.Id, 0, TaskStatusEnum.Review);
+        task.AddAssignee(assigneeId, managerId);
+        uint liveVersion = 10;
+
+        // Khóa cột theo đúng thứ tự Id tăng dần (mô phỏng chính xác SELECT ... FOR UPDATE trên KanbanColumns)
+        var columnLocks = new Dictionary<Guid, SemaphoreSlim>
+        {
+            [inProgCol.Id] = new(1, 1),
+            [reviewCol.Id] = new(1, 1),
+            [doneCol.Id] = new(1, 1),
+        };
+
+        var guardMock = new Mock<IColumnConcurrencyGuard>();
+        guardMock.Setup(g => g.ExecuteWithColumnLocksAsync(
+                It.IsAny<IEnumerable<Guid>>(),
+                It.IsAny<Func<CancellationToken, Task<Result<TaskColumnTransitionOutcome>>>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(async (IEnumerable<Guid> colIds, Func<CancellationToken, Task<Result<TaskColumnTransitionOutcome>>> work, CancellationToken ct) =>
+            {
+                var ordered = colIds.Where(id => id != Guid.Empty).Distinct().OrderBy(id => id).ToList();
+                foreach (var id in ordered)
+                    await columnLocks[id].WaitAsync(ct);
+                try
+                {
+                    return await work(ct);
+                }
+                finally
+                {
+                    for (var i = ordered.Count - 1; i >= 0; i--)
+                        columnLocks[ordered[i]].Release();
+                }
+            });
+
+        var taskRepo = new Mock<ITaskItemRepository>();
+        taskRepo.Setup(r => r.GetByIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(task);
+        taskRepo.Setup(r => r.GetSubtasksAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskItem>());
+        taskRepo.Setup(r => r.GetCurrentVersion(task)).Returns(() => liveVersion);
+        taskRepo.Setup(r => r.ReorderAsync(It.IsAny<Guid>(), task.Id, It.IsAny<int>(), It.IsAny<TaskStatusEnum>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid colId, Guid _, int pos, TaskStatusEnum newSt, CancellationToken _) =>
+            {
+                task.MoveToColumn(colId, pos, newSt);
+                return task;
+            });
+
+        var uow = new Mock<IUnitOfWork>();
+        uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => Interlocked.Increment(ref liveVersion))
+            .ReturnsAsync(1);
+
+        var colRepo = new Mock<IKanbanColumnRepository>();
+        colRepo.Setup(c => c.GetByIdAsync(inProgCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(inProgCol);
+        colRepo.Setup(c => c.GetByIdAsync(reviewCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(reviewCol);
+        colRepo.Setup(c => c.GetByIdAsync(doneCol.Id, It.IsAny<CancellationToken>())).ReturnsAsync(doneCol);
+        colRepo.Setup(c => c.GetByBoardIdAsync(board.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<KanbanColumn> { inProgCol, reviewCol, doneCol });
+
+        var projRepo = new Mock<IProjectRepository>();
+        projRepo.Setup(r => r.GetByIdAsync(project.Id, It.IsAny<CancellationToken>())).ReturnsAsync(project);
+
+        var access = new Mock<IProjectAccessService>();
+        access.Setup(a => a.EnsureMemberOrManagerAsync(project.Id, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+        access.Setup(a => a.IsProjectManagerAsync(project.Id, managerId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        access.Setup(a => a.IsProjectManagerAsync(project.Id, assigneeId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var wip = new Mock<IWipLimitChecker>();
+        wip.Setup(w => w.EnsureCanAddAsync(It.IsAny<KanbanColumn>(), 1, task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Success());
+        var clRepo = new Mock<IChecklistRepository>();
+        clRepo.Setup(c => c.GetByTaskIdAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Checklist>());
+        var depRepo = new Mock<ITaskDependencyRepository>();
+        depRepo.Setup(d => d.GetPredecessorsAsync(task.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<TaskDependency>());
+
+        var assigneeUser = new Mock<ICurrentUser>();
+        assigneeUser.Setup(u => u.UserId).Returns(assigneeId);
+        var pmUser = new Mock<ICurrentUser>();
+        pmUser.Setup(u => u.UserId).Returns(managerId);
+
+        var assigneeTransition = new TaskColumnTransitionService(
+            taskRepo.Object, clRepo.Object, depRepo.Object, projRepo.Object, access.Object,
+            wip.Object, colRepo.Object, uow.Object, assigneeUser.Object, guardMock.Object);
+        var pmTransition = new TaskColumnTransitionService(
+            taskRepo.Object, clRepo.Object, depRepo.Object, projRepo.Object, access.Object,
+            wip.Object, colRepo.Object, uow.Object, pmUser.Object, guardMock.Object);
+
+        var withdrawHandler = new MoveTaskCommandHandler(
+            taskRepo.Object, clRepo.Object, depRepo.Object, projRepo.Object, access.Object, wip.Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object, colRepo.Object, uow.Object,
+            assigneeUser.Object, new Mock<IPublisher>().Object, transitionService: assigneeTransition);
+
+        var approveHandler = new ApproveTaskReviewCommandHandler(
+            taskRepo.Object, colRepo.Object, projRepo.Object, pmUser.Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object,
+            new Mock<IMediator>().Object, uow.Object, access.Object, pmTransition);
+
+        // Ca 1: Bắn đồng thời Rút (Withdraw) và Duyệt (Approve) cùng version 10 -> đúng 1 thắng, 1 nhận 409 Conflict
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tWithdraw = Task.Run(async () =>
+        {
+            await startGate.Task;
+            return await withdrawHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0, Version: 10), CancellationToken.None);
+        });
+        var tApprove = Task.Run(async () =>
+        {
+            await startGate.Task;
+            return await approveHandler.Handle(new ApproveTaskReviewCommand(task.Id, Version: 10), CancellationToken.None);
+        });
+
+        startGate.SetResult();
+        var results = await Task.WhenAll(tWithdraw, tApprove);
+
+        Assert.Equal(1, results.Count(r => r.IsSuccess));
+        var loser = Assert.Single(results, r => r.IsFailure);
+        Assert.Equal(ErrorType.Conflict, loser.Error.Type);
+        Assert.Equal(11u, liveVersion);
+
+        if (results[0].IsSuccess)
+            Assert.Equal(TaskStatusEnum.InProgress, task.Status);
+        else
+            Assert.Equal(TaskStatusEnum.Done, task.Status);
+
+        // Ca 2: Nếu task đã Done ở version 11, một PM khác dùng giao diện cũ (stale Version=10) kéo về InProgress -> bị chặn 409 Task.ConcurrencyConflict (không vô tình Reopen!)
+        task.MoveToColumn(doneCol.Id, 0, TaskStatusEnum.Done);
+        liveVersion = 11;
+        var pmMoveHandler = new MoveTaskCommandHandler(
+            taskRepo.Object, clRepo.Object, depRepo.Object, projRepo.Object, access.Object, wip.Object,
+            new Mock<IAuditTrail>().Object, new Mock<IActivityTrail>().Object, colRepo.Object, uow.Object,
+            pmUser.Object, new Mock<IPublisher>().Object, transitionService: pmTransition);
+
+        var staleMove = await pmMoveHandler.Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0, Version: 10), CancellationToken.None);
+        Assert.True(staleMove.IsFailure);
+        Assert.Equal("Task.ConcurrencyConflict", staleMove.Error.Code);
+        Assert.Equal(ErrorType.Conflict, staleMove.Error.Type);
+        Assert.Equal(TaskStatusEnum.Done, task.Status);
+    }
+
+    [Fact]
+    public async Task MoveTask_WithdrawFromReview_RecordsTaskReviewWithdrawnWhenOtherUserMoves_AndTaskMovedWhenAssigneeSelfWithdraws()
+    {
+        var managerId = Guid.NewGuid();
+        var assigneeId = Guid.NewGuid();
+        var (project, board, _, inProgCol, reviewCol, _) = SetupBoard(managerId);
+
+        // 1. PM (không phải assignee) kéo thẻ khỏi Review về InProgress -> ghi ActivityType.TaskReviewWithdrawn
+        var taskByPm = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, assigneeId);
+        var pmActivity = new Mock<IActivityTrail>();
+        var pmHandler = BuildHandler(project, taskByPm, inProgCol, managerId, isAdmin: false, activityMock: pmActivity);
+        var pmRes = await pmHandler.Handle(new MoveTaskCommand(taskByPm.Id, inProgCol.Id, 0), CancellationToken.None);
+
+        Assert.True(pmRes.IsSuccess);
+        pmActivity.Verify(a => a.RecordAsync(
+            ActivityType.TaskReviewWithdrawn,
+            taskByPm.Id,
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        // 2. Chính assignee tự kéo thẻ khỏi Review về InProgress -> chỉ ghi ActivityType.TaskMoved (không tạo vòng duyệt mới)
+        var taskByAssignee = CreateTaskInColumn(project, board, reviewCol, TaskStatusEnum.Review, managerId, assigneeId);
+        var empActivity = new Mock<IActivityTrail>();
+        var empHandler = BuildHandler(project, taskByAssignee, inProgCol, assigneeId, isAdmin: false, activityMock: empActivity);
+        var empRes = await empHandler.Handle(new MoveTaskCommand(taskByAssignee.Id, inProgCol.Id, 0), CancellationToken.None);
+
+        Assert.True(empRes.IsSuccess);
+        empActivity.Verify(a => a.RecordAsync(
+            ActivityType.TaskMoved,
+            taskByAssignee.Id,
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        empActivity.Verify(a => a.RecordAsync(
+            ActivityType.TaskReviewWithdrawn,
+            It.IsAny<Guid>(),
+            It.IsAny<string>(),
+            It.IsAny<string?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

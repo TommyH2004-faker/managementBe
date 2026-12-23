@@ -1,8 +1,12 @@
+using System.Text.Json;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.DTOs;
+using EnterpriseTaskManagement.Application.IntergrationEvent.Notifications;
 using EnterpriseTaskManagement.Application.Repositories;
 using EnterpriseTaskManagement.Domain.Entities.Notification;
+using EnterpriseTaskManagement.Domain.Entities.Outbox;
+using EnterpriseTaskManagement.Domain.Enums.IdentityEnum;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
 using EnterpriseTaskManagement.Domain.Services;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
@@ -22,6 +26,8 @@ public sealed class NotificationService : INotificationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<NotificationService> _logger;
     private readonly WebPushOptions _webPushOptions;
+    private readonly IUserPresenceTracker? _presenceTracker;
+    private readonly NotificationOptions _notificationOptions;
 
     public NotificationService(
         ApplicationDbContext db,
@@ -30,7 +36,9 @@ public sealed class NotificationService : INotificationService
         IWebPushService webPushService,
         IUnitOfWork unitOfWork,
         ILogger<NotificationService> logger,
-        IOptions<WebPushOptions>? webPushOptions = null)
+        IOptions<WebPushOptions>? webPushOptions = null,
+        IUserPresenceTracker? presenceTracker = null,
+        IOptions<NotificationOptions>? notificationOptions = null)
     {
         _db = db;
         _notificationRepository = notificationRepository;
@@ -39,6 +47,8 @@ public sealed class NotificationService : INotificationService
         _unitOfWork = unitOfWork;
         _logger = logger;
         _webPushOptions = webPushOptions?.Value ?? new WebPushOptions();
+        _presenceTracker = presenceTracker;
+        _notificationOptions = notificationOptions?.Value ?? new NotificationOptions();
     }
 
     public async Task SendToEmployeesAsync(
@@ -211,6 +221,67 @@ public sealed class NotificationService : INotificationService
         notification.Publish();
 
         await _notificationRepository.AddAsync(notification, cancellationToken);
+
+        // Xếp hàng gửi Email qua OutboxMessages (cùng transaction) cho các người nhận đang Offline / đã Logout
+        if (_notificationOptions.EmailEnabled)
+        {
+            var emailCandidateIds = targetUserIds
+                .Where(uid =>
+                    (_presenceTracker is null || !_presenceTracker.IsUserOnline(uid)) &&
+                    NotificationSettingPolicy.IsEmailEnabled(
+                        settings.GetValueOrDefault(uid),
+                        notification.NotificationCode,
+                        type))
+                .ToList();
+
+            if (emailCandidateIds.Count > 0)
+            {
+                var activeUsers = await _db.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        emailCandidateIds.Contains(u.Id) &&
+                        !u.IsDeleted &&
+                        u.Status == UserStatus.Active)
+                    .Select(u => new
+                    {
+                        u.Id,
+                        Email = u.Email.Value,
+                        FullName = u.EmployeeProfile != null && !string.IsNullOrWhiteSpace(u.EmployeeProfile.FullName)
+                            ? u.EmployeeProfile.FullName
+                            : (u.FirstName + " " + u.LastName).Trim()
+                    })
+                    .ToListAsync(cancellationToken);
+
+                var emailDeepLink = BuildDeepLinkUrl(notification.ProjectId, notification.BoardId, notification.TaskId);
+
+                foreach (var u in activeUsers)
+                {
+                    if (!NotificationSettingPolicy.IsDeliverableExternalEmail(u.Email))
+                        continue;
+
+                    var emailEvent = new NotificationEmailQueuedIntegrationEvent(
+                        NotificationId: notification.Id,
+                        RecipientUserId: u.Id,
+                        RecipientEmail: u.Email,
+                        RecipientFullName: u.FullName,
+                        Title: notification.Title,
+                        Content: notification.Content,
+                        DeepLinkPath: emailDeepLink,
+                        NotificationCode: notification.NotificationCode,
+                        SenderName: senderName,
+                        CreatedAtUtc: notification.CreatedAt);
+
+                    var outboxMsg = new OutboxMessage(
+                        notification.Id,
+                        emailEvent,
+                        JsonSerializer.Serialize(emailEvent),
+                        notification.DeduplicationKey);
+
+                    await _db.OutboxMessages.AddAsync(outboxMsg, cancellationToken);
+                }
+            }
+        }
+
         try
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);

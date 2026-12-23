@@ -19,6 +19,7 @@ public static class NotificationSettingPolicy
         "TASK_APPROVED",
         "TASK_REJECTED",
         "TASK_SUBMITTED_FOR_REVIEW",
+        "TASK_REVIEW_WITHDRAWN",
         "TASK_REOPENED",
         "TASK_IMPORTED",
         "PROJECT_MEMBER_ADDED",
@@ -44,6 +45,33 @@ public static class NotificationSettingPolicy
         "TASK_MENTIONED",
         "TASK_REPLY_MENTIONED",
         "CHAT_MENTIONED"
+    };
+
+    /// <summary>
+    /// Chỉ gửi Email tức thời (khi user không trực tuyến) cho các sự kiện quan trọng, tránh spam hộp thư với các thao tác nhỏ.
+    /// </summary>
+    private static readonly HashSet<string> InstantEmailCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TASK_ASSIGNED",
+        "TASK_SUBMITTED_FOR_REVIEW",
+        "TASK_APPROVED",
+        "TASK_REJECTED",
+        "TASK_REOPENED",
+        "TASK_MENTIONED",
+        "TASK_REPLY_MENTIONED",
+        "PROJECT_MEMBER_ADDED",
+        "TASK_DUE_SOON",
+        "TASK_OVERDUE",
+        "PROJECT_DUE_SOON",
+        "PROJECT_OVERDUE"
+    };
+
+    private static readonly string[] NonDeliverableDomainSuffixes =
+    {
+        ".invalid",
+        ".test",
+        ".example",
+        ".local"
     };
 
     public static bool IsAlwaysSendInApp(string? notificationCode)
@@ -84,5 +112,55 @@ public static class NotificationSettingPolicy
             NotificationType.Deadline => setting.TaskReminderEnabled,
             _ => true
         };
+    }
+
+    public static bool IsEmailEnabled(
+        NotificationSetting? setting,
+        string? notificationCode,
+        NotificationType type)
+    {
+        if (setting is not null && !setting.EmailNotificationEnabled)
+            return false;
+
+        if (string.IsNullOrWhiteSpace(notificationCode))
+            return false;
+
+        var code = notificationCode.Trim().ToUpperInvariant();
+        if (!InstantEmailCodes.Contains(code))
+            return false;
+
+        if (ReminderSettingCodes.Contains(code))
+            return setting?.TaskReminderEnabled ?? true;
+
+        if (MentionSettingCodes.Contains(code) || code.EndsWith("_MENTIONED", StringComparison.Ordinal))
+            return setting?.MentionNotificationEnabled ?? true;
+
+        if (ProjectSettingCodes.Contains(code))
+            return setting?.ProjectNotificationEnabled ?? true;
+
+        return true;
+    }
+
+    public static bool IsDeliverableExternalEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return false;
+
+        var trimmed = email.Trim();
+        var atIndex = trimmed.LastIndexOf('@');
+        if (atIndex <= 0 || atIndex == trimmed.Length - 1)
+            return false;
+
+        var domain = trimmed[(atIndex + 1)..].ToLowerInvariant();
+        if (domain == "localhost" || domain == "example.com" || domain == "example.org" || domain == "example.net")
+            return false;
+
+        foreach (var suffix in NonDeliverableDomainSuffixes)
+        {
+            if (domain.EndsWith(suffix, StringComparison.Ordinal))
+                return false;
+        }
+
+        return domain.Contains('.', StringComparison.Ordinal);
     }
 }

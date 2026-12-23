@@ -45,6 +45,17 @@ public static class ProjectGuard
                         "Chỉ Quản lý dự án hoặc Quản trị viên mới có quyền cập nhật dự án.",
                         ErrorType.Forbidden));
                 }
+
+                if (operation == ProjectOperation.CreateOrImportTask &&
+                    project.EndDate.HasValue &&
+                    project.EndDate.Value.Date < now.Date)
+                {
+                    return Result.Failure(new Error(
+                        "Project.ExpiredCreateBlocked",
+                        $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Không thể tạo hoặc nhập công việc mới cho đến khi Quản lý dự án gia hạn ngày kết thúc dự án.",
+                        ErrorType.Validation));
+                }
+
                 return Result.Success();
 
             case ProjectStatus.Active:
@@ -56,8 +67,18 @@ public static class ProjectGuard
                         ErrorType.Forbidden));
                 }
 
-                // Dự án Active quá EndDate vẫn cho phép tạo/import task (trả cảnh báo qua GetWarnings).
-                // Task mới vẫn phải tuân thủ DueDate <= Project.EndDate qua TaskScheduleValidator.
+                // Phương án 1A: Dự án đã hết hạn (qua hết ngày EndDate) thì chặn tạo/import task mới cho đến khi PM/Admin gia hạn dự án.
+                // Vẫn cho phép xử lý/duyệt/đóng các công việc tồn đọng (ModifyTask, MoveTask).
+                if (operation == ProjectOperation.CreateOrImportTask &&
+                    project.EndDate.HasValue &&
+                    project.EndDate.Value.Date < now.Date)
+                {
+                    return Result.Failure(new Error(
+                        "Project.ExpiredCreateBlocked",
+                        $"Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Không thể tạo hoặc nhập công việc mới cho đến khi Quản lý dự án gia hạn ngày kết thúc dự án.",
+                        ErrorType.Validation));
+                }
+
                 return Result.Success();
 
             case ProjectStatus.OnHold:
@@ -107,14 +128,14 @@ public static class ProjectGuard
 
         var now = utcNow ?? DateTime.UtcNow;
 
-        if (project.Status == ProjectStatus.Active &&
-            operation == ProjectOperation.CreateOrImportTask &&
+        if ((project.Status == ProjectStatus.Active || project.Status == ProjectStatus.Planning) &&
+            operation != ProjectOperation.CreateOrImportTask &&
             project.EndDate.HasValue &&
-            project.EndDate.Value < now)
+            project.EndDate.Value.Date < now.Date)
         {
             return new[]
             {
-                $"Cảnh báo: Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Nếu cần đặt hạn công việc muộn hơn, Quản lý dự án vui lòng gia hạn dự án."
+                $"Cảnh báo: Dự án đã quá hạn kết thúc vào ngày {project.EndDate.Value:dd/MM/yyyy}. Quản lý dự án vui lòng gia hạn dự án nếu cần kéo dài tiến độ."
             };
         }
 

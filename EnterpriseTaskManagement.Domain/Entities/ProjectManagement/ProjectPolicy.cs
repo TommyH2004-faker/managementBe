@@ -58,17 +58,20 @@ public static class ProjectPolicy
             switch (status)
             {
                 case ProjectStatus.Planning:
-                    actions.Add("start");
+                    actions.AddRange(["start", "cancel"]);
                     break;
                 case ProjectStatus.Active:
-                    actions.AddRange(["hold", "planning", "complete", "cancel"]);
+                    actions.AddRange(["hold", "complete", "cancel"]);
                     break;
                 case ProjectStatus.OnHold:
-                    actions.AddRange(["resume", "planning"]);
+                    actions.AddRange(["resume", "cancel"]);
                     break;
                 case ProjectStatus.Completed:
-                case ProjectStatus.Cancelled:
                     actions.Add("reopen");
+                    break;
+                case ProjectStatus.Cancelled:
+                    if (isAdmin)
+                        actions.Add("reopen");
                     break;
             }
         }

@@ -109,11 +109,11 @@ public sealed class WorkflowPhase1PermissionTests
     }
 
     [Fact]
-    public async Task Employee_CanMove_TodoInProgressAndToReview_ButCannotWithdrawFromReview()
+    public async Task Employee_CanMoveFreely_BetweenTodoInProgressAndReview_ButCannotMoveToOrFromDone()
     {
         var pmId = Guid.NewGuid();
         var employeeId = Guid.NewGuid();
-        var (project, board, todoCol, inProgCol, reviewCol, _) = SetupBoard(pmId);
+        var (project, board, todoCol, inProgCol, reviewCol, doneCol) = SetupBoard(pmId);
         var task = CreateTaskInColumn(project, board, todoCol, TaskStatusEnum.Todo, employeeId, employeeId);
 
         // Todo -> InProgress (OK)
@@ -128,35 +128,34 @@ public sealed class WorkflowPhase1PermissionTests
         Assert.True(backToTodo.IsSuccess);
         Assert.Equal(TaskStatusEnum.Todo, task.Status);
 
-        // Todo -> Review trực tiếp bị chặn (bắt buộc qua InProgress trước)
-        var skipToReview = await BuildMoveHandler(project, task, reviewCol, employeeId, false)
+        // Todo -> Review trực tiếp (OK theo luật mới A)
+        var directToReview = await BuildMoveHandler(project, task, reviewCol, employeeId, false)
             .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
-        Assert.True(skipToReview.IsFailure);
-        Assert.Equal("Task.CannotSkipInProgress", skipToReview.Error.Code);
-
-        // Todo -> InProgress -> Review (OK)
-        var toInProgBeforeReview = await BuildMoveHandler(project, task, inProgCol, employeeId, false)
-            .Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
-        Assert.True(toInProgBeforeReview.IsSuccess);
-
-        var toReview = await BuildMoveHandler(project, task, reviewCol, employeeId, false)
-            .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None);
-        Assert.True(toReview.IsSuccess);
+        Assert.True(directToReview.IsSuccess);
         Assert.Equal(TaskStatusEnum.Review, task.Status);
 
-        // Employee rút Review -> Todo (BLOCKED 403)
+        // Employee rút Review -> Todo (OK theo luật mới A)
         var withdrawToTodo = await BuildMoveHandler(project, task, todoCol, employeeId, false)
             .Handle(new MoveTaskCommand(task.Id, todoCol.Id, 0), CancellationToken.None);
-        Assert.True(withdrawToTodo.IsFailure);
-        Assert.Equal("Task.ReviewWithdrawForbidden", withdrawToTodo.Error.Code);
-        Assert.Equal(ErrorType.Forbidden, withdrawToTodo.Error.Type);
+        Assert.True(withdrawToTodo.IsSuccess);
+        Assert.Equal(TaskStatusEnum.Todo, task.Status);
 
-        // Employee rút Review -> InProgress (BLOCKED 403)
+        // Todo -> Review -> InProgress (OK theo luật mới A)
+        Assert.True((await BuildMoveHandler(project, task, reviewCol, employeeId, false)
+            .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None)).IsSuccess);
         var withdrawToInProg = await BuildMoveHandler(project, task, inProgCol, employeeId, false)
             .Handle(new MoveTaskCommand(task.Id, inProgCol.Id, 0), CancellationToken.None);
-        Assert.True(withdrawToInProg.IsFailure);
-        Assert.Equal("Task.ReviewWithdrawForbidden", withdrawToInProg.Error.Code);
-        Assert.Equal(ErrorType.Forbidden, withdrawToInProg.Error.Type);
+        Assert.True(withdrawToInProg.IsSuccess);
+        Assert.Equal(TaskStatusEnum.InProgress, task.Status);
+
+        // InProgress -> Review -> Done bởi Employee vẫn BỊ CHẶN 403
+        Assert.True((await BuildMoveHandler(project, task, reviewCol, employeeId, false)
+            .Handle(new MoveTaskCommand(task.Id, reviewCol.Id, 0), CancellationToken.None)).IsSuccess);
+        var toDoneByEmp = await BuildMoveHandler(project, task, doneCol, employeeId, false)
+            .Handle(new MoveTaskCommand(task.Id, doneCol.Id, 0), CancellationToken.None);
+        Assert.True(toDoneByEmp.IsFailure);
+        Assert.Equal("Task.ReviewApprovalRequired", toDoneByEmp.Error.Code);
+        Assert.Equal(ErrorType.Forbidden, toDoneByEmp.Error.Type);
     }
 
     [Fact]

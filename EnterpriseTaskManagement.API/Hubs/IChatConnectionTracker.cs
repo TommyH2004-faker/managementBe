@@ -1,8 +1,10 @@
+using EnterpriseTaskManagement.Application.Abstractions.Notifications;
+
 namespace EnterpriseTaskManagement.API.Hubs;
 
 public sealed record UserPresenceDto(Guid UserId, bool IsOnline, DateTime? LastSeenAt);
 
-public interface IChatConnectionTracker
+public interface IChatConnectionTracker : IUserPresenceTracker
 {
     /// <summary>
     /// Thêm connection. Trả về true nếu đây là kết nối đầu tiên của user (vừa online).
@@ -15,8 +17,6 @@ public interface IChatConnectionTracker
     bool Remove(Guid userId, string connectionId);
 
     IReadOnlyCollection<string> GetConnections(Guid userId);
-
-    bool IsUserOnline(Guid userId);
 
     DateTime? GetLastSeenAt(Guid userId);
 
