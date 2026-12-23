@@ -8,7 +8,8 @@ public static class ProjectPolicy
         ProjectStatus status,
         bool isAdmin,
         bool isManager = false,
-        bool isDepartmentHead = false)
+        bool isDepartmentHead = false,
+        bool isDepartmentDeputy = false)
     {
         var actions = new List<string>
         {
@@ -52,7 +53,7 @@ public static class ProjectPolicy
 
         if (isAdmin || isManager)
         {
-            if (status != ProjectStatus.Completed)
+            if (status != ProjectStatus.Completed && (isAdmin || !isDepartmentDeputy))
                 actions.Add("delete");
 
             switch (status)

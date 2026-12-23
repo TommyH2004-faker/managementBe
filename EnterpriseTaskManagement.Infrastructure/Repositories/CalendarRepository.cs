@@ -87,7 +87,7 @@ public sealed class CalendarRepository : ICalendarRepository
         IQueryable<TaskItem> tasksQuery;
         if (isOverdueOnly)
         {
-            var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+            var todayUtc = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc();
             tasksQuery = _db.TaskItems
                 .AsNoTracking()
                 .Where(t =>
@@ -249,7 +249,7 @@ public sealed class CalendarRepository : ICalendarRepository
             scopedFilter,
             cancellationToken);
 
-        var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+        var todayUtc = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc();
         var tomorrowUtc = todayUtc.AddDays(1);
 
         // Tuần bắt đầu từ Thứ Hai (DayOfWeek.Monday)
@@ -640,7 +640,7 @@ public sealed class CalendarRepository : ICalendarRepository
             }
         }
 
-        var todayUtc = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+        var todayUtc = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc();
 
         return tasks.Select(t =>
         {

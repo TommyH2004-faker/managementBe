@@ -124,7 +124,8 @@ Hệ thống hiện gồm **16 module** hoạt động xuyên suốt từ giao d
   - Xem trang Chi tiết dự án gồm các thẻ: Tổng quan, Kanban, Công việc, Thành viên, Tài liệu, Cài đặt.
   - Sửa thông tin / Gia hạn dự án nhanh; thêm hoặc gỡ thành viên (khi gỡ thành viên còn công việc dang dở, hệ thống kiểm tra trước và cho chọn chuyển giao sang người khác hoặc bỏ phân công); chuyển giao Quản lý dự án; đổi trạng thái dự án; xóa mềm dự án.
 - **Quy tắc nghiệp vụ:**
-  - **Biên thời gian cứng:** Ngày kết thúc dự án được tính theo ngày lịch (trong đúng ngày kết thúc vẫn chưa bị coi là quá hạn). Nếu dự án đang hoạt động mà đã qua ngày kết thúc, hệ thống khóa tạo/nhập công việc mới và khóa dời hạn công việc vượt quá ngày kết thúc cho đến khi quản lý gia hạn dự án. Các công việc cũ vẫn xử lý, duyệt và hoàn thành bình thường.
+  - **Quy tắc quá hạn thống nhất (giờ Việt Nam UTC+7, chỉ tính theo ngày):** Công việc và dự án chỉ bị tính **Quá hạn** kể từ **ngày hôm sau của hạn chót** theo lịch Việt Nam (UTC+7) và khi chưa Hoàn thành (hoặc chưa Hủy/Tạm dừng đối với dự án). Trong đúng ngày hạn chót (kể cả đến 23:59 giờ Việt Nam), công việc/dự án vẫn chưa bị coi là quá hạn; từ 00:00 giờ Việt Nam ngày hôm sau mới chuyển sang quá hạn, áp dụng đồng nhất trên Kanban, Lịch, Danh sách/Chi tiết công việc, Tổng quan, Báo cáo, Nhắc hạn tự động và Trợ lý AI.
+- **Biên thời gian cứng:** Ngày kết thúc dự án được tính theo ngày lịch Việt Nam (trong đúng ngày kết thúc vẫn chưa bị coi là quá hạn). Nếu dự án đang hoạt động mà đã qua ngày kết thúc, hệ thống khóa tạo/nhập công việc mới và khóa dời hạn công việc vượt quá ngày kết thúc cho đến khi quản lý gia hạn dự án. Các công việc cũ vẫn xử lý, duyệt và hoàn thành bình thường.
   - **Co khung ngày dự án:** Không cho thu hẹp ngày bắt đầu hoặc ngày kết thúc dự án nếu làm lọt ra ngoài bất kỳ công việc chưa hoàn thành nào (kiểm tra cả ngày bắt đầu lẫn hạn chót của công việc).
   - **Cảnh báo quản lý không hợp lệ:** Nếu Quản lý dự án bị chuyển phòng ban hoặc ngừng hoạt động, hệ thống hiện cảnh báo để Quản trị viên / Trưởng phòng chuyển giao người mới.
 - **Trường hợp bị chặn:**
@@ -375,36 +376,27 @@ flowchart LR
 
 ## 8. Điểm cần lưu ý & Rủi ro hiện tại (xếp theo mức độ)
 
-### Mức CAO (ưu tiên xử lý trước — liên quan phân quyền, kiểm soát nội bộ và độ tin cậy dữ liệu)
+### Mức CAO (ưu tiên xử lý trước — liên quan phân quyền và kiểm soát nội bộ)
 
-1. **Lệch cách nhận diện Phó phòng khi tạo dự án giữa Giao diện và Máy chủ:**
-   - Giao diện trang Dự án xác định Phó phòng để hiển thị nút Tạo dự án bằng cách dò **tên/mã chức vụ** có chứa chữ *"phó phòng"* hoặc *"deputy"*, trong khi máy chủ **không suy quyền từ tên chức vụ** mà kiểm tra **vai trò phòng ban thực tế**.
-   - **Hệ quả:** Phó phòng mang chức vụ khác bị ẩn nút Tạo dự án trên giao diện dù máy chủ cho phép; ngược lại nhân viên thường mang tên chức vụ chứa chữ *"phó phòng"* lại thấy nút Tạo dự án nhưng bấm lưu bị máy chủ từ chối.
-2. **Quản lý dự án (PM) / Quản trị viên tự duyệt được công việc do chính mình thực hiện:**
+1. **Quản lý dự án (PM) / Quản trị viên tự duyệt được công việc do chính mình thực hiện:**
    - Nếu PM hoặc Quản trị viên đồng thời là người nhận việc, họ vẫn tự bấm Phê duyệt từ Chờ duyệt sang Hoàn thành được (hệ thống chỉ ghi chú *"Tự duyệt hoàn thành công việc"* trong Nhật ký hoạt động). Cần cân nhắc nếu doanh nghiệp yêu cầu tách bạch người làm và người duyệt.
-3. **Dữ liệu tiến độ cũ trong cơ sở dữ liệu thật chưa được chạy chuẩn hóa:**
-   - Quy tắc chặn trần 95% cho công việc chưa Hoàn thành chỉ chạy khi có thao tác tính lại tiến độ mới. Các công việc cũ đang lưu sẵn `100%` khi chưa Hoàn thành cần chạy tệp lệnh SQL chuẩn hóa một lần trên PostgreSQL thật (đã chuẩn bị sẵn, chưa chạy lên cơ sở dữ liệu máy bạn).
-4. **5 bài kiểm thử tích hợp PostgreSQL thật & kịch bản đua tranh Rút/Duyệt đồng thời chưa được chạy trên DB test riêng:**
-   - 231 bài kiểm thử đơn vị (bộ nhớ giả lập) đều đạt, nhưng nhóm kiểm thử trên PostgreSQL thật (khóa dòng, ràng buộc trùng khóa thông báo, phân quyền truy vấn thực tế và đua tranh Rút/Duyệt) chưa chạy trong phiên này do chưa trỏ biến môi trường tới cơ sở dữ liệu test riêng.
 
 ### Mức TRUNG BÌNH (ảnh hưởng trải nghiệm, tính nhất quán số liệu và chi phí vận hành)
 
-5. **Phó phòng đang làm PM vẫn thấy nút Xóa dự án trên giao diện dù máy chủ chặn:**
-   - Danh sách hành động khả dụng do máy chủ trả về cho giao diện hiện chỉ kiểm tra quyền PM mà chưa loại trừ trường hợp Phó phòng, nên Phó phòng làm PM của dự án Đang lên kế hoạch / Đã hủy vẫn thấy nút Xóa, bấm vào mới nhận thông báo lỗi từ chối từ máy chủ.
-6. **Công thức tiến độ dự án lệch nhẹ giữa trang Danh sách dự án và trang Chi tiết tiến độ dự án:**
+2. **Công thức tiến độ dự án lệch nhẹ giữa trang Danh sách dự án và trang Chi tiết tiến độ dự án:**
    - Trang Chi tiết tiến độ dự án luôn tính trung bình đồng đều tiến độ tất cả công việc lá. Trang Danh sách dự án ưu tiên tính trung bình có trọng số theo điểm khối lượng (Story Point) nếu có công việc gắn Story Point > 0. Khi các công việc có điểm khối lượng khác nhau, con số % ở hai màn hình có thể lệch nhau nhẹ (cả hai đều đã chặn trần 99% khi còn bất kỳ việc nào chưa xong).
-7. **Chat nội bộ không giới hạn thời gian sửa hoặc xóa tin nhắn:**
+3. **Chat nội bộ không giới hạn thời gian sửa hoặc xóa tin nhắn:**
    - Người gửi có thể sửa lại nội dung tin nhắn đã gửi từ rất lâu (ghi đè trực tiếp nội dung cũ, chỉ lưu mốc thời gian đã sửa); thao tác xóa thì an toàn hơn vì dùng xóa mềm và giữ nội dung trong cơ sở dữ liệu để kiểm toán.
-8. **Chưa có hạn mức chi phí/token AI theo ngày và chưa có bộ nhớ đệm phía máy chủ cho AI Chat / Dự báo rủi ro:**
+4. **Chưa có hạn mức chi phí/token AI theo ngày và chưa có bộ nhớ đệm phía máy chủ cho AI Chat / Dự báo rủi ro:**
    - Hiện chủ yếu kiểm soát bằng giới hạn tần suất gọi theo người dùng và cắt nhánh câu hỏi ngoài phạm vi; chưa có hạn mức tiêu thụ theo ngày hoặc bộ nhớ đệm dùng chung phía máy chủ cho AI Chat và Dự báo rủi ro.
 
 ### Mức THẤP (nợ kỹ thuật & bảo trì mã nguồn)
 
-9. **Tầng kiểm tra quyền tổng quát mở sẵn quyền xóa công việc cho Phó phòng:**
+5. **Tầng kiểm tra quyền tổng quát mở sẵn quyền xóa công việc cho Phó phòng:**
    - Lớp kiểm tra quyền ở cổng API cho phép Phó phòng đi qua với thao tác xóa công việc, phụ thuộc lớp xử lý chi tiết bên trong mới chặn lại nếu Phó phòng không phải PM của dự án đó.
-10. **Tính năng Web Push đã tắt mặc định nhưng mã nguồn, bảng dữ liệu và 6 bài kiểm thử bị bỏ qua vẫn còn tồn tại.**
-11. **Lệnh kiểm tra chuẩn mã giao diện (ESLint) chưa chạy được** do thiếu tệp cấu hình ESLint v9 (biên dịch TypeScript và đóng gói bản phát hành vẫn chạy thành công).
-12. **Một số tệp giao diện lớn vẫn còn lưu hàng trăm dòng mã cũ bị chú thích** ở đầu tệp, dễ gây nhầm lẫn khi bảo trì.
+6. **Tính năng Web Push đã tắt mặc định nhưng mã nguồn, bảng dữ liệu và 7 bài kiểm thử bị bỏ qua vẫn còn tồn tại.**
+7. **Lệnh kiểm tra chuẩn mã giao diện (ESLint) chưa chạy được** do thiếu tệp cấu hình ESLint v9 (biên dịch TypeScript và đóng gói bản phát hành vẫn chạy thành công).
+8. **Một số tệp giao diện lớn vẫn còn lưu hàng trăm dòng mã cũ bị chú thích** ở đầu tệp, dễ gây nhầm lẫn khi bảo trì.
 
 ---
 
@@ -418,7 +410,7 @@ flowchart LR
 | 4 | Tổng quan (Dashboard) | `API/Controllers/DashboardController/DashboardController.cs`, `Infrastructure/Repositories/DashboardRepository.cs` | `src/views/dashboard/Dashboard.tsx` |
 | 5 | Quản lý Dự án | `API/Controllers/Project/ProjectController.cs`, `Domain/Entities/ProjectManagement/Project.cs`, `ProjectPolicy.cs`, `Domain/Services/ProjectGuard.cs`, `Application/Handle/Project/Command/ChangeProjectStatus/ChangeProjectStatusCommandHandler.cs`, `Infrastructure/Repositories/ProjectRepository.cs` | `src/services/projectService.ts`, `src/views/projects/Projects.tsx`, `components/ProjectStatusModal.tsx`, `hooks/useProjectActions.ts`, `hooks/useProjectPermissions.ts`, `src/views/ProjectDetail/ProjectDetail.tsx` và các tab trong `ProjectDetail/tabs/` |
 | 6 | Bảng Kanban | `API/Controllers/BoardController/BoardController.cs`, `KanbanController/KanbanController.cs`, `Application/Common/Services/TaskColumnTransitionService.cs`, `Infrastructure/Security/ColumnConcurrencyGuard.cs` | `src/views/kanban/KanbanBoard.tsx`, `hooks/useKanban.ts`, `components/KanbanHeader.tsx`, `components/KanbanColumnView.tsx` |
-| 7 | Quản lý Công việc (Task) | `API/Controllers/TaskController/TaskController.cs`, `CommentController.cs`, `LabelController.cs`, `TaskWatchersController.cs`, `Application/Common/Services/TaskScheduleValidator.cs`, `Handle/Tasks/Command/MoveTask/MoveTaskCommandHandler.cs`, `ReviewApproval/ApproveTaskReviewCommandHandler.cs`, `RejectTaskReviewCommandHandler.cs`, `Infrastructure/Configuration/TaskItemConfiguration.cs`, `Repositories/TaskItemRepository.cs` | `src/services/taskService.ts`, `src/views/tasks/Tasks.tsx`, `TaskDetailPage.tsx`, `src/views/TaskDetail/components/TaskDetailModal.tsx`, `TaskDetailRightSidebar.tsx`, `TaskMoveSection.tsx`, `hooks/useTaskDetail.ts`, `src/views/kanban/components/create-task/CreateTaskMetaFields.tsx` |
+| 7 | Quản lý Công việc (Task) | `API/Controllers/TaskController/TaskController.cs`, `CommentController.cs`, `LabelController.cs`, `TaskWatchersController.cs`, `Domain/Common/VietnamTime.cs`, `Application/Common/Services/TaskScheduleValidator.cs`, `Handle/Tasks/Command/MoveTask/MoveTaskCommandHandler.cs`, `ReviewApproval/ApproveTaskReviewCommandHandler.cs`, `RejectTaskReviewCommandHandler.cs`, `Infrastructure/Configuration/TaskItemConfiguration.cs`, `Repositories/TaskItemRepository.cs` | `src/services/taskService.ts`, `src/utils/dateOverdue.ts`, `src/views/tasks/Tasks.tsx`, `TaskDetailPage.tsx`, `src/views/TaskDetail/components/TaskDetailModal.tsx`, `TaskDetailRightSidebar.tsx`, `TaskMoveSection.tsx`, `hooks/useTaskDetail.ts`, `src/views/kanban/components/create-task/CreateTaskMetaFields.tsx` |
 | 8 | Checklist & Mục kiểm tra | `API/Controllers/TaskController/CheckListController.cs`, `CheckListItemController.cs`, `Infrastructure/Repositories/ChecklistRepository.cs`, `docs/recalculate_non_done_task_progress.sql` | Nằm trong luồng chi tiết công việc `src/views/TaskDetail/` |
 | 9 | Tệp đính kèm & Tài liệu | `API/Controllers/TaskController/TaskAttachmentController.cs` | `src/views/files/Files.tsx`, `src/views/ProjectDetail/tabs/ProjectFiles.tsx` |
 | 10 | Lịch công việc | `API/Controllers/CalendarController.cs`, `Infrastructure/Repositories/CalendarRepository.cs` | `src/views/calendar/CalendarPage.tsx`, `hooks/useCalendarController.ts`, `components/CalendarToolbar.tsx`, `CalendarLegend.tsx`, `CalendarSidePanel.tsx`, `TaskPeekModal.tsx`, `QuickCreateCalendarTaskModal.tsx` |

@@ -627,6 +627,12 @@ public sealed class ProjectRepository : IProjectRepository
         var isCurrentUserDepartmentHead = _currentUser.UserId.HasValue &&
             await _access.IsDepartmentHeadAsync(_currentUser.UserId.Value, project.DepartmentId, cancellationToken);
 
+        var isCurrentUserDepartmentDeputy = !_currentUser.IsAdmin &&
+            !isCurrentUserDepartmentHead &&
+            isCurrentUserProjectManager &&
+            _currentUser.UserId.HasValue &&
+            await _access.IsDepartmentDeputyHeadForProjectAsync(project.Id, _currentUser.UserId.Value, cancellationToken);
+
         var hasInvalidManager = !await _access.IsProjectManagerValidAsync(project.Id, cancellationToken);
 
         var planningCycleKey = $"project-activate-req:{project.Id}:{(project.StatusChangedAt ?? project.CreatedAt).Ticks}";
@@ -655,21 +661,16 @@ public sealed class ProjectRepository : IProjectRepository
             StatusReason = project.StatusReason,
             StatusChangedBy = project.StatusChangedBy,
             StatusChangedAt = project.StatusChangedAt,
-            IsOverdue = project.EndDate.HasValue &&
-                        project.EndDate.Value.Date < DateTime.UtcNow.Date &&
-                        project.Status is ProjectStatus.Planning or ProjectStatus.Active,
-            OverdueDays = project.EndDate.HasValue &&
-                          project.EndDate.Value.Date < DateTime.UtcNow.Date &&
-                          project.Status is ProjectStatus.Planning or ProjectStatus.Active
-                ? (DateTime.UtcNow.Date - project.EndDate.Value.Date).Days
-                : 0,
+            IsOverdue = Domain.Common.VietnamTime.IsProjectOverdue(project.EndDate, project.Status),
+            OverdueDays = Domain.Common.VietnamTime.GetProjectOverdueDays(project.EndDate, project.Status),
             HasActivationRequest = hasActivationRequest,
             HasInvalidManager = hasInvalidManager,
             AllowedActions = ProjectPolicy.GetAllowedActions(
                 project.Status,
                 _currentUser.IsAdmin,
                 isCurrentUserProjectManager,
-                isCurrentUserDepartmentHead),
+                isCurrentUserDepartmentHead,
+                isCurrentUserDepartmentDeputy),
             CreatedAt = project.CreatedAt,
             UpdatedAt = project.UpdatedAt,
             Members = members,
@@ -929,20 +930,16 @@ public sealed class ProjectRepository : IProjectRepository
             }
         }
 
-        var today = DateTime.UtcNow.Date;
+        var nowUtc = DateTime.UtcNow;
         var enrichedItems = new List<ProjectSummary>(items.Count);
         foreach (var item in items)
         {
-            var isOverdue = item.EndDate.HasValue &&
-                            item.EndDate.Value.Date < today &&
-                            Enum.TryParse<ProjectStatus>(item.Status, out var st) &&
-                            st is ProjectStatus.Planning or ProjectStatus.Active;
-
-            var overdueDays = isOverdue
-                ? (today - item.EndDate!.Value.Date).Days
-                : 0;
+            var parsedStatus = Enum.Parse<ProjectStatus>(item.Status);
+            var isOverdue = Domain.Common.VietnamTime.IsProjectOverdue(item.EndDate, parsedStatus, nowUtc);
+            var overdueDays = Domain.Common.VietnamTime.GetProjectOverdueDays(item.EndDate, parsedStatus, nowUtc);
 
             var isItemManager = false;
+            var isItemDepartmentDeputy = false;
             if (!_currentUser.IsAdmin && _currentUser.UserId is Guid pagedUserId && pagedUserId != Guid.Empty)
             {
                 var mightBeManager =
@@ -956,6 +953,10 @@ public sealed class ProjectRepository : IProjectRepository
                 {
                     // R2 + R5: Gọi đúng nguồn chân lý ProjectAccessService.IsProjectManagerAsync
                     isItemManager = await _access.IsProjectManagerAsync(item.Id, pagedUserId, cancellationToken);
+                    if (isItemManager)
+                    {
+                        isItemDepartmentDeputy = await _access.IsDepartmentDeputyHeadForProjectAsync(item.Id, pagedUserId, cancellationToken);
+                    }
                 }
             }
 
@@ -969,9 +970,10 @@ public sealed class ProjectRepository : IProjectRepository
                 IsOverdue = isOverdue,
                 OverdueDays = overdueDays,
                 AllowedActions = ProjectPolicy.GetAllowedActions(
-                    Enum.Parse<ProjectStatus>(item.Status),
+                    parsedStatus,
                     _currentUser.IsAdmin,
-                    isItemManager)
+                    isItemManager,
+                    isDepartmentDeputy: isItemDepartmentDeputy)
             });
         }
 
@@ -1120,7 +1122,7 @@ public sealed class ProjectRepository : IProjectRepository
         var todoTasks = tasks.Count(
             t => t.Status == DomainTaskStatus.Todo);
 
-        var startOfTodayUtc = DateTime.UtcNow.Date;
+        var startOfTodayUtc = Domain.Common.VietnamTime.GetTodayUtc();
         var overdueTaskCount = tasks.Count(
             t => t.Status != DomainTaskStatus.Done &&
                  t.DueDate.HasValue &&

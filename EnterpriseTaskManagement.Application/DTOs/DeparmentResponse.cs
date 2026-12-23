@@ -11,4 +11,6 @@ public sealed record DepartmentResponse(
     DateTime? UpdatedAt,
     string? ManagerName = null,
     string? ManagerEmail = null,
-    int MemberCount = 0);
+    int MemberCount = 0,
+    string? CurrentUserRole = null,
+    bool CanCreateProject = false);

@@ -70,7 +70,7 @@ public sealed class GetEmployeeWorkloadTool : ITool
         var inProgress = tasks.Count(t => t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.InProgress);
         var review = tasks.Count(t => t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Review);
         var done = tasks.Count(t => t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done);
-        var overdue = tasks.Count(t => t.DueDate.HasValue && t.DueDate.Value < DateTime.UtcNow && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done);
+        var overdue = tasks.Count(t => EnterpriseTaskManagement.Domain.Common.VietnamTime.IsTaskOverdue(t.DueDate, t.Status));
 
         return new
         {

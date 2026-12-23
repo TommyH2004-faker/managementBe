@@ -111,6 +111,32 @@ public class GetByIdDepartmentQueriesHandler
             distinctMemberIds.Add(effectiveManagerId.Value);
         }
 
+        var actorCandidateIds = new HashSet<Guid>();
+        if (_currentUser?.UserId is Guid currentUid && currentUid != Guid.Empty)
+        {
+            actorCandidateIds.Add(currentUid);
+            if (_currentUser.EmployeeId is Guid currentEmpId && currentEmpId != Guid.Empty)
+                actorCandidateIds.Add(currentEmpId);
+            if (employeesByUserId.TryGetValue(currentUid, out var currentEmp) && currentEmp.Id != Guid.Empty)
+                actorCandidateIds.Add(currentEmp.Id);
+        }
+
+        var actorMember = actorCandidateIds.Count > 0 && activeMembers is not null
+            ? activeMembers.FirstOrDefault(m => actorCandidateIds.Contains(m.UserId))
+            : null;
+        var isHead = actorCandidateIds.Count > 0 &&
+            ((department.ManagerUserId.HasValue && actorCandidateIds.Contains(department.ManagerUserId.Value)) ||
+             actorMember?.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head);
+        var isDeputy = !isHead && actorMember?.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.DeputyHead;
+        var currentUserRole = isHead
+            ? Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head.ToString()
+            : isDeputy
+                ? Domain.Enums.OrganizationEnum.DepartmentMemberRole.DeputyHead.ToString()
+                : actorMember is not null
+                    ? Domain.Enums.OrganizationEnum.DepartmentMemberRole.Member.ToString()
+                    : null;
+        var canCreateProject = (_currentUser?.IsAdmin ?? false) || isHead || isDeputy;
+
         return Result.Success(new DepartmentResponse(
             department.Id,
             department.Code,
@@ -122,6 +148,8 @@ public class GetByIdDepartmentQueriesHandler
             department.UpdatedAt,
             managerName,
             managerEmail,
-            distinctMemberIds.Count));
+            distinctMemberIds.Count,
+            currentUserRole,
+            canCreateProject));
     }
 }

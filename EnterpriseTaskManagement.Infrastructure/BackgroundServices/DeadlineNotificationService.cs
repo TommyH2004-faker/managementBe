@@ -2,6 +2,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Auditing;
 using EnterpriseTaskManagement.Application.Abstractions.Notifications;
 using EnterpriseTaskManagement.Application.Common.Settings;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Enums;
 using EnterpriseTaskManagement.Domain.Enums.AuditEnum;
 using EnterpriseTaskManagement.Domain.Enums.NotificationEnum;
@@ -99,12 +100,15 @@ public sealed class DeadlineNotificationService : BackgroundService
             now,
             cancellationToken);
 
+        var todayVnUtc = VietnamTime.GetTodayUtc(now);
+        var dueSoonEndUtc = todayVnUtc.AddHours(Math.Max(1, _options.DueSoonHours));
+
         var tasks = await db.TaskItems
             .AsNoTracking()
             .Where(x =>
                 x.DueDate.HasValue &&
-                x.DueDate.Value > now &&
-                x.DueDate.Value <= dueSoonUntil &&
+                x.DueDate.Value >= todayVnUtc &&
+                x.DueDate.Value <= dueSoonEndUtc &&
                 x.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done &&
                 !x.IsArchived &&
                 !x.IsDeleted &&
@@ -156,7 +160,7 @@ public sealed class DeadlineNotificationService : BackgroundService
             .AsNoTracking()
             .Where(x =>
                 x.DueDate.HasValue &&
-                x.DueDate.Value <= now &&
+                x.DueDate.Value < todayVnUtc &&
                 x.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done &&
                 !x.IsArchived &&
                 !x.IsDeleted &&
@@ -214,10 +218,11 @@ public sealed class DeadlineNotificationService : BackgroundService
         DateTime now,
         CancellationToken cancellationToken)
     {
+        var todayVnUtc = VietnamTime.GetTodayUtc(now);
         var overdueProjects = await db.Projects
             .Where(x =>
                 x.EndDate.HasValue &&
-                x.EndDate.Value <= now &&
+                x.EndDate.Value < todayVnUtc &&
                 x.Status == ProjectStatus.Active)
             .ToListAsync(cancellationToken);
 
@@ -231,7 +236,7 @@ public sealed class DeadlineNotificationService : BackgroundService
             if (memberUserIds.Count == 0)
                 continue;
 
-            var dateKey = now.ToString("yyyy-MM-dd");
+            var dateKey = todayVnUtc.ToString("yyyy-MM-dd");
             var projectOverdueFormatted = NotificationTimeFormatter.FormatDate(project.EndDate, _notificationOptions.DisplayTimeZone);
             await notifications.SendToUsersAsync(
                 "Dự án đã quá hạn kết thúc",
@@ -247,12 +252,13 @@ public sealed class DeadlineNotificationService : BackgroundService
                 cancellationToken: cancellationToken);
         }
 
+        var projectDueSoonEndUtc = todayVnUtc.AddHours(Math.Max(1, _options.DueSoonHours));
         var projectsDueSoon = await db.Projects
             .AsNoTracking()
             .Where(x =>
                 x.EndDate.HasValue &&
-                x.EndDate.Value > now &&
-                x.EndDate.Value <= now.AddHours(Math.Max(1, _options.DueSoonHours)) &&
+                x.EndDate.Value >= todayVnUtc &&
+                x.EndDate.Value <= projectDueSoonEndUtc &&
                 x.Status != ProjectStatus.Completed &&
                 x.Status != ProjectStatus.Cancelled)
             .Select(x => new { x.Id, x.Name, x.EndDate, x.ManagerId })

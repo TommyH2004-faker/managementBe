@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Features.AIChat.Interfaces;
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,7 @@ public sealed class GetOverdueTasksTool : ITool
     {
         parameters.TryGetValue("projectName", out var projectName);
 
-        var now = DateTime.UtcNow;
+        var startOfTodayUtc = VietnamTime.GetTodayUtc();
 
         // Xác định danh sách dự án người dùng được phép truy cập
         IQueryable<Guid> allowedProjectQuery;
@@ -45,7 +46,7 @@ public sealed class GetOverdueTasksTool : ITool
                        && !t.IsDeleted
                        && !t.IsArchived
                        && t.DueDate.HasValue
-                       && t.DueDate.Value < now
+                       && t.DueDate.Value < startOfTodayUtc
                        && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done
                     select new { Task = t, Project = p };
 

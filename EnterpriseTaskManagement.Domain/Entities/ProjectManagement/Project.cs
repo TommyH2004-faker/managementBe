@@ -1,4 +1,5 @@
 
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Entities.Kanban;
@@ -103,9 +104,9 @@ public sealed class Project : AggregateRoot
     public ProjectStatus Status { get; private set; }
 
     /// <summary>
-    /// Dự án có đang bị quá hạn kết thúc hay không (chưa hoàn thành/hủy và đã qua hết ngày EndDate).
+    /// Dự án có đang bị quá hạn kết thúc hay không (chưa hoàn thành/hủy và đã qua hết ngày EndDate theo giờ Việt Nam UTC+7).
     /// </summary>
-    public bool IsOverdue => EndDate.HasValue && EndDate.Value.Date < DateTime.UtcNow.Date && Status != ProjectStatus.Completed && Status != ProjectStatus.Cancelled;
+    public bool IsOverdue => VietnamTime.IsDateOverdue(EndDate) && Status != ProjectStatus.Completed && Status != ProjectStatus.Cancelled;
 
     public string? StatusReason { get; private set; }
     public Guid? StatusChangedBy { get; private set; }

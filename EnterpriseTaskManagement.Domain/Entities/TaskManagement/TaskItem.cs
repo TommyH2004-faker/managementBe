@@ -448,6 +448,7 @@
 //         return Result.Success();
 //     }
 // }
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Domain.Common.Results;
 using EnterpriseTaskManagement.Domain.Common.Results.Errors;
 using EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum;
@@ -543,17 +544,23 @@ public sealed class TaskItem : AggregateRoot
 
     public DateTime? CompletedDate { get; private set; }
 
-    /// <summary>Task có đang bị quá hạn hay không (chưa hoàn thành và đã qua ngày DueDate).</summary>
-    public bool IsOverdue => DueDate.HasValue && DateTime.UtcNow > DueDate.Value && Status != Enums.TaskManagementEnum.TaskStatus.Done;
+    /// <summary>Task có đang bị quá hạn hay không (chưa hoàn thành và đã bước sang ngày hôm sau theo giờ Việt Nam UTC+7).</summary>
+    public bool IsOverdue => VietnamTime.IsTaskOverdue(DueDate, Status);
 
-    /// <summary>Số ngày quá hạn hiện tại.</summary>
-    public int DaysOverdue => IsOverdue ? (int)Math.Ceiling((DateTime.UtcNow - DueDate!.Value).TotalDays) : 0;
+    /// <summary>Số ngày quá hạn hiện tại (tính theo ngày lịch Việt Nam UTC+7).</summary>
+    public int DaysOverdue => VietnamTime.GetTaskOverdueDays(DueDate, Status);
 
-    /// <summary>Task đã hoàn thành nhưng bị trễ hạn (CompletedDate > DueDate).</summary>
-    public bool IsCompletedLate => CompletedDate.HasValue && DueDate.HasValue && CompletedDate.Value > DueDate.Value;
+    /// <summary>Task đã hoàn thành nhưng bị trễ hạn (ngày hoàn thành theo giờ Việt Nam > ngày DueDate).</summary>
+    public bool IsCompletedLate =>
+        CompletedDate.HasValue &&
+        DueDate.HasValue &&
+        CompletedDate.Value.Add(VietnamTime.Offset).Date > DueDate.Value.Date;
 
-    /// <summary>Số ngày hoàn thành trễ hạn.</summary>
-    public int DaysLate => (IsCompletedLate && CompletedDate.HasValue && DueDate.HasValue) ? (int)Math.Ceiling((CompletedDate.Value - DueDate.Value).TotalDays) : 0;
+    /// <summary>Số ngày hoàn thành trễ hạn (tính theo ngày lịch Việt Nam UTC+7).</summary>
+    public int DaysLate =>
+        (IsCompletedLate && CompletedDate.HasValue && DueDate.HasValue)
+            ? Math.Max(1, (CompletedDate.Value.Add(VietnamTime.Offset).Date - DueDate.Value.Date).Days)
+            : 0;
 
     public bool IsArchived { get; private set; }
 

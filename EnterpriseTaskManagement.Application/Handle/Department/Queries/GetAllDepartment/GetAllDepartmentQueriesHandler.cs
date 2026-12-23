@@ -130,6 +130,16 @@ public sealed class GetAllDepartmentQueriesHandler
             }
         }
 
+        var actorCandidateIds = new HashSet<Guid>();
+        if (_currentUser?.UserId is Guid currentUid && currentUid != Guid.Empty)
+        {
+            actorCandidateIds.Add(currentUid);
+            if (_currentUser.EmployeeId is Guid currentEmpId && currentEmpId != Guid.Empty)
+                actorCandidateIds.Add(currentEmpId);
+            if (employeesByUserId.TryGetValue(currentUid, out var currentEmp) && currentEmp.Id != Guid.Empty)
+                actorCandidateIds.Add(currentEmp.Id);
+        }
+
         var dtos = new List<DepartmentResponse>(departments.Count);
         foreach (var d in departments)
         {
@@ -165,6 +175,22 @@ public sealed class GetAllDepartmentQueriesHandler
                 distinctMemberIds.Add(effectiveManagerUserId.Value);
             }
 
+            var actorMember = actorCandidateIds.Count > 0 && activeMembers is not null
+                ? activeMembers.FirstOrDefault(m => actorCandidateIds.Contains(m.UserId))
+                : null;
+            var isHead = actorCandidateIds.Count > 0 &&
+                ((d.ManagerUserId.HasValue && actorCandidateIds.Contains(d.ManagerUserId.Value)) ||
+                 actorMember?.Role == DepartmentMemberRole.Head);
+            var isDeputy = !isHead && actorMember?.Role == DepartmentMemberRole.DeputyHead;
+            var currentUserRole = isHead
+                ? DepartmentMemberRole.Head.ToString()
+                : isDeputy
+                    ? DepartmentMemberRole.DeputyHead.ToString()
+                    : actorMember is not null
+                        ? DepartmentMemberRole.Member.ToString()
+                        : null;
+            var canCreateProject = (_currentUser?.IsAdmin ?? false) || isHead || isDeputy;
+
             dtos.Add(new DepartmentResponse(
                 d.Id,
                 d.Code,
@@ -176,7 +202,9 @@ public sealed class GetAllDepartmentQueriesHandler
                 d.UpdatedAt,
                 managerName,
                 managerEmail,
-                distinctMemberIds.Count));
+                distinctMemberIds.Count,
+                currentUserRole,
+                canCreateProject));
         }
 
         return Result.Success(PagedList<DepartmentResponse>.Create(

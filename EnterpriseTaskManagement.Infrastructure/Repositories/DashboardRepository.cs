@@ -3,6 +3,7 @@ using EnterpriseTaskManagement.Application.DTOs;
 using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Authorization;
 using EnterpriseTaskManagement.Application.Repositories;
+using EnterpriseTaskManagement.Domain.Common;
 using EnterpriseTaskManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,7 +43,7 @@ public sealed class DashboardRepository : IDashboardRepository
         // Các mốc ngày sử dụng UTC để nhất quán với dữ liệu.
 
         var now = DateTime.UtcNow;
-        var today = now.Date;
+        var today = VietnamTime.GetTodayUtc(now);
 
         DateTime startDate;
         DateTime endDate;
@@ -316,7 +317,7 @@ public sealed class DashboardRepository : IDashboardRepository
         DateTime? toDate = null)
     {
         var now = DateTime.UtcNow;
-        var today = now.Date;
+        var today = VietnamTime.GetTodayUtc(now);
 
         DateTime overallStartDate;
         DateTime overallEndDate;

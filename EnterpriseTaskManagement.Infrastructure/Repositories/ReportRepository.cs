@@ -42,7 +42,7 @@ public sealed class ReportRepository : IReportRepository
         var completedTasks = snapshot.FilteredTasks.Count(t => t.Status == TaskStatus.Done);
         var inProgressTasks = snapshot.FilteredTasks.Count(t =>
             t.Status == TaskStatus.InProgress || t.Status == TaskStatus.Review);
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var overdueTasks = snapshot.FilteredTasks.Count(t =>
             t.DueDate.HasValue &&
             t.DueDate.Value < today &&
@@ -113,7 +113,7 @@ public sealed class ReportRepository : IReportRepository
     {
         var snapshot = await LoadSnapshotAsync(filter, cancellationToken);
         var now = DateTime.UtcNow;
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var mode = (groupBy ?? "project").Trim().ToLowerInvariant();
 
         switch (mode)
@@ -511,7 +511,7 @@ public sealed class ReportRepository : IReportRepository
         ReportSnapshot snapshot,
         DateTime now)
     {
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var deptLookup = snapshot.AllDepartments.ToDictionary(d => d.Id, d => d.Name);
         var empById = snapshot.AllEmployees.ToDictionary(e => e.Id, e => e.FullName);
         var empByUserId = snapshot.AllEmployees
@@ -617,7 +617,7 @@ public sealed class ReportRepository : IReportRepository
         ReportSnapshot snapshot,
         DateTime now)
     {
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var deptLookup = snapshot.AllDepartments.ToDictionary(d => d.Id, d => d.Name);
         var filteredTaskMap = snapshot.FilteredTasks.ToDictionary(t => t.Id);
 
@@ -710,7 +710,7 @@ public sealed class ReportRepository : IReportRepository
         ReportSnapshot snapshot,
         DateTime now)
     {
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var result = new List<DepartmentPerformanceReportItemDto>();
 
         foreach (var dept in snapshot.FilteredDepartments)
@@ -768,7 +768,7 @@ public sealed class ReportRepository : IReportRepository
         ReportFilterInput filter,
         DateTime now)
     {
-        var today = now.Date;
+        var today = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc(now);
         var points = new List<TasksOverTimePointDto>();
         string rangeLabel;
 

@@ -330,7 +330,7 @@ public sealed class TaskItemRepository : ITaskItemRepository
     {
         if (string.Equals(status.Trim(), "Overdue", StringComparison.OrdinalIgnoreCase))
         {
-            var startOfTodayUtc = DateTime.UtcNow.Date;
+            var startOfTodayUtc = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc();
             var doneValue = (int)EnterpriseTaskManagement.Domain.Enums.TaskManagementEnum.TaskStatus.Done;
             query = query.Where(t =>
                 (int)t.Status != doneValue &&
@@ -882,10 +882,10 @@ public sealed class TaskItemRepository : ITaskItemRepository
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
+        var startOfTodayUtc = EnterpriseTaskManagement.Domain.Common.VietnamTime.GetTodayUtc();
         var overdueTasks = await _db.TaskItems
             .AsNoTracking()
-            .Where(t => t.ProjectId == projectId && !t.IsDeleted && t.DueDate.HasValue && t.DueDate.Value < now && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
+            .Where(t => t.ProjectId == projectId && !t.IsDeleted && !t.IsArchived && t.DueDate.HasValue && t.DueDate.Value < startOfTodayUtc && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done)
             .OrderBy(t => t.DueDate)
             .Take(5)
             .ToListAsync(cancellationToken);

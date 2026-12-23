@@ -54,7 +54,7 @@ public sealed class GetProjectProgressTool : ITool
         var totalTasks = tasks.Count;
         var doneTasks = tasks.Count(t => t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.Done);
         var inProgressTasks = tasks.Count(t => t.Status == Domain.Enums.TaskManagementEnum.TaskStatus.InProgress);
-        var overdueTasks = tasks.Count(t => t.DueDate.HasValue && t.DueDate.Value < DateTime.UtcNow && t.Status != Domain.Enums.TaskManagementEnum.TaskStatus.Done);
+        var overdueTasks = tasks.Count(t => EnterpriseTaskManagement.Domain.Common.VietnamTime.IsTaskOverdue(t.DueDate, t.Status));
 
         var avgProgress = totalTasks > 0
             ? Math.Round((double)doneTasks / totalTasks * 100, 1)
