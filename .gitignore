@@ -18,6 +18,7 @@ logs/
 **/appsettings.Production.json
 .env
 .env.*
+.env.production
 !.env.example
 
 # Private keys and certificates
