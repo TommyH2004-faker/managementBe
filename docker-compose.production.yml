@@ -27,7 +27,7 @@ services:
   # Chỉ nghe trên 127.0.0.1:5000 để Nginx reverse proxy vào
   # ------------------------------------------------------------
   backend:
-    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE (vd: ghcr.io/<owner>/etm-backend:sha-<commit>)}
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE}
     container_name: etm_backend_api
     restart: always
     depends_on:
