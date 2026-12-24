@@ -38,7 +38,7 @@ jobs:
         run: dotnet build EnterpriseTaskManagement.sln --configuration Release --no-restore
 
       - name: Run unit tests
-        run: dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
+        run: dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj --configuration Release --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
 
   # ==========================================================================
   # 2. BUILD & PUSH IMAGE (linux/amd64) LÊN GHCR VỚI TAG COMMIT SHA
