@@ -1,15 +1,27 @@
-name: Deploy Backend to VPS
+name: Build & Deploy Backend (GHCR -> VPS)
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend-production
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build & Deploy to VPS
+  # ==========================================================================
+  # 1. TEST: Lỗi ở đây thì dừng ngay, KHÔNG build image và KHÔNG deploy
+  # ==========================================================================
+  test:
+    name: Build & Run Unit Tests
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -22,13 +34,82 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore EnterpriseTaskManagement.sln
 
-      - name: Build solution
+      - name: Build solution (Release)
         run: dotnet build EnterpriseTaskManagement.sln --configuration Release --no-restore
 
-      - name: Run tests
-        run: dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj --configuration Release --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
+      - name: Run unit tests
+        run: dotnet test EnterpriseTaskManagement.Tests/EnterpriseTaskManagement.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName!~LivePostgres&FullyQualifiedName!~PostgreSql"
 
-      - name: Deploy via SSH to VPS
+  # ==========================================================================
+  # 2. BUILD & PUSH IMAGE (linux/amd64) LÊN GHCR VỚI TAG COMMIT SHA
+  # ==========================================================================
+  build-and-push:
+    name: Build & Push Docker Image (GHCR)
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_name: ${{ steps.meta.outputs.image_name }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      image_ref: ${{ steps.meta.outputs.image_ref }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image metadata
+        id: meta
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA="${GITHUB_SHA::12}"
+          IMAGE_NAME="ghcr.io/${OWNER_LOWER}/etm-backend"
+          IMAGE_TAG="sha-${SHORT_SHA}"
+          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "image_ref=${IMAGE_NAME}:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push linux/amd64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: |
+            ${{ steps.meta.outputs.image_ref }}
+            ${{ steps.meta.outputs.image_name }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ==========================================================================
+  # 3. DEPLOY LÊN VPS (/opt/etm): CHÉP COMPOSE, BACKUP DB, PULL & HEALTHCHECK
+  # ==========================================================================
+  deploy:
+    name: Deploy to VPS (/opt/etm)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout code (for docker-compose.production.yml)
+        uses: actions/checkout@v4
+
+      - name: Ensure /opt/etm directories exist on VPS
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -37,31 +118,112 @@ jobs:
           passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
           port: ${{ secrets.VPS_PORT || 22 }}
           script: |
-            set -e
-            cd /var/www/enterprise-task
-            
-            echo "1. Pulling latest code from GitHub..."
-            git pull origin main
-            
-            echo "2. Rebuilding and restarting Docker containers..."
-            docker compose up -d --build
-            
-            echo "3. Waiting for backend health check..."
-            for attempt in $(seq 1 30); do
-              if curl --fail --silent http://127.0.0.1:5000/health >/dev/null; then
-                echo "Backend health check passed."
-                break
-              fi
-              if [ "$attempt" -eq 30 ]; then
-                echo "Backend health check failed."
-                docker compose logs --tail=100 backend
+            set -euo pipefail
+            mkdir -p /opt/etm/logs /opt/etm/backups
+
+      - name: Copy docker-compose.production.yml to /opt/etm (does NOT touch .env)
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: "docker-compose.production.yml"
+          target: "/opt/etm"
+
+      - name: Backup DB, pull GHCR image via GITHUB_TOKEN, deploy & verify /health
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          IMAGE_NAME: ${{ needs.build-and-push.outputs.image_name }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          BACKEND_IMAGE: ${{ needs.build-and-push.outputs.image_ref }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: GHCR_TOKEN,GHCR_USER,IMAGE_NAME,IMAGE_TAG,BACKEND_IMAGE
+          script: |
+            set -euo pipefail
+            cd /opt/etm
+
+            # Luôn logout GHCR dù bước nào lỗi
+            cleanup() {
+              docker logout ghcr.io >/dev/null 2>&1 || true
+            }
+            trap cleanup EXIT
+
+            # 1. Kiểm tra file /opt/etm/.env phải tồn tại (workflow không bao giờ ghi đè .env)
+            if [ ! -f /opt/etm/.env ]; then
+              echo "ERROR: Thiếu /opt/etm/.env trên VPS. Hãy tạo và chmod 600 trước khi deploy."
+              exit 1
+            fi
+
+            # 2. Sao lưu PostgreSQL trước khi cập nhật (chỉ giữ 5 bản mới nhất)
+            if docker ps --format '{{.Names}}' | grep -qx 'etm_postgres_db'; then
+              BACKUP_FILE="/opt/etm/backups/db_$(date +%Y%m%d_%H%M%S)_${IMAGE_TAG}.dump"
+              echo "Backing up PostgreSQL to ${BACKUP_FILE}..."
+              docker exec etm_postgres_db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "${BACKUP_FILE}"
+              if [ ! -s "${BACKUP_FILE}" ]; then
+                echo "ERROR: File backup DB rỗng!"
+                rm -f "${BACKUP_FILE}"
                 exit 1
+              fi
+              ls -1t /opt/etm/backups/db_*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f
+            else
+              echo "PostgreSQL container chưa chạy (triển khai lần đầu), bỏ qua bước backup."
+            fi
+
+            # 3. Đăng nhập GHCR bằng GITHUB_TOKEN qua stdin, pull đúng tag SHA rồi logout ngay
+            echo "Logging in to GHCR and pulling ${BACKEND_IMAGE}..."
+            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+            docker pull "${BACKEND_IMAGE}"
+            docker logout ghcr.io
+
+            # 4. Ghi nhận lịch sử image (giữ bản trước để rollback nhanh nếu cần)
+            PREV_IMAGE=""
+            if [ -f /opt/etm/current-image.txt ]; then
+              PREV_IMAGE=$(cat /opt/etm/current-image.txt || true)
+            fi
+
+            # 5. Khởi chạy / cập nhật container bằng đúng tag SHA (KHÔNG build trên VPS)
+            echo "Deploying ${BACKEND_IMAGE}..."
+            BACKEND_IMAGE="${BACKEND_IMAGE}" docker compose --env-file /opt/etm/.env -f /opt/etm/docker-compose.production.yml up -d --no-build --remove-orphans
+
+            # 6. Kiểm tra /health — thất bại thì in log và trả exit 1 (job báo đỏ)
+            echo "Waiting for http://127.0.0.1:5000/health ..."
+            HEALTH_OK=0
+            for attempt in $(seq 1 45); do
+              if curl --fail --silent --max-time 5 http://127.0.0.1:5000/health >/dev/null; then
+                echo "Health check PASSED at attempt ${attempt}."
+                HEALTH_OK=1
+                break
               fi
               sleep 2
             done
 
-            echo "4. Cleaning up old unused images..."
-            docker image prune -f
-            
-            echo "Deploy Backend completed successfully!"
+            if [ "${HEALTH_OK}" -ne 1 ]; then
+              echo "ERROR: Backend health check FAILED!"
+              BACKEND_IMAGE="${BACKEND_IMAGE}" docker compose --env-file /opt/etm/.env -f /opt/etm/docker-compose.production.yml logs --tail=100 backend
+              exit 1
+            fi
 
+            # Lưu mốc phiên bản vừa chạy thành công
+            echo "${BACKEND_IMAGE}" > /opt/etm/current-image.txt
+            echo "$(date -Iseconds) ${BACKEND_IMAGE}" >> /opt/etm/deploy-history.log
+            tail -n 20 /opt/etm/deploy-history.log > /opt/etm/deploy-history.log.tmp && mv /opt/etm/deploy-history.log.tmp /opt/etm/deploy-history.log
+
+            # 7. Dọn image cũ để tránh đầy ổ 15 GB (chỉ giữ bản đang chạy + tối đa 1 bản trước)
+            echo "Pruning old backend images and dangling layers..."
+            for img in $(docker images --format '{{.Repository}}:{{.Tag}}' "${IMAGE_NAME}" | grep -v '<none>' || true); do
+              if [ "${img}" != "${BACKEND_IMAGE}" ] && [ "${img}" != "${PREV_IMAGE}" ]; then
+                docker rmi "${img}" || true
+              fi
+            done
+            docker image prune -f
+
+            echo "Deploy completed successfully: ${BACKEND_IMAGE}"
