@@ -54,13 +54,16 @@ public sealed class ResendVerificationCommandHandler
             return Result.Success();
         }
 
+        // Vô hiệu hóa toàn bộ liên kết kích hoạt cũ chưa dùng để chỉ liên kết mới nhất có hiệu lực
+        await _emailVerificationRepository.InvalidatePendingByUserIdAsync(user.Id, cancellationToken);
+
         var code = await GenerateUniqueVerificationCodeAsync(cancellationToken);
         var verificationResult = EmailVerification.Create(
             user.Id,
             user.Email.Value,
             user.Username.Value,
             code,
-            DateTime.UtcNow.AddMinutes(30));
+            DateTime.UtcNow.AddMinutes(EmailVerification.DefaultExpiryMinutes));
 
         if (verificationResult.IsFailure)
         {
@@ -76,15 +79,18 @@ public sealed class ResendVerificationCommandHandler
     private async Task<string> GenerateUniqueVerificationCodeAsync(
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < 5; attempt++)
         {
-            var candidate = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            var candidate = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
             if (await _emailVerificationRepository.GetByCodeAsync(candidate, cancellationToken) is null)
             {
                 return candidate;
             }
         }
 
-        return $"{RandomNumberGenerator.GetInt32(100000, 1000000)}{RandomNumberGenerator.GetInt32(10, 100)}";
+        return Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     }
 }

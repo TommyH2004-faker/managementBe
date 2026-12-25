@@ -11,6 +11,8 @@ namespace EnterpriseTaskManagement.Domain.Entities.Identity;
 /// </summary>
 public sealed class EmailVerification : AuditableEntity
 {
+    public const int DefaultExpiryMinutes = 5;
+
     private EmailVerification()
     {
     }
@@ -118,6 +120,21 @@ public sealed class EmailVerification : AuditableEntity
         VerifiedAt = DateTime.UtcNow;
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Vô hiệu hóa liên kết xác thực cũ khi người dùng yêu cầu gửi lại liên kết mới.
+    /// </summary>
+    public void ExpireNow()
+    {
+        if (IsVerified)
+            return;
+
+        var now = DateTime.UtcNow;
+        if (ExpiresAt > now)
+        {
+            ExpiresAt = now.AddSeconds(-1);
+        }
     }
     
 }

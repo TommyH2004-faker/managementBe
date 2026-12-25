@@ -32,7 +32,6 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
 
             var encodedEmail = WebUtility.HtmlEncode(notification.Email);
             var encodedUsername = WebUtility.HtmlEncode(notification.Username);
-            var encodedCode = WebUtility.HtmlEncode(notification.VerificationCode);
             var encodedActivationLink = WebUtility.HtmlEncode(activationLink);
 
             var body = $"""
@@ -75,9 +74,8 @@ public class EmailRegistedIntergrationHandle : INotificationHandler<EmailRegiste
                                                 <a href="{encodedActivationLink}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-size:16px;font-weight:bold;padding:15px 30px;border-radius:8px;">Kích hoạt tài khoản</a>
                                             </div>
 
-                                           
-                                            <div style="background:#f7f9fa;border:1px dashed #b8c7ce;border-radius:8px;text-align:center;padding:16px;font-size:25px;letter-spacing:7px;font-weight:bold;color:#123b52;">{encodedCode}</div>
-                                            <p style="margin:24px 0 0;color:#87949c;font-size:13px;line-height:1.6;">Liên kết và mã xác thực có hiệu lực trong <strong>30 phút</strong>. Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
+                                            <p style="margin:0 0 16px;color:#52616b;font-size:13px;line-height:1.6;word-break:break-all;">Nếu nút bấm không hoạt động, hãy mở trực tiếp liên kết sau:<br /><a href="{encodedActivationLink}" style="color:#0f766e;">{encodedActivationLink}</a></p>
+                                            <p style="margin:16px 0 0;color:#87949c;font-size:13px;line-height:1.6;">Liên kết kích hoạt có hiệu lực trong <strong>5 phút</strong>. Nếu liên kết hết hạn, bạn có thể bấm <em>Gửi lại liên kết kích hoạt</em> trên trang đăng nhập. Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
                                         </td>
                                     </tr>
                                     <tr>

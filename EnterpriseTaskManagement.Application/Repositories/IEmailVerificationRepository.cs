@@ -26,4 +26,9 @@ public interface IEmailVerificationRepository
     Task UpdateAsync(
         EmailVerification verification,
         CancellationToken cancellationToken = default);
+
+    Task InvalidatePendingByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }

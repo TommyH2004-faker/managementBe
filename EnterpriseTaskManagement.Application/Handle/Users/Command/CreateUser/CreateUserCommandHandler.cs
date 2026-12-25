@@ -179,7 +179,7 @@ public sealed class CreateUserCommandHandler
         user.RaiseRegistered();
 
         // ============================================================
-        // 8. Create email verification (unique 6-digit code, 30-minute expiry)
+        // 8. Create email verification (URL-safe token, 5-minute expiry)
         // ============================================================
 
         var verificationCode = await GenerateUniqueVerificationCodeAsync(cancellationToken);
@@ -190,7 +190,7 @@ public sealed class CreateUserCommandHandler
                 emailResult.Value!.Value,
                 usernameResult.Value!.Value,
                 verificationCode,
-                DateTime.UtcNow.AddMinutes(30));
+                DateTime.UtcNow.AddMinutes(EmailVerification.DefaultExpiryMinutes));
 
         if (verificationResult.IsFailure)
         {
@@ -281,11 +281,12 @@ public sealed class CreateUserCommandHandler
     private async Task<string> GenerateUniqueVerificationCodeAsync(
         CancellationToken cancellationToken)
     {
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < 5; attempt++)
         {
-            var candidate = RandomNumberGenerator
-                .GetInt32(100000, 1000000)
-                .ToString();
+            var candidate = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
 
             var existing = await _emailVerificationRepository.GetByCodeAsync(
                 candidate,
@@ -297,6 +298,6 @@ public sealed class CreateUserCommandHandler
             }
         }
 
-        return $"{RandomNumberGenerator.GetInt32(100000, 1000000)}{RandomNumberGenerator.GetInt32(10, 100)}";
+        return Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
     }
 }

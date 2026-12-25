@@ -83,6 +83,24 @@ public sealed class EmailVerificationRepository
             cancellationToken);
     }
 
+    public async Task InvalidatePendingByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+            return;
+
+        var now = DateTime.UtcNow;
+        var pending = await _context.EmailVerifications
+            .Where(x => x.UserId == userId && !x.IsVerified && x.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+
+        foreach (var item in pending)
+        {
+            item.ExpireNow();
+        }
+    }
+
     public Task UpdateAsync(
         EmailVerification verification,
         CancellationToken cancellationToken = default)

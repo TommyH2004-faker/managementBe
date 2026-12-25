@@ -14,7 +14,8 @@ public sealed class VerifyEmailCommandValidator
 
         RuleFor(x => x.Code)
             .NotEmpty()
-            .Length(6)
-            .Matches(@"^\d{6}$");
+            .MinimumLength(6)
+            .MaximumLength(128)
+            .Matches(@"^[A-Za-z0-9\-_]+$");
     }
 }
