@@ -157,6 +157,12 @@ public sealed class TaskItemConfiguration
             x.Position
         });
 
+        builder.Navigation(x => x.Assignees)
+            .HasField("_assignees")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.Navigation(x => x.TaskLabels)
+            .HasField("_taskLabels")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

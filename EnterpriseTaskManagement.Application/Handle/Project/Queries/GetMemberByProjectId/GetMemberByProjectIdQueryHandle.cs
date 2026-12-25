@@ -74,6 +74,8 @@ public sealed class GetMemberByProjectIdQueryHandler
                 return new MemberDto
                 {
                     Id = m.EmployeeId,
+                    UserId = m.User.Id,
+                    EmployeeId = empId,
                     Name = m.User.EmployeeProfile.FullName,
                     Email = m.User.EmployeeProfile.Email,
                     Role = m.User.UserRoles

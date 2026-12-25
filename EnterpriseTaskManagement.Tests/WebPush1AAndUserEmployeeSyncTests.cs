@@ -242,6 +242,55 @@ public sealed class WebPush1AAndUserEmployeeSyncTests
             db.ChangeTracker.Clear();
             var reactivatedEmp = await db.EmployeeProfiles.IgnoreQueryFilters().AsNoTracking().FirstAsync(x => x.UserId == user.Id);
             Assert.True(reactivatedEmp.IsActive);
+
+            // Kiểm chứng khóa ngoại TaskAssignments.TaskId -> TaskItems.Include(x => x.Assignees) tải đúng người thực hiện vừa gán sau khi tạo task
+            var project = Domain.Entities.ProjectManagement.Project.Create(
+                $"PRJ{suffixUpper}",
+                $"Proj {suffix}",
+                "Desc",
+                dept.Id,
+                user.Id,
+                DateTime.UtcNow.Date,
+                DateTime.UtcNow.Date.AddDays(10),
+                Domain.Enums.ProjectManagementEnum.ProjectPriority.Medium).Value!;
+            var board = Domain.Entities.Kanban.KanbanBoard.Create(project.Id, "Main", "Board").Value!;
+            var col = Domain.Entities.Kanban.KanbanColumn.Create(board.Id, "Todo", Domain.Enums.KanbanEnum.ColumnType.Todo, 10).Value!;
+            var task = Domain.Entities.TaskManagement.TaskItem.Create(
+                project.Id,
+                board.Id,
+                col.Id,
+                "Test Assign Task",
+                "Desc",
+                Domain.Enums.TaskManagementEnum.TaskType.Task,
+                Domain.Enums.TaskManagementEnum.TaskPriority.Medium,
+                user.Id,
+                null,
+                null).Value!;
+
+            await db.Projects.AddAsync(project);
+            await db.KanbanBoards.AddAsync(board);
+            await db.KanbanColumns.AddAsync(col);
+            await db.TaskItems.AddAsync(task);
+            await db.SaveChangesAsync();
+
+            // Gán người thực hiện qua bảng TaskAssignments giống hệt AssignTaskCommandHandle
+            var standaloneAssignment = Domain.Entities.TaskManagement.TaskAssignment.Create(task.Id, user.Id, user.Id).Value!;
+            await db.TaskAssignments.AddAsync(standaloneAssignment);
+            await db.SaveChangesAsync();
+
+            db.ChangeTracker.Clear();
+            var reloadedTask = await db.TaskItems
+                .AsNoTracking()
+                .Include(x => x.Assignees)
+                .FirstAsync(x => x.Id == task.Id);
+
+            Assert.Single(reloadedTask.Assignees);
+            Assert.Equal(user.Id, reloadedTask.Assignees.First().EmployeeId);
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM "TaskItems" WHERE "Id" = {task.Id}""");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM "KanbanColumns" WHERE "Id" = {col.Id}""");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM "KanbanBoards" WHERE "Id" = {board.Id}""");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM "Projects" WHERE "Id" = {project.Id}""");
         }
         finally
         {

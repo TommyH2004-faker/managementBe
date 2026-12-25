@@ -50,7 +50,7 @@ public sealed class TaskLabelConfiguration
         // ========================
 
         builder.HasOne<TaskItem>()
-            .WithMany()
+            .WithMany(x => x.TaskLabels)
             .HasForeignKey(x => x.TaskId)
             .OnDelete(DeleteBehavior.Cascade);
 

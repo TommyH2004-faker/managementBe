@@ -134,6 +134,7 @@ public sealed class GetTaskDetailQueryHandler
             }
         }
 
+        var normalizedAssigneeIds = new List<Guid>(activeAssigneeIds.Count);
         var assigneeCards = new List<TaskAssigneeCard>(activeAssigneeIds.Count);
         foreach (var aid in activeAssigneeIds)
         {
@@ -142,6 +143,12 @@ public sealed class GetTaskDetailQueryHandler
                 m.EmployeeId == aid ||
                 (m.User?.EmployeeProfile is not null &&
                  (m.User.EmployeeProfile.Id == aid || m.User.EmployeeProfile.UserId == aid)));
+
+            var canonicalAssigneeId = matchedActiveMember?.EmployeeId ?? aid;
+            if (!normalizedAssigneeIds.Contains(canonicalAssigneeId))
+            {
+                normalizedAssigneeIds.Add(canonicalAssigneeId);
+            }
 
             string fullName = matchedActiveMember?.User?.EmployeeProfile?.FullName
                 ?? matchedActiveMember?.User?.FullName
@@ -163,14 +170,15 @@ public sealed class GetTaskDetailQueryHandler
                 isAdmin ||
                 isManager ||
                 actorCandidateIds.Contains(aid) ||
+                actorCandidateIds.Contains(canonicalAssigneeId) ||
                 (assignedBy != Guid.Empty && actorCandidateIds.Contains(assignedBy)));
 
             assigneeCards.Add(new TaskAssigneeCard
             {
-                Id = aid,
+                Id = canonicalAssigneeId,
                 FullName = fullName,
                 Username = username,
-                IsFormerMember = !activeParticipantIds.Contains(aid),
+                IsFormerMember = !activeParticipantIds.Contains(aid) && !activeParticipantIds.Contains(canonicalAssigneeId),
                 AssignedBy = assignedBy,
                 CanRemove = canRemove
             });
@@ -244,7 +252,7 @@ public sealed class GetTaskDetailQueryHandler
 
             CreatedAt = task.CreatedAt,
               // Người được giao task
-            AssigneeIds = activeAssigneeIds,
+            AssigneeIds = normalizedAssigneeIds,
             Assignees = assigneeCards,
 
             // Label của task

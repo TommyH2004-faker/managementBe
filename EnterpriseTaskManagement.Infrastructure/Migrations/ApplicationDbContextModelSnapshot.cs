@@ -2818,9 +2818,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("TaskItemId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime?>("UnassignedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2833,8 +2830,6 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.HasIndex("IsActive");
 
                     b.HasIndex("TaskId");
-
-                    b.HasIndex("TaskItemId");
 
                     b.HasIndex("TaskId", "EmployeeId")
                         .IsUnique();
@@ -3182,16 +3177,11 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("TaskItemId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("Id");
 
                     b.HasIndex("LabelId");
 
                     b.HasIndex("TaskId");
-
-                    b.HasIndex("TaskItemId");
 
                     b.HasIndex("TaskId", "LabelId")
                         .IsUnique()
@@ -3875,7 +3865,9 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                 {
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
                         .WithMany("Assignees")
-                        .HasForeignKey("TaskItemId");
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskComment", b =>
@@ -3913,14 +3905,10 @@ namespace EnterpriseTaskManagement.Infrastructure.Migrations
                         .IsRequired();
 
                     b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
-                        .WithMany()
+                        .WithMany("TaskLabels")
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("EnterpriseTaskManagement.Domain.Entities.TaskManagement.TaskItem", null)
-                        .WithMany("TaskLabels")
-                        .HasForeignKey("TaskItemId");
                 });
 
             modelBuilder.Entity("EnterpriseTaskManagement.Domain.Entities.Communication.Conversation", b =>
