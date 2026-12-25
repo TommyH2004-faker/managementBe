@@ -235,6 +235,8 @@ public sealed class UpdateUserAccessCommandHandler
 
             if (syncEmpResult.IsFailure)
                 return syncEmpResult;
+
+            user.EmployeeProfile.SetActive(requestedStatus == UserStatus.Active && !user.IsDeleted);
         }
 
         if (rolesChanged)

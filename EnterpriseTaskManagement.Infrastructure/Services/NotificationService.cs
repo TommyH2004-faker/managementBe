@@ -222,10 +222,48 @@ public sealed class NotificationService : INotificationService
 
         await _notificationRepository.AddAsync(notification, cancellationToken);
 
+        // 1A: Xác định người nhận ngoại tuyến đã bật Web Push active (tránh gửi trùng Email + Web Push)
+        var isDeadlineNotification =
+            string.Equals(notification.NotificationCode, "TASK_OVERDUE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(notification.NotificationCode, "TASK_DUE_SOON", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(notification.NotificationCode, "PROJECT_OVERDUE", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(notification.NotificationCode, "PROJECT_DUE_SOON", StringComparison.OrdinalIgnoreCase);
+
+        var webPushEligibleForNotification =
+            _webPushOptions.Enabled &&
+            _webPushService.ShouldSendPush(notification.NotificationCode);
+
+        HashSet<Guid> usersWithActivePush = new();
+        if (webPushEligibleForNotification)
+        {
+            var pushEnabledTargetIds = targetUserIds
+                .Where(uid =>
+                {
+                    var setting = settings.GetValueOrDefault(uid);
+                    return setting is null || setting.PushNotificationEnabled;
+                })
+                .ToList();
+
+            if (pushEnabledTargetIds.Count > 0)
+            {
+                var activePushIds = await _db.PushSubscriptions
+                    .AsNoTracking()
+                    .Where(p => p.IsActive && pushEnabledTargetIds.Contains(p.UserId))
+                    .Select(p => p.UserId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+
+                usersWithActivePush = activePushIds.ToHashSet();
+            }
+        }
+
         // Xếp hàng gửi Email qua OutboxMessages (cùng transaction) cho các người nhận đang Offline / đã Logout
+        // Phương án 1A: nếu người nhận Offline đã có Web Push active (và không phải nhắc hạn),
+        // tạm bỏ qua Email để tránh trùng; nếu Web Push gửi thất bại sẽ fallback gửi Email ở bước dưới.
+        var skippedEmailDueToPush = new HashSet<Guid>();
         if (_notificationOptions.EmailEnabled)
         {
-            var emailCandidateIds = targetUserIds
+            var offlineEmailEligibleIds = targetUserIds
                 .Where(uid =>
                     (_presenceTracker is null || !_presenceTracker.IsUserOnline(uid)) &&
                     NotificationSettingPolicy.IsEmailEnabled(
@@ -233,6 +271,19 @@ public sealed class NotificationService : INotificationService
                         notification.NotificationCode,
                         type))
                 .ToList();
+
+            var emailCandidateIds = new List<Guid>(offlineEmailEligibleIds.Count);
+            foreach (var uid in offlineEmailEligibleIds)
+            {
+                if (!isDeadlineNotification && usersWithActivePush.Contains(uid))
+                {
+                    skippedEmailDueToPush.Add(uid);
+                }
+                else
+                {
+                    emailCandidateIds.Add(uid);
+                }
+            }
 
             if (emailCandidateIds.Count > 0)
             {
@@ -324,8 +375,9 @@ public sealed class NotificationService : INotificationService
             }
         }
 
-        // S12: Chỉ gọi IWebPushService khi WebPush:Enabled = true
-        if (_webPushOptions.Enabled && _webPushService.ShouldSendPush(notification.NotificationCode))
+        // S12 + 1A: Chỉ gọi IWebPushService khi WebPush:Enabled = true
+        var fallbackEmailUserIds = new List<Guid>();
+        if (webPushEligibleForNotification)
         {
             var deepLinkUrl = BuildDeepLinkUrl(notification.ProjectId, notification.BoardId, notification.TaskId);
             var tag = $"{notification.NotificationCode ?? notification.Type.ToString()}:{(notification.TaskId ?? notification.ProjectId ?? notification.Id):N}";
@@ -342,14 +394,81 @@ public sealed class NotificationService : INotificationService
                 if (setting is not null && !setting.PushNotificationEnabled)
                     continue;
 
+                var delivered = false;
                 try
                 {
-                    await _webPushService.SendPushPayloadAsync(userId, pushPayload, cancellationToken);
+                    delivered = await _webPushService.SendPushPayloadAsync(userId, pushPayload, cancellationToken);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Web Push delivery failed for user {UserId}, NotificationId={NotificationId}", userId, notification.Id);
                 }
+
+                // 1A fallback: nếu người dùng Offline bị bỏ qua Email để ưu tiên Web Push nhưng push không gửi được, gửi Email bù
+                if (!delivered && skippedEmailDueToPush.Contains(userId))
+                {
+                    fallbackEmailUserIds.Add(userId);
+                }
+            }
+        }
+
+        if (_notificationOptions.EmailEnabled && fallbackEmailUserIds.Count > 0)
+        {
+            try
+            {
+                var fallbackUsers = await _db.Users
+                    .AsNoTracking()
+                    .Where(u =>
+                        fallbackEmailUserIds.Contains(u.Id) &&
+                        !u.IsDeleted &&
+                        u.Status == UserStatus.Active)
+                    .Select(u => new
+                    {
+                        u.Id,
+                        Email = u.Email.Value,
+                        FullName = u.EmployeeProfile != null && !string.IsNullOrWhiteSpace(u.EmployeeProfile.FullName)
+                            ? u.EmployeeProfile.FullName
+                            : (u.FirstName + " " + u.LastName).Trim()
+                    })
+                    .ToListAsync(cancellationToken);
+
+                var fallbackDeepLink = BuildDeepLinkUrl(notification.ProjectId, notification.BoardId, notification.TaskId);
+                var enqueuedAny = false;
+                foreach (var u in fallbackUsers)
+                {
+                    if (!NotificationSettingPolicy.IsDeliverableExternalEmail(u.Email))
+                        continue;
+
+                    var emailEvent = new NotificationEmailQueuedIntegrationEvent(
+                        NotificationId: notification.Id,
+                        RecipientUserId: u.Id,
+                        RecipientEmail: u.Email,
+                        RecipientFullName: u.FullName,
+                        Title: notification.Title,
+                        Content: notification.Content,
+                        DeepLinkPath: fallbackDeepLink,
+                        NotificationCode: notification.NotificationCode,
+                        SenderName: senderName,
+                        CreatedAtUtc: notification.CreatedAt);
+
+                    var outboxMsg = new OutboxMessage(
+                        notification.Id,
+                        emailEvent,
+                        JsonSerializer.Serialize(emailEvent),
+                        notification.DeduplicationKey);
+
+                    await _db.OutboxMessages.AddAsync(outboxMsg, cancellationToken);
+                    enqueuedAny = true;
+                }
+
+                if (enqueuedAny)
+                {
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Fallback email enqueue after failed Web Push failed for NotificationId={NotificationId}", notification.Id);
             }
         }
     }
