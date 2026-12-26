@@ -155,4 +155,24 @@ public interface IProjectAccessService
     Task<bool> CanWriteAsync(
         Guid projectId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy danh sách đầy đủ các ứng viên đủ điều kiện làm Quản lý dự án mới cho projectId,
+    /// bám đúng quy tắc IsEligibleProjectManagerForProjectAsync / IsEligibleProjectManagerAsync.
+    /// </summary>
+    Task<IReadOnlyList<ProjectManagerCandidateDto>> GetEligibleProjectManagerCandidatesAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ProjectManagerCandidateDto>>(Array.Empty<ProjectManagerCandidateDto>());
 }
+
+public sealed record ProjectManagerCandidateDto(
+    Guid UserId,
+    Guid EmployeeId,
+    string FullName,
+    string Email,
+    string? DepartmentName,
+    string? PositionName,
+    bool IsProjectMember,
+    string? ProjectRole,
+    bool IsDepartmentHead);

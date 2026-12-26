@@ -390,7 +390,21 @@ public sealed class ProjectController(IMediator mediator) : ApiController
             return HandleResult(result);
         }
 
-        /// <summary>POST /api/v1/projects/{projectId}/change-manager — Chuyển Quản lý dự án (chỉ Admin).</summary>
+        /// <summary>GET /api/v1/projects/{projectId}/manager-candidates — Lấy danh sách ứng viên hợp lệ để chuyển giao Quản lý dự án.</summary>
+        [HttpGet("{projectId:guid}/manager-candidates")]
+        [Authorize(Policy = PermissionConstants.Project.Update)]
+        public async Task<IActionResult> GetManagerCandidates(
+            Guid projectId,
+            CancellationToken cancellationToken)
+        {
+            var result = await mediator.Send(
+                new EnterpriseTaskManagement.Application.Handle.Project.Queries.GetProjectManagerCandidates.GetProjectManagerCandidatesQuery(projectId),
+                cancellationToken);
+
+            return HandleResult(result);
+        }
+
+        /// <summary>POST /api/v1/projects/{projectId}/change-manager — Chuyển Quản lý dự án (Admin hoặc Trưởng phòng chủ quản).</summary>
         [HttpPost("{projectId:guid}/change-manager")]
         [Authorize(Policy = PermissionConstants.Project.Update)]
         public async Task<IActionResult> ChangeManager(

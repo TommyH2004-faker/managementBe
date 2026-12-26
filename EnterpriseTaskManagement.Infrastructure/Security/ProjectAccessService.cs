@@ -369,6 +369,196 @@ public sealed class ProjectAccessService : IProjectAccessService
                 cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ProjectManagerCandidateDto>> GetEligibleProjectManagerCandidatesAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        if (projectId == Guid.Empty)
+            return Array.Empty<ProjectManagerCandidateDto>();
+
+        var projectInfo = await _db.Projects
+            .AsNoTracking()
+            .Where(p => p.Id == projectId && !p.IsDeleted)
+            .Select(p => new { p.Id, p.DepartmentId, p.ManagerId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (projectInfo is null)
+            return Array.Empty<ProjectManagerCandidateDto>();
+
+        // 1. Thành viên dự án đang hoạt động và không phải Viewer
+        var projectMembers = await _db.ProjectMembers
+            .AsNoTracking()
+            .Where(pm =>
+                pm.ProjectId == projectId &&
+                pm.IsActive &&
+                pm.Role != Domain.Enums.ProjectManagementEnum.ProjectMemberRole.Viewer)
+            .Select(pm => new { pm.EmployeeId, pm.Role })
+            .ToListAsync(cancellationToken);
+
+        var projectMemberRoleMap = new Dictionary<Guid, string>();
+        foreach (var pm in projectMembers)
+        {
+            projectMemberRoleMap[pm.EmployeeId] = pm.Role.ToString();
+        }
+
+        // 2. Nhân sự thuộc phòng ban chủ quản (ManagerUserId, DepartmentMembers active, EmployeeProfiles.DepartmentId)
+        var deptHeadIds = new HashSet<Guid>();
+        var deptMemberIds = new HashSet<Guid>();
+
+        if (projectInfo.DepartmentId != Guid.Empty)
+        {
+            var dept = await _db.Departments
+                .AsNoTracking()
+                .Where(d => d.Id == projectInfo.DepartmentId && d.IsActive && !d.IsDeleted)
+                .Select(d => new { d.Id, d.ManagerUserId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (dept is not null)
+            {
+                if (dept.ManagerUserId.HasValue && dept.ManagerUserId.Value != Guid.Empty)
+                {
+                    deptHeadIds.Add(dept.ManagerUserId.Value);
+                    deptMemberIds.Add(dept.ManagerUserId.Value);
+                }
+
+                var dmRows = await _db.DepartmentMembers
+                    .AsNoTracking()
+                    .Where(dm => dm.DepartmentId == dept.Id && dm.IsActive)
+                    .Select(dm => new { dm.UserId, dm.Role })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var dm in dmRows)
+                {
+                    if (dm.UserId == Guid.Empty) continue;
+                    deptMemberIds.Add(dm.UserId);
+                    if (dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head)
+                    {
+                        deptHeadIds.Add(dm.UserId);
+                    }
+                }
+            }
+        }
+
+        var allLookupIds = new HashSet<Guid>(projectMemberRoleMap.Keys);
+        allLookupIds.UnionWith(deptMemberIds);
+
+        var candidateProfiles = await _db.EmployeeProfiles
+            .AsNoTracking()
+            .Where(e =>
+                e.IsActive &&
+                !e.IsDeleted &&
+                e.UserId != Guid.Empty &&
+                (
+                    (projectInfo.DepartmentId != Guid.Empty && e.DepartmentId == projectInfo.DepartmentId) ||
+                    allLookupIds.Contains(e.UserId) ||
+                    allLookupIds.Contains(e.Id)
+                ))
+            .Select(e => new
+            {
+                e.Id,
+                e.UserId,
+                e.FullName,
+                e.Email,
+                e.DepartmentId,
+                e.PositionId,
+            })
+            .ToListAsync(cancellationToken);
+
+        if (candidateProfiles.Count == 0)
+            return Array.Empty<ProjectManagerCandidateDto>();
+
+        var userIds = candidateProfiles.Select(e => e.UserId).Distinct().ToList();
+        var activeUserIds = await _db.Users
+            .AsNoTracking()
+            .Where(u =>
+                userIds.Contains(u.Id) &&
+                !u.IsDeleted &&
+                u.Status == Domain.Enums.IdentityEnum.UserStatus.Active)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+        var activeUserIdSet = activeUserIds.ToHashSet();
+
+        var positionIds = candidateProfiles
+            .Where(e => e.PositionId != Guid.Empty)
+            .Select(e => e.PositionId)
+            .Distinct()
+            .ToList();
+        var positionMap = positionIds.Count > 0
+            ? await _db.Positions
+                .AsNoTracking()
+                .Where(p => positionIds.Contains(p.Id) && p.IsActive)
+                .Select(p => new { p.Id, p.Code, p.Name })
+                .ToDictionaryAsync(p => p.Id, cancellationToken)
+            : new();
+
+        var departmentIds = candidateProfiles
+            .Where(e => e.DepartmentId != Guid.Empty)
+            .Select(e => e.DepartmentId)
+            .Distinct()
+            .ToList();
+        var departmentMap = departmentIds.Count > 0
+            ? await _db.Departments
+                .AsNoTracking()
+                .Where(d => departmentIds.Contains(d.Id))
+                .Select(d => new { d.Id, d.Name })
+                .ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken)
+            : new Dictionary<Guid, string>();
+
+        var results = new List<ProjectManagerCandidateDto>();
+        var seenUserIds = new HashSet<Guid>();
+
+        foreach (var emp in candidateProfiles)
+        {
+            if (!activeUserIdSet.Contains(emp.UserId))
+                continue;
+            if (!seenUserIds.Add(emp.UserId))
+                continue;
+
+            // Loại bỏ PM hiện tại
+            if (projectInfo.ManagerId != Guid.Empty &&
+                (emp.UserId == projectInfo.ManagerId || emp.Id == projectInfo.ManagerId))
+            {
+                continue;
+            }
+
+            var isHead = deptHeadIds.Contains(emp.UserId) || deptHeadIds.Contains(emp.Id);
+            string? positionName = null;
+            if (emp.PositionId != Guid.Empty && positionMap.TryGetValue(emp.PositionId, out var pos))
+            {
+                positionName = pos.Name;
+                var combinedLower = $"{pos.Code} {pos.Name}".ToLowerInvariant();
+                if (!isHead && (combinedLower.Contains("intern") || combinedLower.Contains("thực tập")))
+                {
+                    continue;
+                }
+            }
+
+            string? projectRole = null;
+            var isProjectMember =
+                projectMemberRoleMap.TryGetValue(emp.UserId, out projectRole) ||
+                projectMemberRoleMap.TryGetValue(emp.Id, out projectRole);
+
+            departmentMap.TryGetValue(emp.DepartmentId, out var departmentName);
+
+            results.Add(new ProjectManagerCandidateDto(
+                emp.UserId,
+                emp.Id,
+                emp.FullName,
+                emp.Email,
+                departmentName,
+                positionName,
+                isProjectMember,
+                projectRole,
+                isHead));
+        }
+
+        return results
+            .OrderByDescending(c => c.IsProjectMember)
+            .ThenByDescending(c => c.IsDepartmentHead)
+            .ThenBy(c => c.FullName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
     public async Task<bool?> CanCreateProjectInDepartmentAsync(
         Guid userId,
         Guid departmentId,
