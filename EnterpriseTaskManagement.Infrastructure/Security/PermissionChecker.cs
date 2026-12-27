@@ -221,6 +221,41 @@ public class PermissionChecker : IPermissionChecker
             }
         }
 
+        // Contextual: Báo cáo (/reports) — mở cho Trưởng phòng, Phó phòng và Quản lý dự án (PM) trong đúng phạm vi dữ liệu của mình.
+        // Nhân viên thường và Viewer không được cấp quyền này để tránh lộ đánh giá hiệu suất đồng nghiệp.
+        if (string.Equals(permission, "REPORT.VIEW", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(permission, "REPORT.EXPORT", StringComparison.OrdinalIgnoreCase))
+        {
+            var isReportManager =
+                await _context.Departments
+                    .AsNoTracking()
+                    .AnyAsync(d => d.IsActive && !d.IsDeleted && d.ManagerUserId == dbUser.Id)
+                || await _context.DepartmentMembers
+                    .AsNoTracking()
+                    .AnyAsync(dm =>
+                        dm.IsActive &&
+                        dm.UserId == dbUser.Id &&
+                        (dm.Role == DepartmentMemberRole.Head || dm.Role == DepartmentMemberRole.DeputyHead))
+                || await _context.Projects
+                    .AsNoTracking()
+                    .AnyAsync(p =>
+                        !p.IsDeleted &&
+                        (p.ManagerId == dbUser.Id ||
+                         _context.EmployeeProfiles.Any(ep => ep.IsActive && !ep.IsDeleted && ep.UserId == dbUser.Id && ep.Id == p.ManagerId)))
+                || await _context.ProjectMembers
+                    .AsNoTracking()
+                    .AnyAsync(pm =>
+                        pm.IsActive &&
+                        pm.Role == Domain.Enums.ProjectManagementEnum.ProjectMemberRole.ProjectManager &&
+                        (pm.EmployeeId == dbUser.Id ||
+                         _context.EmployeeProfiles.Any(ep => ep.IsActive && !ep.IsDeleted && ep.UserId == dbUser.Id && ep.Id == pm.EmployeeId)));
+
+            if (isReportManager)
+            {
+                return true;
+            }
+        }
+
         // Contextual: Nếu là quyền xem dự án / kanban / task mà user tham gia dự án với tư cách thành viên, PM hoặc Trưởng phòng ban
         // (Tách riêng TASK.DELETE để Employee thường không bao giờ được cấp quyền xóa công việc)
         if (string.Equals(permission, "PROJECT.VIEW_DETAIL", StringComparison.OrdinalIgnoreCase) ||
@@ -389,6 +424,27 @@ public class PermissionChecker : IPermissionChecker
             result.Add("PROJECT_MEMBER.ADD");
             result.Add("PROJECT_MEMBER.REMOVE");
             result.Add("TASK.DELETE");
+        }
+
+        var isActivePmOfAnyProject = await _context.Projects
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    !p.IsDeleted &&
+                    (p.ManagerId == userId ||
+                     (profile != null && p.ManagerId == profile.Id)),
+                    cancellationToken)
+            || await _context.ProjectMembers
+                .AsNoTracking()
+                .AnyAsync(pm =>
+                    pm.IsActive &&
+                    pm.Role == Domain.Enums.ProjectManagementEnum.ProjectMemberRole.ProjectManager &&
+                    (pm.EmployeeId == userId || (profile != null && pm.EmployeeId == profile.Id)),
+                    cancellationToken);
+
+        if (isDeptHeadOrDeputy || isActivePmOfAnyProject)
+        {
+            result.Add("REPORT.VIEW");
+            result.Add("REPORT.EXPORT");
         }
 
         return result;

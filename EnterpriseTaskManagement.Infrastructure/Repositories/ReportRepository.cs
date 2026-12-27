@@ -71,7 +71,10 @@ public sealed class ReportRepository : IReportRepository
             EmployeePerformance: employeePerformance,
             DepartmentPerformance: departmentPerformance,
             FilterOptions: snapshot.FilterOptions,
-            GeneratedAt: now);
+            GeneratedAt: now,
+            ScopeType: snapshot.ScopeType,
+            ScopeLabel: snapshot.ScopeLabel,
+            CanViewDepartmentSummary: snapshot.CanViewDepartmentSummary);
     }
 
     public async Task<IReadOnlyList<ProjectProgressReportItemDto>> GetProjectProgressReportAsync(
@@ -279,7 +282,10 @@ public sealed class ReportRepository : IReportRepository
         List<TaskRow> AllScopedTasks,
         List<TaskRow> FilteredTasks,
         List<AssignmentRow> ActiveAssignments,
-        ReportFilterOptionsDto FilterOptions);
+        ReportFilterOptionsDto FilterOptions,
+        string ScopeType,
+        string ScopeLabel,
+        bool CanViewDepartmentSummary);
 
     private async Task<ReportSnapshot> LoadSnapshotAsync(
         ReportFilterInput filter,
@@ -320,6 +326,112 @@ public sealed class ReportRepository : IReportRepository
                 p.StartDate,
                 p.EndDate))
             .ToListAsync(cancellationToken);
+
+        var scopeType = "company";
+        var scopeLabel = "Toàn công ty";
+        var canViewDepartmentSummary = true;
+
+        if (_currentUser is not null && !_currentUser.IsAdmin)
+        {
+            var actorUserId = _currentUser.UserId;
+            var actorEmployeeId = _currentUser.EmployeeId;
+            var actorKeys = new HashSet<Guid>();
+            if (actorUserId.HasValue && actorUserId.Value != Guid.Empty)
+                actorKeys.Add(actorUserId.Value);
+            if (actorEmployeeId.HasValue && actorEmployeeId.Value != Guid.Empty)
+                actorKeys.Add(actorEmployeeId.Value);
+
+            if (actorUserId.HasValue && actorUserId.Value != Guid.Empty)
+            {
+                var actorProfileId = employees
+                    .FirstOrDefault(e => e.UserId == actorUserId.Value)
+                    ?.Id;
+                if (actorProfileId.HasValue && actorProfileId.Value != Guid.Empty)
+                    actorKeys.Add(actorProfileId.Value);
+
+                var managedDeptIdsByMgr = await _db.Departments
+                    .AsNoTracking()
+                    .Where(d => d.IsActive && !d.IsDeleted && d.ManagerUserId.HasValue && actorKeys.Contains(d.ManagerUserId.Value))
+                    .Select(d => d.Id)
+                    .ToListAsync(cancellationToken);
+
+                var managedDeptIdsByRole = await _db.DepartmentMembers
+                    .AsNoTracking()
+                    .Where(dm =>
+                        dm.IsActive &&
+                        dm.UserId == actorUserId.Value &&
+                        (dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.Head ||
+                         dm.Role == Domain.Enums.OrganizationEnum.DepartmentMemberRole.DeputyHead))
+                    .Select(dm => dm.DepartmentId)
+                    .ToListAsync(cancellationToken);
+
+                var managedDeptIds = managedDeptIdsByMgr
+                    .Concat(managedDeptIdsByRole)
+                    .ToHashSet();
+
+                if (managedDeptIds.Count > 0)
+                {
+                    scopeType = "department";
+                    scopeLabel = "Phòng ban bạn quản lý";
+                    canViewDepartmentSummary = true;
+
+                    // Bảo đảm cả Phó phòng cũng thấy đầy đủ các dự án thuộc phòng ban mình quản lý
+                    var deptProjects = await _db.Projects
+                        .AsNoTracking()
+                        .Where(p => !p.IsDeleted && managedDeptIds.Contains(p.DepartmentId))
+                        .OrderByDescending(p => p.CreatedAt)
+                        .Select(p => new ProjectRow(
+                            p.Id,
+                            p.Code,
+                            p.Name,
+                            p.DepartmentId,
+                            p.ManagerId,
+                            p.Status,
+                            p.StartDate,
+                            p.EndDate))
+                        .ToListAsync(cancellationToken);
+
+                    var mergedById = scopedProjects.ToDictionary(p => p.Id);
+                    foreach (var dp in deptProjects)
+                    {
+                        mergedById.TryAdd(dp.Id, dp);
+                    }
+
+                    scopedProjects = mergedById.Values
+                        .Where(p =>
+                            managedDeptIds.Contains(p.DepartmentId) ||
+                            actorKeys.Contains(p.ManagerId))
+                        .ToList();
+                }
+                else
+                {
+                    scopeType = "project";
+                    scopeLabel = "Dự án bạn phụ trách";
+                    canViewDepartmentSummary = false;
+
+                    var pmProjectIds = await _db.ProjectMembers
+                        .AsNoTracking()
+                        .Where(pm =>
+                            pm.IsActive &&
+                            pm.Role == ProjectMemberRole.ProjectManager &&
+                            actorKeys.Contains(pm.EmployeeId))
+                        .Select(pm => pm.ProjectId)
+                        .ToListAsync(cancellationToken);
+
+                    var pmProjectSet = pmProjectIds.ToHashSet();
+
+                    // PM thuần chỉ xem báo cáo các dự án mình trực tiếp làm PM, không lộ KPI nhân sự của dự án chỉ tham gia với vai trò Member
+                    var strictlyManaged = scopedProjects
+                        .Where(p => actorKeys.Contains(p.ManagerId) || pmProjectSet.Contains(p.Id))
+                        .ToList();
+
+                    if (strictlyManaged.Count > 0 || pmProjectSet.Count > 0)
+                    {
+                        scopedProjects = strictlyManaged;
+                    }
+                }
+            }
+        }
 
         var scopedProjectIds = scopedProjects.Select(p => p.Id).ToList();
 
@@ -504,7 +616,10 @@ public sealed class ReportRepository : IReportRepository
             AllScopedTasks: allScopedTasks,
             FilteredTasks: filteredTasks,
             ActiveAssignments: assignments,
-            FilterOptions: filterOptions);
+            FilterOptions: filterOptions,
+            ScopeType: scopeType,
+            ScopeLabel: scopeLabel,
+            CanViewDepartmentSummary: canViewDepartmentSummary);
     }
 
     private static IReadOnlyList<ProjectProgressReportItemDto> BuildProjectProgress(

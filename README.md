@@ -15,7 +15,7 @@ Các chức năng dưới đây đã hoạt động đầy đủ từ giao diệ
 - Quản lý chi tiết công việc: checklist tự tính tiến độ (trần 95% khi công việc chưa `Done`, dự án trần 99% khi còn công việc chưa `Done`), nhãn màu, bình luận có `@mention`, tệp đính kèm, worklog và người theo dõi.
 - Lịch công việc đa chế độ (Tháng, Tuần, Danh sách, Phân bổ tải nhân sự), lọc việc quá hạn theo múi giờ Việt Nam (UTC+7), kéo thả dời hạn và gửi nhắc hạn.
 - Nhắn tin nội bộ thời gian thực (1-1 và nhóm qua SignalR, đính kèm tệp, thả cảm xúc) và trung tâm thông báo (realtime, email ngoại tuyến qua Outbox, Web Push tùy chọn).
-- Dashboard tổng quan theo phạm vi vai trò và Báo cáo tiến độ dự án, hiệu suất nhân viên, phòng ban (hỗ trợ lọc và xuất `.xls`/`.csv`/in PDF).
+- Dashboard tổng quan theo phạm vi vai trò và Báo cáo biểu đồ + bảng tiến độ dự án, hiệu suất nhân viên, phòng ban (hỗ trợ lọc và xuất `.xlsx`/`.csv`/in PDF A4 ngang).
 - Nhật ký hoạt động (Activity Log), Nhật ký kiểm toán (Audit Log) và Thùng rác khôi phục hoặc xóa vĩnh viễn dự án/công việc.
 - Trợ lý AI tích hợp Gemini + pgvector: hỏi đáp theo phạm vi dữ liệu của người dùng, tạo việc nhanh, phân rã checklist, tóm tắt bình luận, dự báo rủi ro dự án và tổng hợp lịch công việc.
 
@@ -32,7 +32,7 @@ Lấy trực tiếp từ `global.json`, các file `.csproj` và `docker-compose.
 | Kiến trúc & Validate | `MediatR` `14.2.0`, `FluentValidation` `12.1.1` |
 | Xác thực & Bảo mật | `Microsoft.AspNetCore.Authentication.JwtBearer` `10.0.15`, `System.IdentityModel.Tokens.Jwt` `8.22.0`, `BCrypt.Net-Next` `4.2.0` |
 | Ghi log & Tài liệu API | `Serilog.AspNetCore` `10.0.0`, `Serilog.Sinks.Console` `6.1.2`, `Serilog.Sinks.File` `8.0.0`, `Swashbuckle.AspNetCore` `6.6.2` |
-| Tích hợp ngoài | `MailKit` `4.17.0` (SMTP), `CloudinaryDotNet` `1.29.3`, `WebPush` `1.0.12`, Google Gemini HTTP API |
+| Tích hợp ngoài | `MailKit` `4.17.0` (SMTP), `CloudinaryDotNet` `1.29.3`, `WebPush` `1.0.12`, `ClosedXML` `0.105.1` (Xuất `.xlsx`), Google Gemini HTTP API |
 | Kiểm thử | `xUnit` `2.5.3`, `Moq` `4.20.72`, `Microsoft.AspNetCore.Mvc.Testing` `10.0.2`, `Microsoft.EntityFrameworkCore.InMemory` `10.0.15` |
 
 ---

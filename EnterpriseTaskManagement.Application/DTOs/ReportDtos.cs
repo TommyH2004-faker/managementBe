@@ -121,7 +121,10 @@ public sealed record ReportOverviewDto(
     IReadOnlyList<EmployeePerformanceReportItemDto> EmployeePerformance,
     IReadOnlyList<DepartmentPerformanceReportItemDto> DepartmentPerformance,
     ReportFilterOptionsDto FilterOptions,
-    DateTime GeneratedAt);
+    DateTime GeneratedAt,
+    string ScopeType = "company",
+    string ScopeLabel = "Toàn công ty",
+    bool CanViewDepartmentSummary = true);
 
 public sealed record ReportExportFileDto(
     byte[] Content,
