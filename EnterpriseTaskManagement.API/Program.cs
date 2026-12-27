@@ -41,6 +41,10 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Serilog;
 using Serilog.Context;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -545,6 +549,45 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddHealthChecks()
     .AddCheck<EnterpriseTaskManagement.API.Common.Health.DatabaseHealthCheck>("postgresql");
+
+// ============================================================
+// OPENTELEMETRY (METRICS + TRACES + LOGS -> GRAFANA CLOUD OTLP)
+// Chỉ kích hoạt khi cấu hình biến môi trường OTEL_EXPORTER_OTLP_ENDPOINT
+// ============================================================
+var otelEndpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+if (!string.IsNullOrWhiteSpace(otelEndpoint))
+{
+    var otelServiceName = builder.Configuration["OTEL_SERVICE_NAME"] ?? "mh-work-backend";
+    var otelServiceVersion = builder.Configuration["APP_VERSION"] ?? "1.0.0";
+
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(resource => resource
+            .AddService(
+                serviceName: otelServiceName,
+                serviceVersion: otelServiceVersion)
+            .AddAttributes(new Dictionary<string, object>
+            {
+                ["deployment.environment"] = builder.Environment.EnvironmentName
+            }))
+        .WithTracing(tracing => tracing
+            .AddAspNetCoreInstrumentation(options =>
+            {
+                options.RecordException = true;
+                options.Filter = httpContext =>
+                    !httpContext.Request.Path.StartsWithSegments("/health");
+            })
+            .AddHttpClientInstrumentation()
+            .AddSource("Npgsql")
+            .AddOtlpExporter())
+        .WithMetrics(metrics => metrics
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddRuntimeInstrumentation()
+            .AddMeter("Npgsql")
+            .AddOtlpExporter())
+        .WithLogging(logging => logging
+            .AddOtlpExporter());
+}
 builder.Services.AddSwaggerGen(options =>
 {
     options.CustomSchemaIds(type => type.FullName?.Replace("+", ".") ?? type.Name);

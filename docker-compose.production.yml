@@ -78,6 +78,12 @@ services:
       - WebPush__PublicKey=${WEBPUSH_PUBLIC_KEY:-}
       - WebPush__PrivateKey=${WEBPUSH_PRIVATE_KEY:-}
       - WebPush__Subject=${WEBPUSH_SUBJECT:-mailto:admin@minhhiep2534.id.vn}
+      # Giám sát hệ thống OpenTelemetry -> Grafana Cloud (để trống endpoint sẽ tự tắt)
+      - APP_VERSION=${APP_VERSION:-unknown}
+      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-mh-work-backend}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
+      - OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
     networks:
       - etm_network
     ports:

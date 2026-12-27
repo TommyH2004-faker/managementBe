@@ -221,6 +221,7 @@ Hệ thống kết hợp **4 vai trò hệ thống** với **vai trò ngữ cả
   - [docs/THAY_DOI.md](./docs/THAY_DOI.md) — Bảng đối chiếu thay đổi giữa tài liệu và mã nguồn hiện tại.
   - [docs/TONG_QUAN_HE_THONG.md](./docs/TONG_QUAN_HE_THONG.md) — Tổng quan hệ thống.
   - [docs/KE_HOACH_TEST_PRODUCTION.md](./docs/KE_HOACH_TEST_PRODUCTION.md) — Kế hoạch kiểm thử các phân hệ sau triển khai.
+  - [docs/HUONG_DAN_BACKUP_VA_MONITOR.md](./docs/HUONG_DAN_BACKUP_VA_MONITOR.md) — Hướng dẫn cấu hình Backup 3-2-1, Khôi phục và Giám sát Grafana Cloud / Telegram.
   - [TAI_LIEU_NGHIEP_VU.md](./TAI_LIEU_NGHIEP_VU.md) — Đặc tả nghiệp vụ chi tiết theo 18 phân hệ.
   - [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) — Hướng dẫn triển khai Docker / VPS / Nginx / GitHub Actions.
   - [TECHNOLOGIES.md](./TECHNOLOGIES.md) — Danh mục công nghệ sử dụng.
