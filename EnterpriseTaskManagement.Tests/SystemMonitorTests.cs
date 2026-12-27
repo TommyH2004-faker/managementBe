@@ -19,7 +19,7 @@ namespace EnterpriseTaskManagement.Tests;
 
 public sealed class SystemMonitorTests
 {
-    private sealed record DummyIntegrationEvent(Guid Id) : IIntegrationEvent;
+    private sealed record EmailRegistedIntergrationEvent(Guid Id) : IIntegrationEvent;
 
     private static ApplicationDbContext CreateDb()
     {
@@ -46,15 +46,15 @@ public sealed class SystemMonitorTests
     }
 
     [Fact]
-    public async Task GetHealthSummary_ReturnsAccurateOutboxCounts_OnlineUsers_AndSafeIntegrationFlags()
+    public async Task GetHealthSummary_ReturnsLocalizedOutbox_Resources_Alerts_AndNeverLeaksSecrets()
     {
         await using var db = CreateDb();
 
-        var pendingMsg = new OutboxMessage(Guid.NewGuid(), new DummyIntegrationEvent(Guid.NewGuid()), "{}");
-        var completedMsg = new OutboxMessage(Guid.NewGuid(), new DummyIntegrationEvent(Guid.NewGuid()), "{}");
+        var pendingMsg = new OutboxMessage(Guid.NewGuid(), new EmailRegistedIntergrationEvent(Guid.NewGuid()), "{}");
+        var completedMsg = new OutboxMessage(Guid.NewGuid(), new EmailRegistedIntergrationEvent(Guid.NewGuid()), "{}");
         completedMsg.MarkProcessed();
-        var deadLetterMsg = new OutboxMessage(Guid.NewGuid(), new DummyIntegrationEvent(Guid.NewGuid()), "{}");
-        deadLetterMsg.MarkFailed("SMTP connection refused", maxRetry: 1);
+        var deadLetterMsg = new OutboxMessage(Guid.NewGuid(), new EmailRegistedIntergrationEvent(Guid.NewGuid()), "{}");
+        deadLetterMsg.MarkFailed("SMTP BadCredentials password=secret123", maxRetry: 1);
 
         db.OutboxMessages.AddRange(pendingMsg, completedMsg, deadLetterMsg);
         await db.SaveChangesAsync();
@@ -74,6 +74,7 @@ public sealed class SystemMonitorTests
 
         var env = new Mock<IWebHostEnvironment>();
         env.Setup(e => e.EnvironmentName).Returns("Production");
+        env.Setup(e => e.ContentRootPath).Returns(Path.GetTempPath());
 
         var controller = new SystemMonitorController(db, tracker.Object, config, env.Object)
         {
@@ -87,14 +88,20 @@ public sealed class SystemMonitorTests
         var ok = Assert.IsType<OkObjectResult>(actionResult);
         var json = JsonSerializer.Serialize(ok.Value);
 
-        // Không bao giờ rò rỉ token/header OTLP ra response
+        // Không bao giờ rò rỉ token/header OTLP hoặc password trong lỗi ra response
         Assert.DoesNotContain("SUPER_SECRET_SHOULD_NOT_LEAK", json);
+        Assert.DoesNotContain("secret123", json);
 
         using var doc = JsonDocument.Parse(json);
         var data = doc.RootElement.GetProperty("data");
 
         Assert.Equal("Degraded", data.GetProperty("overallStatus").GetString());
+        Assert.Contains("cần kiểm tra", data.GetProperty("statusTitle").GetString());
+        Assert.True(data.GetProperty("alerts").GetArrayLength() >= 1);
+
         Assert.Equal("sha-test1234", data.GetProperty("runtime").GetProperty("appVersion").GetString());
+        Assert.True(data.GetProperty("runtime").GetProperty("totalMemoryMb").GetDouble() > 0);
+        Assert.True(data.GetProperty("disk").GetProperty("totalGb").GetDouble() > 0);
         Assert.True(data.GetProperty("database").GetProperty("healthy").GetBoolean());
         Assert.Equal(2, data.GetProperty("realtime").GetProperty("onlineUsersCount").GetInt32());
 
@@ -102,7 +109,8 @@ public sealed class SystemMonitorTests
         Assert.Equal(1, outbox.GetProperty("pending").GetInt32());
         Assert.Equal(1, outbox.GetProperty("completed").GetInt32());
         Assert.Equal(1, outbox.GetProperty("deadLetter").GetInt32());
-        Assert.Equal(1, outbox.GetProperty("recentIssues").GetArrayLength());
+        var firstIssue = outbox.GetProperty("recentIssues")[0];
+        Assert.Equal("Gửi email kích hoạt tài khoản", firstIssue.GetProperty("displayName").GetString());
 
         var integrations = data.GetProperty("integrations");
         Assert.True(integrations.GetProperty("openTelemetryEnabled").GetBoolean());
