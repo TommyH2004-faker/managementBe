@@ -130,7 +130,7 @@ public sealed class SystemMonitorController : ApiController
             .AsNoTracking()
             .Where(m => m.Status == "Failed" || m.Status == "DeadLetter")
             .OrderByDescending(m => m.OccurredOn)
-            .Take(10)
+            .Take(100)
             .Select(m => new
             {
                 m.Id,
@@ -474,7 +474,7 @@ public sealed class SystemMonitorController : ApiController
 
         try
         {
-            var lines = ReadTailLines(logPath, maxBytes: 256 * 1024);
+            var lines = ReadTailLines(logPath, maxBytes: 512 * 1024);
             var errCount = 0;
             var wrnCount = 0;
             var recentErrors = new List<AppErrorEntry>();
@@ -504,7 +504,7 @@ public sealed class SystemMonitorController : ApiController
             }
 
             recentErrors.Reverse();
-            return new AppLogSummary(errCount, wrnCount, recentErrors.Take(10).ToList());
+            return new AppLogSummary(errCount, wrnCount, recentErrors.Take(100).ToList());
         }
         catch
         {
