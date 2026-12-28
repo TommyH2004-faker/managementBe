@@ -10,6 +10,7 @@ using EnterpriseTaskManagement.Application.Abstractions.Authentication;
 using EnterpriseTaskManagement.Application.Abstractions.Http;
 using EnterpriseTaskManagement.Application.Abstractions.Logging;
 using EnterpriseTaskManagement.Application.Features.AIChat.DTOs;
+using EnterpriseTaskManagement.Application.Handle.Users.Command.DeleteUser;
 using EnterpriseTaskManagement.Application.Features.Auth.ChangePassword;
 using EnterpriseTaskManagement.Application.Features.Auth.Login;
 using EnterpriseTaskManagement.Application.Features.Auth.Logout;
@@ -424,11 +425,11 @@ public sealed class AuthPhase1LifecycleTests
         var inactiveObj = Assert.IsType<ObjectResult>(inactiveRes);
         Assert.Equal(StatusCodes.Status403Forbidden, inactiveObj.StatusCode);
 
-        // User Deleted -> 401 Unauthorized (chống enumeration, không trả 404 hay 500)
+        // User Deleted -> 403 Forbidden với thông báo đúng trạng thái đã bị xóa
         var deletedRes = await rig.CreateController(NewHttpContext())
             .Login(new LoginCommand(deletedStatusUser.Username.Value, DefaultPassword), CancellationToken.None);
-        var deletedObj = Assert.IsType<UnauthorizedObjectResult>(deletedRes);
-        Assert.Equal(StatusCodes.Status401Unauthorized, deletedObj.StatusCode);
+        var deletedObj = Assert.IsType<ObjectResult>(deletedRes);
+        Assert.Equal(StatusCodes.Status403Forbidden, deletedObj.StatusCode);
 
         // ChangePassword nhập sai mật khẩu hiện tại -> 400 BadRequest (không trả 500)
         var loginRes = await rig.CreateLoginHandler()
@@ -963,5 +964,97 @@ public sealed class AuthPhase1LifecycleTests
         };
 
         Assert.Throws<InvalidOperationException>(() => generator.Generate(plan, scope));
+    }
+
+    [Fact]
+    public async Task SoftDeleteUser_MarksStatusDeleted_RevokesSessions_AndLoginReportsExactStatusMessages()
+    {
+        await using var rig = new AuthTestRig();
+        var (adminUser, _) = await rig.SeedUserAsync(
+            "admin.softdel",
+            "admin.softdel@epm.local",
+            status: UserStatus.Active,
+            roleCode: "SUPER_ADMIN");
+
+        var deletePerm = Permission.Create(
+            PermissionCode.Create("USER.DELETE").Value!,
+            "USER",
+            "DELETE",
+            "Xóa người dùng",
+            "Xóa mềm tài khoản người dùng").Value!;
+        rig.Db.Permissions.Add(deletePerm);
+        var adminRoleId = adminUser.UserRoles.First().RoleId;
+        var adminRole = await rig.Db.Roles.FirstAsync(r => r.Id == adminRoleId);
+        adminRole.AssignPermission(deletePerm);
+        await rig.Db.SaveChangesAsync();
+
+        var (targetUser, _) = await rig.SeedUserAsync(
+            "target.softdel",
+            "target.softdel@epm.local",
+            status: UserStatus.Active,
+            roleCode: "EMPLOYEE");
+
+        var (inactiveUser, _) = await rig.SeedUserAsync(
+            "target.inactive",
+            "target.inactive@epm.local",
+            status: UserStatus.Inactive);
+
+        var (pendingUser, _) = await rig.SeedUserAsync(
+            "target.pending",
+            "target.pending@epm.local",
+            status: UserStatus.PendingActivation);
+
+        // 1. Target đăng nhập trước để có phiên hoạt động
+        var initialLogin = await rig.CreateLoginHandler()
+            .Handle(new LoginCommand(targetUser.Username.Value, DefaultPassword), CancellationToken.None);
+        Assert.True(initialLogin.IsSuccess);
+        Assert.Equal(1, await rig.Db.UserSessions.CountAsync(s => s.UserId == targetUser.Id && !s.IsRevoked));
+
+        // 2. Admin xóa mềm target
+        var currentUser = new Mock<EnterpriseTaskManagement.Application.Abstractions.Authentication.ICurrentUser>();
+        currentUser.Setup(c => c.UserId).Returns(adminUser.Id);
+        var audit = new Mock<EnterpriseTaskManagement.Application.Abstractions.Auditing.IAuditTrail>();
+
+        var deleteHandler = new SoftDeleteUserCommandHandler(
+            rig.UserRepository,
+            rig.SessionRepository,
+            audit.Object,
+            rig.UnitOfWork,
+            currentUser.Object);
+
+        // Không được tự xóa chính mình
+        var selfDel = await deleteHandler.Handle(new SoftDeleteUserCommand(adminUser.Id), CancellationToken.None);
+        Assert.True(selfDel.IsFailure);
+        Assert.Equal("User.CannotDeleteSelf", selfDel.Error.Code);
+
+        // Xóa mềm target thành công
+        var delRes = await deleteHandler.Handle(new SoftDeleteUserCommand(targetUser.Id), CancellationToken.None);
+        Assert.True(delRes.IsSuccess);
+
+        var reloaded = await rig.Db.Users.FirstOrDefaultAsync(u => u.Id == targetUser.Id);
+        Assert.NotNull(reloaded);
+        Assert.False(reloaded!.IsDeleted);
+        Assert.Equal(UserStatus.Deleted, reloaded.Status);
+        Assert.Equal(0, await rig.Db.UserSessions.CountAsync(s => s.UserId == targetUser.Id && !s.IsRevoked));
+
+        // 3. Kiểm tra thông báo đăng nhập đúng từng trạng thái tài khoản
+        var deletedLogin = await rig.CreateLoginHandler()
+            .Handle(new LoginCommand(targetUser.Username.Value, DefaultPassword), CancellationToken.None);
+        Assert.True(deletedLogin.IsFailure);
+        Assert.Equal("User.Deleted", deletedLogin.Error.Code);
+        Assert.Contains("đã bị xóa", deletedLogin.Error.Description);
+        Assert.Contains("quản trị viên", deletedLogin.Error.Description);
+
+        var inactiveLogin = await rig.CreateLoginHandler()
+            .Handle(new LoginCommand(inactiveUser.Username.Value, DefaultPassword), CancellationToken.None);
+        Assert.True(inactiveLogin.IsFailure);
+        Assert.Equal("User.Inactive", inactiveLogin.Error.Code);
+        Assert.Contains("vô hiệu hóa", inactiveLogin.Error.Description);
+        Assert.Contains("quản trị viên", inactiveLogin.Error.Description);
+
+        var pendingLogin = await rig.CreateLoginHandler()
+            .Handle(new LoginCommand(pendingUser.Username.Value, DefaultPassword), CancellationToken.None);
+        Assert.True(pendingLogin.IsFailure);
+        Assert.Equal("User.Email.Unverified", pendingLogin.Error.Code);
     }
 }

@@ -286,6 +286,15 @@ public sealed class User : AggregateRoot
 
         return Result.Success();
     }
+
+    /// <summary>
+    /// Xóa mềm tài khoản: chuyển trạng thái sang Deleted (giữ lại bản ghi để giữ vết Audit và cho phép Admin mở lại).
+    /// </summary>
+    public Result MarkAsDeleted()
+    {
+        Status = UserStatus.Deleted;
+        return Result.Success();
+    }
     /// <summary>
     /// Xử lý khi Đăng nhập thành công: kiểm tra điều kiện đăng nhập, xóa bộ đếm khóa tạm thời,
     /// không bao giờ tự ý ghi đè trạng thái quản trị tài khoản (Status).
@@ -383,6 +392,12 @@ public sealed class User : AggregateRoot
         {
             return Result.Failure(
                 UserErrors.AccountLocked);
+        }
+
+        if (Status == UserStatus.PendingActivation)
+        {
+            return Result.Failure(
+                UserErrors.EmailUnverified);
         }
 
         if (Status != UserStatus.Active)

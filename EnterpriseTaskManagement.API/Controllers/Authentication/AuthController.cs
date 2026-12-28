@@ -237,14 +237,6 @@ public sealed class AuthController : ApiController
 
         if (!result.IsSuccess)
         {
-            // Chống dò tài khoản đã xóa (User Enumeration): trả thông báo xác thực chung 401
-            if (result.Error.Code == UserErrors.UserDeleted.Code)
-            {
-                return HandleResult(
-                    EnterpriseTaskManagement.Domain.Common.Results.Result.Failure<LoginResponse>(
-                        UserErrors.InvalidCredentials));
-            }
-
             return HandleResult(result);
         }
 

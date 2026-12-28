@@ -101,14 +101,14 @@ public static class UserErrors
     public static readonly Error UserInactive =
         new(
             "User.Inactive",
-            "Tài khoản hiện đang tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.",
+            "Tài khoản của bạn đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để được hỗ trợ mở lại.",
             ErrorType.Forbidden);
 
     public static readonly Error UserDeleted =
         new(
             "User.Deleted",
-            "Tài khoản không còn tồn tại trong hệ thống.",
-            ErrorType.Authentication);
+            "Tài khoản của bạn đã bị xóa. Vui lòng liên hệ quản trị viên để được hỗ trợ mở lại.",
+            ErrorType.Forbidden);
 
     public static readonly Error EmailUnverified =
         new(
@@ -119,7 +119,7 @@ public static class UserErrors
     public static readonly Error AccountLocked =
         new(
             "User.AccountLocked",
-            "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.",
+            "Tài khoản của bạn đang bị khóa. Vui lòng liên hệ quản trị viên để được hỗ trợ mở lại.",
             ErrorType.Forbidden);
 
     public static readonly Error AlreadyLocked =

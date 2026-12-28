@@ -1,4 +1,5 @@
 using EnterpriseTaskManagement.Application.Common.Authorization;
+using EnterpriseTaskManagement.Application.Handle.Users.Command.DeleteUser;
 using EnterpriseTaskManagement.Application.Handle.Users.Command.UpdateUserCommand;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserPermissionsQuery;
 using EnterpriseTaskManagement.Application.Handle.Users.Queries.GetUserQuery;
@@ -127,5 +128,43 @@ public sealed class UserPermissionsController : ControllerBase
             return result.Error.Type == ErrorType.Forbidden ? StatusCode(403, result.Error) : BadRequest(result.Error);
 
         return Ok(result.Value);
+    }
+
+    [HttpDelete("/users/{userId:guid}")]
+    [Authorize(Policy = PermissionConstants.User.Delete)]
+    public async Task<IActionResult> SoftDeleteUser(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new SoftDeleteUserCommand(userId),
+            cancellationToken);
+
+        if (result.IsFailure)
+        {
+            var statusCode = result.Error.Type switch
+            {
+                ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+                ErrorType.NotFound => StatusCodes.Status404NotFound,
+                ErrorType.Conflict => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest
+            };
+
+            return StatusCode(statusCode, new
+            {
+                isSuccess = false,
+                statusCode,
+                code = result.Error.Code,
+                errorCode = result.Error.Code,
+                message = result.Error.Description
+            });
+        }
+
+        return Ok(new
+        {
+            isSuccess = true,
+            statusCode = StatusCodes.Status200OK,
+            message = "Đã xóa mềm tài khoản người dùng thành công."
+        });
     }
 }
