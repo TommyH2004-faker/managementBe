@@ -28,3 +28,8 @@ logs/
 id_rsa
 id_rsa.pub
 
+# Local internal documentation (kept locally, not pushed to remote)
+TAI_LIEU_NGHIEP_VU.md
+docs/HIEU_HE_THONG.md
+docs/TONG_QUAN_HE_THONG.md
+
