@@ -27,11 +27,10 @@ public sealed class GetConversationsQueryHandler : IRequestHandler<GetConversati
             return Result.Failure<List<ConversationDto>>(CommonErrors.Unauthorized);
         }
 
-        var conversations = await _repository.GetByUserIdAsync(_currentUser.UserId.Value, cancellationToken);
-
-        var result = conversations
-            .Select(c => new ConversationDto(c.Id, c.Title, c.LastMessageAt, c.CreatedAt))
-            .ToList();
+        var result = await _repository.GetSummariesByUserIdAsync(
+            _currentUser.UserId.Value,
+            request.Search,
+            cancellationToken);
 
         return Result.Success(result);
     }

@@ -9,5 +9,6 @@ public sealed record SendMessageResponse(
     string Answer,
     string AnswerType,
     List<ChatSourceDto>? Sources,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? ConversationTitle = null);
 

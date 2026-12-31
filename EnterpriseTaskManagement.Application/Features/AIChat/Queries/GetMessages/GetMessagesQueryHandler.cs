@@ -39,7 +39,7 @@ public sealed class GetMessagesQueryHandler : IRequestHandler<GetMessagesQuery, 
             return Result.Failure<List<ChatMessageDto>>(CommonErrors.Forbidden);
         }
 
-        var messages = await _repository.GetMessagesAsync(request.ConversationId, limit: 100, cancellationToken);
+        var messages = await _repository.GetMessagesAsync(request.ConversationId, limit: 200, cancellationToken);
 
         var dtos = messages.Select(m =>
         {

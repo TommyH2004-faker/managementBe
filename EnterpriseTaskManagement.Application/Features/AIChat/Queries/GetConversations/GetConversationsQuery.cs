@@ -4,5 +4,5 @@ using MediatR;
 
 namespace EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetConversations;
 
-public sealed record GetConversationsQuery : IRequest<Result<List<ConversationDto>>>;
+public sealed record GetConversationsQuery(string? Search = null) : IRequest<Result<List<ConversationDto>>>;
 

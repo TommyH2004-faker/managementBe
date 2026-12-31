@@ -7,5 +7,8 @@ public sealed record ConversationDto(
     Guid Id,
     string Title,
     DateTime? LastMessageAt,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int MessageCount = 0,
+    string? LastMessagePreview = null,
+    string? LastMessageRole = null);
 

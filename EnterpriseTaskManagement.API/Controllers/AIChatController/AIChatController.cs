@@ -1,5 +1,6 @@
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.CreateConversation;
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.DeleteConversation;
+using EnterpriseTaskManagement.Application.Features.AIChat.Commands.RenameConversation;
 using EnterpriseTaskManagement.Application.Features.AIChat.Commands.SendMessage;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetAIChatScope;
 using EnterpriseTaskManagement.Application.Features.AIChat.Queries.GetConversations;
@@ -55,15 +56,33 @@ public sealed class AIChatController(IMediator mediator) : ApiController
     }
 
     /// <summary>
-    /// Lấy danh sách hội thoại của user hiện tại.
-    /// GET /api/v1/ai-chat/conversations
+    /// Lấy danh sách hội thoại của user hiện tại (kèm số tin nhắn, preview và lọc theo từ khóa).
+    /// GET /api/v1/ai-chat/conversations?search=...
     /// </summary>
     [HttpGet("conversations")]
     public async Task<IActionResult> GetConversations(
+        [FromQuery] string? search,
         CancellationToken cancellationToken)
     {
         var result = await mediator.Send(
-            new GetConversationsQuery(),
+            new GetConversationsQuery(search),
+            cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Đổi tên hội thoại AI.
+    /// PATCH /api/v1/ai-chat/conversations/{conversationId}
+    /// </summary>
+    [HttpPatch("conversations/{conversationId:guid}")]
+    public async Task<IActionResult> RenameConversation(
+        Guid conversationId,
+        [FromBody] AIChatRenameConversationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(
+            new RenameConversationCommand(conversationId, request.Title),
             cancellationToken);
 
         return HandleResult(result);
@@ -129,6 +148,9 @@ public sealed class AIChatController(IMediator mediator) : ApiController
 
 /// <summary>Request tạo hội thoại mới.</summary>
 public sealed record AIChatCreateConversationRequest(string? Title);
+
+/// <summary>Request đổi tên hội thoại.</summary>
+public sealed record AIChatRenameConversationRequest(string Title);
 
 /// <summary>Request gửi câu hỏi.</summary>
 public sealed record AIChatSendMessageRequest(

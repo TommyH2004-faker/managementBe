@@ -453,7 +453,18 @@ public sealed class SendMessageCommandHandler
             assistantMsg,
             cancellationToken);
 
-        // 15. Cập nhật conversation.
+        // 15. Tự động đặt tiêu đề phiên từ câu hỏi đầu tiên nếu vẫn đang là tiêu đề mặc định.
+        if (string.IsNullOrWhiteSpace(conversation.Title) ||
+            string.Equals(conversation.Title.Trim(), "Cuộc trò chuyện mới", StringComparison.OrdinalIgnoreCase))
+        {
+            var autoTitle = BuildAutoTitle(request.Message);
+            if (!string.IsNullOrWhiteSpace(autoTitle))
+            {
+                conversation.UpdateTitle(autoTitle);
+            }
+        }
+
+        // 16. Cập nhật thời điểm tin nhắn gần nhất & lưu giao dịch.
         conversation.UpdateLastMessage();
 
         await _conversationRepository.SaveChangesAsync(
@@ -473,7 +484,24 @@ public sealed class SendMessageCommandHandler
                 answer,
                 answerType,
                 responseSources,
-                assistantMsg.CreatedAt));
+                assistantMsg.CreatedAt,
+                conversation.Title));
+    }
+
+    private static string BuildAutoTitle(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return "Cuộc trò chuyện mới";
+
+        var normalized = string.Join(
+            ' ',
+            message.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        const int maxLen = 60;
+        if (normalized.Length <= maxLen)
+            return normalized;
+
+        return $"{normalized[..(maxLen - 1)].TrimEnd()}…";
     }
 
     private static bool IsLikelyBeyondScope(
